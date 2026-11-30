@@ -3,7 +3,8 @@
 The popup stands in the middle of the screen the pointer is on, in the picture's own proportions, up to 80% of
 that screen's working area and never larger than the picture. With SPEEDY_SAVE, a capture just taken: that is
 the name it is saved under, and the title; Guardar copies the picture to ~/Pictures/speedy-code and says
-`saved <the path, UTF-8 in Base64>`, or `save-failed`. The close mark or Esc closes it. It says
+`saved <the path, UTF-8 in Base64>`, or `save-failed`; the capture's file goes as the popup closes. The
+close mark or Esc closes it. It says
 `shown` once it is up, then `.` every tenth of a second, so the mod wakes to end it; with no one reading,
 the write fails and it closes.
 
@@ -82,6 +83,12 @@ class Api:
             popup.say('.')
 
     def close(self):
+        # A capture's file was kept for this preview alone.
+        if self._save_as:
+            try:
+                os.remove(self._path)
+            except OSError:
+                pass
         os._exit(0)
 
 

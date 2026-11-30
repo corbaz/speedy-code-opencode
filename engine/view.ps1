@@ -8,7 +8,9 @@
 # opened again, the popup stands in the middle once more.
 # With $env:SPEEDY_SAVE, a capture just taken: that is the name it is saved under, and the title. "Guardar",
 # at the move mark's left, copies the picture to the person's pictures, in speedy-code, and says
-# "saved <the path, UTF-8 in Base64>"; where it could not, "save-failed".
+# "saved <the path, UTF-8 in Base64>"; where it could not, "save-failed". A capture's file is this popup's
+# own: it goes as the popup closes. $env:SPEEDY_SHIFT counts the previews already up: this one opens that
+# many steps down and to the right of the middle, so each is seen.
 # The close mark or Esc closes it. It says "shown" once it is up, then "." every tenth of a second, so the
 # mod wakes to end it; with no one reading, the write fails and it closes.
 $ErrorActionPreference = 'Stop'
@@ -127,6 +129,13 @@ $form.BackColor = $black
 $form.Padding = New-Object System.Windows.Forms.Padding($contour)
 $form.ClientSize = New-Object System.Drawing.Size($popupWidth, $popupHeight)
 $form.Location = New-Object System.Drawing.Point(([int]($area.X + ($area.Width - $popupWidth) / 2)), ([int]($area.Y + ($area.Height - $popupHeight) / 2)))
+# A capture beside the ones before: a step aside for each, never off its screen.
+if ($env:SPEEDY_SHIFT -match '^\d+$') {
+  $step = 32 * [int]$env:SPEEDY_SHIFT
+  $form.Location = New-Object System.Drawing.Point(
+    ([int][Math]::Max($area.X, [Math]::Min($form.Location.X + $step, $area.X + $area.Width - $popupWidth))),
+    ([int][Math]::Max($area.Y, [Math]::Min($form.Location.Y + $step, $area.Y + $area.Height - $popupHeight))))
+}
 
 # The blue line: a panel of that color, as wide as the line around what it holds.
 $frame = New-Object System.Windows.Forms.Panel
@@ -179,5 +188,7 @@ try {
 } finally {
   $timer.Stop()
   $image.Dispose()
+  # A capture's file was kept for this preview alone.
+  if ($env:SPEEDY_SAVE) { Remove-Item -LiteralPath $env:SPEEDY_IMAGE -Force -ErrorAction SilentlyContinue }
 }
 exit 0

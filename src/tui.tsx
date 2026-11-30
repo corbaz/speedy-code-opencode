@@ -1325,8 +1325,12 @@ export default Plugin.define({
       // One popup of a kind at a time. A sound or a video ends a narration sounding in the popup, with its
       // popup; a file that is only shown leaves it sounding.
       const kind = popupKind(path, control)
-      if (kind === "sound" && !control) popup.end()
-      closeViewer(kind)
+      // A capture's preview is apart: it stands beside the others, a step aside from the last, and closes nothing.
+      const shift = capturePreviews.size
+      if (!saveAs) {
+        if (kind === "sound" && !control) popup.end()
+        closeViewer(kind)
+      }
       // The narrator's voice, for a narration's Resumen read aloud there (Escuchar), at the speed narrations take.
       const { argv, env } = viewerCommand(process.platform, script, path, PLUGIN_ROOT, pythonPath(), {
         voice: voiceForCode(settings.picks.active),
@@ -1335,7 +1339,7 @@ export default Plugin.define({
       try {
         const child = spawn(argv[0] as string, argv.slice(1), {
           // With `control`, the popup's sound obeys that file's `pause` and `play`.
-          env: { ...process.env, ...env, ...(control ? { SPEEDY_CONTROL: control } : {}) },
+          env: { ...process.env, ...env, ...(control ? { SPEEDY_CONTROL: control } : {}), ...(saveAs ? { SPEEDY_SHIFT: String(shift) } : {}) },
           stdio: ["ignore", "pipe", "ignore"],
           windowsHide: true,
         })
@@ -1371,11 +1375,11 @@ export default Plugin.define({
         child.on("exit", () => {
           tell(false)
           if (viewers[kind] === child) viewers[kind] = undefined
-          if (capturePreview === child) capturePreview = undefined
+          capturePreviews.delete(child)
           if (control && popup.control === control) popup.end()
         })
-        viewers[kind] = child
-        if (saveAs) capturePreview = child
+        if (saveAs) capturePreviews.add(child)
+        else viewers[kind] = child
       } catch {
         toast(failure, "error")
       }
@@ -1390,8 +1394,8 @@ export default Plugin.define({
       process.env.SPEEDY_BRANCH = context.data.location.vcs.info()?.branch?.current ?? ""
     }
 
-    /** The popup a capture is previewed in, while it is up: another capture closes it. */
-    let capturePreview: ReturnType<typeof spawn> | undefined
+    /** The popups captures are previewed in, while they are up: as many as were taken, each closed by hand. */
+    const capturePreviews = new Set<ReturnType<typeof spawn>>()
 
     /**
      * 📸: a capture taken with the system's own tool (shot.ts). Once taken it is on the clipboard, it is
@@ -1400,11 +1404,12 @@ export default Plugin.define({
      */
     const takeShot = async () => {
       if (shooting()) return toast("ya espero una captura: marcala en la pantalla, o Escape para dejarla")
-      const file = join(DATA_ROOT, "shot.png")
+      // A file of its own for each capture, named as it would be saved: the previews of the ones before stay
+      // open, each holding its own, and let go of it as they close.
+      const name = shotName(new Date())
+      const file = join(DATA_ROOT, "shots", name)
       const shot = shotCommand(process.platform, PLUGIN_ROOT, file)
       if (!shot) return toast("este sistema no tiene una captura de pantalla propia", "warning")
-      // The preview of the capture before goes: its Guardar would save the file this capture writes over.
-      if (capturePreview && viewers.page === capturePreview) closeViewer("page")
       setShooting(true)
       let said = ""
       try {
@@ -1418,7 +1423,7 @@ export default Plugin.define({
       if (taken.kind === "error") return toast(`no pude tomar la captura${taken.why ? `: ${taken.why}` : ""}`, "error")
       toast(shotTold(taken.size, await attachClipboardImage()), "success")
       // Its preview, after the paste: the popup takes the keys as it comes up.
-      viewFile(file, "view.ps1", "no pude mostrar la captura", "", undefined, shotName(new Date()))
+      viewFile(file, "view.ps1", "no pude mostrar la captura", "", undefined, name)
     }
 
     /** Whether macOS has the popups (pywebview in the engine's Python): asked once. */

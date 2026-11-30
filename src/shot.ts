@@ -25,7 +25,8 @@ export function shotCommand(platform: string, root: string, file: string): { arg
     // The pointer a cross on every screen (a rectangle dragged, or Space and a click for a window); Escape
     // takes nothing. The PNG is kept and put on the clipboard: where the clipboard did not take it, it says so.
     const take = [
-      'mkdir -p "$(dirname "$SPEEDY_SHOT")"; rm -f "$SPEEDY_SHOT"',
+      // What a preview closed by force left behind goes, a day later.
+      'mkdir -p "$(dirname "$SPEEDY_SHOT")"; rm -f "$SPEEDY_SHOT"; find "$(dirname "$SPEEDY_SHOT")" -name "captura_*.png" -mtime +1 -delete 2>/dev/null',
       'screencapture -i -x "$SPEEDY_SHOT" 2>/dev/null',
       '[ -s "$SPEEDY_SHOT" ] || { echo none; exit 0; }',
       "osascript -e 'on run argv' -e 'set the clipboard to (read (POSIX file (item 1 of argv)) as «class PNGf»)' -e 'end run' \"$SPEEDY_SHOT\" >/dev/null 2>&1 || { echo \"error no pude copiarla al portapapeles\"; exit 0; }",

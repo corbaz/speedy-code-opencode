@@ -43,6 +43,12 @@ if ($env:SPEEDY_WAIT -match '^\d+$') { $wait = [int]$env:SPEEDY_WAIT }
 # The bar's window belongs to one of these, by the Windows version.
 $bar = '^(ScreenClippingHost|SnippingTool|ScreenSketch)$'
 
+# What a preview closed by force left behind goes, a day later: each capture's file is its preview's own.
+try {
+  Get-ChildItem -LiteralPath (Split-Path -Parent $target) -Filter 'captura_*.png' -File -ErrorAction Stop |
+    Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-1) } | Remove-Item -Force -ErrorAction SilentlyContinue
+} catch { }
+
 $before = [Speedy.Shot]::GetClipboardSequenceNumber()
 # The terminal the capture was asked from: the keys go back to it, and the paste to it alone. With none found,
 # the window in front now.
