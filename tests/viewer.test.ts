@@ -12,8 +12,22 @@ import {
   popupCheckCommand,
   popupKind,
   viewerCommand,
+  viewerSaid,
   type ViewerSaid,
 } from "../src/viewer"
+
+describe("a capture's preview", () => {
+  test("the image popup is told the name to save it under, on both systems", () => {
+    expect(viewerCommand("win32", "view.ps1", "C:/data/shot.png", "C:/plugin", "python", undefined, "captura_x.png").env).toMatchObject({ SPEEDY_SAVE: "captura_x.png" })
+    expect(viewerCommand("darwin", "view.ps1", "/data/shot.png", "/plugin", "python", undefined, "captura_x.png").env).toMatchObject({ SPEEDY_SAVE: "captura_x.png" })
+    expect(viewerCommand("win32", "view.ps1", "C:/data/a.png", "C:/plugin", "python").env).not.toHaveProperty("SPEEDY_SAVE")
+  })
+
+  test("Guardar says where it wrote the capture, or that it could not", () => {
+    expect(viewerSaid(`saved ${Buffer.from("C:/Users/me/Pictures/speedy-code/captura año.png", "utf8").toString("base64")}`)).toEqual({ kind: "saved", path: "C:/Users/me/Pictures/speedy-code/captura año.png" })
+    expect(viewerSaid("save-failed")).toEqual({ kind: "save-failed" })
+  })
+})
 
 describe("viewerCommand", () => {
   test("Windows runs the engine's popup with the file in its environment, its path with backslashes, and the engine's Python", () => {

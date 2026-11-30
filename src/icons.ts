@@ -18,6 +18,7 @@ export const NERD_ICONS: Readonly<Record<string, string>> = {
   "🖼": "\uf03e", // fa-image
   "👁": "\uf06e", // fa-eye
   "🗑": "\uf1f8", // fa-trash
+  "📸": "\uf030", // fa-camera
   "🗣": "\uf075", // fa-comment
   "🗜": "\ued4d", // fa-down_left_and_up_right_to_center
   "🔊": "\uf028", // fa-volume_high
@@ -77,6 +78,7 @@ export const NERD_COLORS: Readonly<Record<string, string>> = {
   copy: "#74c0fc",
   paste: "#63e6be",
   image: "#b197fc",
+  shot: "#ffa8a8",
   clear: "#ff8787",
   reload: "#4dabf7",
   settings: "#ced4da",

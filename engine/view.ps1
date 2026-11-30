@@ -5,6 +5,9 @@
 # black margin. On the top line, as the terminal panel has them: the file's name in the middle and the
 # close mark at the right, the move mark at its left: held down, it carries the popup where it is dropped;
 # opened again, the popup stands in the middle once more.
+# With $env:SPEEDY_SAVE, a capture just taken: that is the name it is saved under, and the title. "Guardar",
+# at the move mark's left, copies the picture to the person's pictures, in speedy-code, and says
+# "saved <the path, UTF-8 in Base64>"; where it could not, "save-failed".
 # The close mark or Esc closes it. It says "shown" once it is up, then "." every tenth of a second, so the
 # mod wakes to end it; with no one reading, the write fails and it closes.
 $ErrorActionPreference = 'Stop'
@@ -31,7 +34,7 @@ $blue = [System.Drawing.ColorTranslator]::FromHtml('#74c0fc')
 # right. Each on black, so it cuts the line. [char] keeps the file ASCII: PowerShell 5.1 reads a script
 # with no BOM in the system's code page, which would garble the glyph.
 $title = New-Object System.Windows.Forms.Label
-$title.Text = " $([IO.Path]::GetFileName($env:SPEEDY_IMAGE)) "
+$title.Text = " $(if ($env:SPEEDY_SAVE) { $env:SPEEDY_SAVE } else { [IO.Path]::GetFileName($env:SPEEDY_IMAGE) }) "
 $title.AutoSize = $true
 $title.Font = New-Object System.Drawing.Font('Segoe UI', 11, [System.Drawing.FontStyle]::Bold)
 $title.ForeColor = $blue
@@ -68,6 +71,36 @@ $move.Add_MouseMove({
 })
 $move.Add_MouseUp({ $drag.At = $null })
 
+# Guardar, for a capture: as the viewer's Copiar, blue on black, and filled once it is done.
+$save = $null
+if ($env:SPEEDY_SAVE) {
+  $save = New-Object System.Windows.Forms.Label
+  $save.Text = ' Guardar '
+  $save.AutoSize = $true
+  $save.Font = New-Object System.Drawing.Font('Segoe UI', 11, [System.Drawing.FontStyle]::Bold)
+  $save.ForeColor = $blue
+  $save.BackColor = $black
+  $save.Cursor = [System.Windows.Forms.Cursors]::Hand
+  $save.Add_Click({
+    try {
+      $folder = Join-Path ([Environment]::GetFolderPath('MyPictures')) 'speedy-code'
+      New-Item -ItemType Directory -Force -Path $folder | Out-Null
+      $to = Join-Path $folder $env:SPEEDY_SAVE
+      Copy-Item -LiteralPath $env:SPEEDY_IMAGE -Destination $to -Force
+      $save.Text = ' Guardada '
+      $save.BackColor = $blue
+      $save.ForeColor = $black
+      Say ('saved ' + [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($to)))
+    } catch {
+      $save.Text = ' No se pudo guardar '
+      $save.BackColor = $black
+      $save.ForeColor = [System.Drawing.ColorTranslator]::FromHtml('#ff6b6b')
+      try { Say 'save-failed' } catch { }
+    }
+  })
+}
+$saveWidth = if ($save) { $save.PreferredWidth + 6 } else { 0 }
+
 # Read into memory, not with FromFile, which holds the file till the popup closes: clearing the history
 # could not delete the image shown.
 $image = [System.Drawing.Image]::FromStream((New-Object System.IO.MemoryStream(, [System.IO.File]::ReadAllBytes($env:SPEEDY_IMAGE))))
@@ -79,7 +112,7 @@ $height = [int][Math]::Round($image.Height * $scale)
 # A small picture still leaves the top line room for its title and close mark: the picture stays its
 # size, centered, with black beside it.
 # Each side as wide as the wider of its two: the marks at the right, the terminal's name at the left.
-$popupWidth = [Math]::Max($width + $extraWidth, 2 * $contour + $title.PreferredWidth + 2 * [Math]::Max($close.PreferredWidth + $move.PreferredWidth + 2 + 24, (Get-TerminalLabelWidth)))
+$popupWidth = [Math]::Max($width + $extraWidth, 2 * $contour + $title.PreferredWidth + 2 * [Math]::Max($close.PreferredWidth + $move.PreferredWidth + 2 + 24 + $saveWidth, (Get-TerminalLabelWidth)))
 $popupHeight = $height + $extraHeight
 $form = New-Object System.Windows.Forms.Form
 $form.FormBorderStyle = 'None'
@@ -122,9 +155,11 @@ $form.Controls.Add($move)
 $title.BringToFront()
 $close.BringToFront()
 $move.BringToFront()
+if ($save) { $form.Controls.Add($save); $save.BringToFront() }
 $title.Location = New-Object System.Drawing.Point(([int](($popupWidth - $title.PreferredWidth) / 2)), ($lineMiddle - [int]($title.PreferredHeight / 2)))
 $close.Location = New-Object System.Drawing.Point(($popupWidth - $contour - $close.PreferredWidth - 12), ($lineMiddle - [int]($close.PreferredHeight / 2)))
 $move.Location = New-Object System.Drawing.Point(($close.Location.X - $move.PreferredWidth - 2), ($lineMiddle - [int]($move.PreferredHeight / 2)))
+if ($save) { $save.Location = New-Object System.Drawing.Point(($move.Location.X - $save.PreferredWidth - 6), ($lineMiddle - [int]($save.PreferredHeight / 2))) }
 # At the left of the line, the terminal it belongs to.
 [void](Add-TerminalLabel $form ($contour + 12) $lineMiddle)
 $close.Add_Click({ $form.Close() })

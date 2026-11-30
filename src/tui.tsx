@@ -30,6 +30,7 @@ import {
 } from "./footer"
 import { dialogAnswer, dialogCommand, fileCopyCommand, findCommand, mkdirCommand, pasteCommand, renameCommand, trashCommand } from "./file-tools"
 import { CLIPBOARD_READ, POWERSHELL } from "./powershell"
+import { shotCommand, shotName, shotSaid } from "./shot"
 import { createViewerReader, isInDraft, mediaSaid, popupCheckCommand, popupKind, promptInsertion, viewerCommand, type ViewerScript } from "./viewer"
 import { EMPTY_EXPLORER, createExplorer, type ExplorerIO, type ExplorerState } from "./explorer"
 import { remoteAnswer, remoteCommand, withRemotes } from "./remote"
@@ -194,6 +195,8 @@ export default Plugin.define({
     })
     // A row's menu of the explorer: whether one is open, as the panel says, and the times Escape closed it.
     const [isRowMenuOpen, setRowMenuOpen] = createSignal(false)
+    /** Whether 📸 is waiting for a capture to be taken on the screen: its control shows the hourglass. */
+    const [shooting, setShooting] = createSignal(false)
     const [rowMenuCloses, setRowMenuCloses] = createSignal(0)
     const [menus, setMenus] = context.storage.memory<MenuState>("speedy-code.menus.2", {
       initial: { ...INITIAL_MENU },
@@ -1296,7 +1299,7 @@ export default Plugin.define({
      * Shows a file in a popup in the middle of the screen, as the original does: `view.ps1` a pasted
      * image in its own proportions, `view_file.ps1` a file the explorer lists. One at a time.
      */
-    const viewFile = (path: string, script: ViewerScript, failure: string, control = "", onShown?: (isShown: boolean) => void) => {
+    const viewFile = (path: string, script: ViewerScript, failure: string, control = "", onShown?: (isShown: boolean) => void, saveAs = "") => {
       // The popup says `shown` once it is up; ended before that, it never was.
       let isTold = false
       const tell = (isShown: boolean) => {
@@ -1313,7 +1316,7 @@ export default Plugin.define({
       const { argv, env } = viewerCommand(process.platform, script, path, PLUGIN_ROOT, pythonPath(), {
         voice: voiceForCode(settings.picks.active),
         speed: SPEED,
-      })
+      }, saveAs)
       try {
         const child = spawn(argv[0] as string, argv.slice(1), {
           // With `control`, the popup's sound obeys that file's `pause` and `play`.
@@ -1325,6 +1328,9 @@ export default Plugin.define({
         // `copied <base64>`: the text goes into the prompt on a line of its own; `attach <base64>`: a
         // picture file, attached to the prompt as @path.
         const reader = createViewerReader((said) => {
+          // A capture's Guardar: where it wrote it, or that it could not.
+          if (said.kind === "saved") return toast(`guardé la captura en ${said.path}`, "success")
+          if (said.kind === "save-failed") return toast("no pude guardar la captura", "error")
           if (said.kind === "mention") return void insertInPrompt(said.text, " ")
           const field = promptField()
           if (field?.insertText) field.insertText(said.text)
@@ -1350,12 +1356,46 @@ export default Plugin.define({
         child.on("exit", () => {
           tell(false)
           if (viewers[kind] === child) viewers[kind] = undefined
+          if (capturePreview === child) capturePreview = undefined
           if (control && popup.control === control) popup.end()
         })
         viewers[kind] = child
+        if (saveAs) capturePreview = child
       } catch {
         toast(failure, "error")
       }
+    }
+
+    /** The popup a capture is previewed in, while it is up: another capture closes it. */
+    let capturePreview: ReturnType<typeof spawn> | undefined
+
+    /**
+     * 📸: a capture taken with the system's own tool (shot.ts). Once taken it is on the clipboard, it is
+     * pasted in the prompt as 🖼️ pastes one, and it shows in the image popup, where Guardar saves it to the
+     * disk. Nothing taken (Escape): it says so and no more.
+     */
+    const takeShot = async () => {
+      if (shooting()) return toast("ya espero una captura: marcala en la pantalla, o Escape para dejarla")
+      const file = join(DATA_ROOT, "shot.png")
+      const shot = shotCommand(process.platform, PLUGIN_ROOT, file)
+      if (!shot) return toast("este sistema no tiene una captura de pantalla propia", "warning")
+      // The preview of the capture before goes: its Guardar would save the file this capture writes over.
+      if (capturePreview) closeViewer("page")
+      setShooting(true)
+      let said = ""
+      try {
+        said = (await run(shot.argv, shot.env)).stdout
+      } finally {
+        // Whatever happened, the hourglass ends with the wait.
+        setShooting(false)
+      }
+      const taken = shotSaid(said)
+      if (taken.kind === "none") return toast("no se tomó ninguna captura")
+      if (taken.kind === "error") return toast(`no pude tomar la captura${taken.why ? `: ${taken.why}` : ""}`, "error")
+      await pasteClipboardImage()
+      toast(`captura${taken.size ? ` (${taken.size})` : ""} copiada al portapapeles y adjunta al prompt`, "success")
+      // Its preview, after the paste: the popup takes the keys as it comes up.
+      viewFile(file, "view.ps1", "no pude mostrar la captura", "", undefined, shotName(new Date()))
     }
 
     /** Shows an image in a popup in the middle of the screen, in its own proportions, as the original does. */
@@ -1618,6 +1658,8 @@ export default Plugin.define({
           return pasteClipboardText()
         case "image":
           return pasteClipboardImage()
+        case "shot":
+          return takeShot()
         case "socials":
           return openMenu("socials")
         case "images":
@@ -1954,6 +1996,7 @@ export default Plugin.define({
           voiceColor: LANGUAGES.find(([code]) => code === settings.picks.active)?.[3],
           language: settings.picks.active.toUpperCase(),
           polishing: wand.busy,
+          shooting: shooting(),
           socials: linked,
           icons: settings.icons,
           folder: folderLabel(context.location?.directory ?? process.cwd(), homedir(), sep === "\\" ? "\\" : "/"),

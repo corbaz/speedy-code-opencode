@@ -12,12 +12,17 @@
   .picture img { display: block; max-width: 100%; max-height: 100%; -webkit-user-drag: none; }
   #close { right: calc(var(--contour) + 14px); }
   #move { right: calc(var(--contour) + 42px); }
+  /* Guardar, for a capture: at the move mark's left, blue on black, filled once it is done. */
+  #save { right: calc(var(--contour) + 74px); padding: 0 .4em; color: var(--line); cursor: pointer; }
+  #save.done { background: var(--line); color: #000; }
+  #save.failed { color: var(--red); }
 </style>
 </head>
 <body>
   <div class="frame"></div>
   <div id="title" class="on-line"></div>
   <!--marks-->
+  <div id="save" class="on-line" hidden>Guardar</div>
   <div class="picture"><img id="image" alt=""></div>
 <script>
   const $ = id => document.getElementById(id)
@@ -28,6 +33,16 @@
     const asked = await api.asked()
     $('title').textContent = asked.name
     $('close').onclick = () => api.close()
+    // A capture: Guardar copies it to the pictures, and says how it went.
+    if (asked.save) {
+      const save = $('save')
+      save.hidden = false
+      save.onclick = async () => {
+        const isSaved = await api.save()
+        save.className = `on-line ${isSaved ? 'done' : 'failed'}`
+        save.textContent = isSaved ? 'Guardada' : 'No se pudo guardar'
+      }
+    }
     const image = $('image')
     image.width = asked.width
     image.height = asked.height

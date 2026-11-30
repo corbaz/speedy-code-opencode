@@ -41,6 +41,7 @@ export const FOOTER_RANKS: Readonly<Record<string, number>> = {
   new: 0,
   sessions: 0,
   bar: 0,
+  shot: 0,
   clear: 0,
   model: 0,
   effort: 0,
@@ -69,7 +70,7 @@ function rankOf(name: string): number {
  * The groups always drawn that give way, in this order, when even their short
  * forms do not fit, so the more button and the close control stay on screen.
  */
-export const FOOTER_SHED: readonly string[] = ["voice", "compact", "clear", "image", "copy", "polish"]
+export const FOOTER_SHED: readonly string[] = ["voice", "compact", "shot", "clear", "image", "copy", "polish"]
 
 /** The more button's width, drawn when something does not fit. */
 export const MORE_WIDTH = 4
@@ -312,6 +313,8 @@ export interface FooterInput {
   readonly language?: string
   /** True while the wand is working, so its glyph says so. */
   readonly polishing?: boolean
+  /** Whether 📸 is waiting for a capture to be taken on the screen. */
+  readonly shooting?: boolean
   /** The networks with a handle set, in the original's order. */
   readonly socials?: readonly FooterSocial[]
   /** The icons the controls are drawn with: emojis unless Nerd Fonts glyphs are asked for. */
@@ -334,6 +337,7 @@ export const PANEL_LABELS: Readonly<Record<string, string>> = {
   paste: " 📥 pegar ",
   image: " 🖼️ imagen ",
   images: " 👁️ ver imágenes ",
+  shot: " 📸 captura ",
   clear: " 🗑️ borrar ",
   compact: " 🗜️ compactar ",
   narrator: " 🔊 narrador ",
@@ -378,6 +382,7 @@ function tipOf(name: string, input: FooterInput): string | undefined {
   if (name === "play") return input.speech === "playing" ? "pausar" : "leer de nuevo"
   if (name === "mic") return input.listening === "off" ? "dictar" : "dejar de dictar"
   if (name === "polish") return input.polishing ? "corrigiendo…" : "corregir el texto"
+  if (name === "shot") return input.shooting ? "capturando…" : "captura de pantalla"
   return TIPS[name]
 }
 
@@ -410,6 +415,8 @@ export function footerControls(input: FooterInput): FooterControl[] {
   controls.push(control("paste", "paste", " 📥 ", "#adb5bd"))
   controls.push(control("image", "image", " 🖼️ ", "#adb5bd"))
   controls.push(control("images", "images", " 👁️ ", "#74c0fc"))
+  // At the left of 🗑️: the hourglass while a capture is waited for.
+  controls.push(control("shot", "shot", input.shooting ? " ⏳ " : " 📸 ", "#adb5bd"))
   controls.push(control("clear", "clear", " 🗑️ ", "#adb5bd"))
 
   if (input.model) {

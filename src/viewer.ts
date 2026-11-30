@@ -39,7 +39,8 @@ export function popupKind(path: string, control = ""): "sound" | "page" {
  * on Windows, never in a command: view.ps1 reads SPEEDY_IMAGE, view_file.ps1 SPEEDY_FILE, and reads a
  * PDF's text and lays out minified code with the engine's Python, SPEEDY_PYTHON. With `narrator`, a
  * narration's Resumen there reads its points aloud (Escuchar) with that voice, SPEEDY_VOICE, at that speed,
- * SPEEDY_SPEED.
+ * SPEEDY_SPEED. With `saveAs`, a capture: the image popup has Guardar, which saves it under that name,
+ * SPEEDY_SAVE.
  */
 export function viewerCommand(
   platform: string,
@@ -48,8 +49,12 @@ export function viewerCommand(
   root: string,
   python: string,
   narrator?: { voice: string; speed: number },
+  saveAs = "",
 ): { argv: string[]; env: Record<string, string> } {
-  const voice: Record<string, string> = narrator?.voice ? { SPEEDY_VOICE: narrator.voice, SPEEDY_SPEED: String(narrator.speed) } : {}
+  const voice: Record<string, string> = {
+    ...(narrator?.voice ? { SPEEDY_VOICE: narrator.voice, SPEEDY_SPEED: String(narrator.speed) } : {}),
+    ...(saveAs ? { SPEEDY_SAVE: saveAs } : {}),
+  }
   if (platform === "win32") {
     const native = path.replace(/\//g, "\\")
     return {
@@ -113,11 +118,19 @@ export function promptInsertion(before: string, text: string, separator: " " | "
   return `${lead}${text}${separator === " " ? " " : ""}`
 }
 
-/** What one of the viewer's lines asks of the prompt: a text pasted on its own line, or a file mentioned. */
-export type ViewerSaid = { kind: "paste"; text: string } | { kind: "mention"; text: string }
+/**
+ * What one of the viewer's lines tells: a text pasted on its own line of the prompt, a file mentioned there,
+ * or what a capture's Guardar did: where it wrote it, or that it could not.
+ */
+export type ViewerSaid = { kind: "paste"; text: string } | { kind: "mention"; text: string } | { kind: "saved"; path: string } | { kind: "save-failed" }
 
-/** One line the viewer said, read: `copied` and `attach` ask something of the prompt, the rest nothing. */
+/** One line the viewer said, read: `copied` and `attach` ask something of the prompt, `saved` and `save-failed` tell of Guardar, the rest nothing. */
 export function viewerSaid(line: string): ViewerSaid | undefined {
+  if (line.startsWith("saved ")) {
+    const path = fromBase64Utf8(line.slice("saved ".length))
+    return path ? { kind: "saved", path } : undefined
+  }
+  if (line === "save-failed") return { kind: "save-failed" }
   if (line.startsWith("attach ")) {
     const file = fromBase64Utf8(line.slice("attach ".length))
     return file ? { kind: "mention", text: fileMention(file) } : undefined

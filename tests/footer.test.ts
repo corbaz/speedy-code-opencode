@@ -101,7 +101,7 @@ describe("footerFit", () => {
   })
 
   test("sheds the same groups in the same order regardless of input order", () => {
-    const shed = ["voice", "compact", "clear", "image", "copy", "polish"].map((name) => ({ name, width: 4 }))
+    const shed = ["voice", "compact", "shot", "clear", "image", "copy", "polish"].map((name) => ({ name, width: 4 }))
     const forward = footerFit([{ name: "model", width: 4 }, ...shed], 4)
     const backward = footerFit([...shed].reverse().concat({ name: "model", width: 4 }), 4)
 
@@ -110,7 +110,7 @@ describe("footerFit", () => {
   })
 
   test("pins the shed order constant", () => {
-    expect(FOOTER_SHED).toEqual(["voice", "compact", "clear", "image", "copy", "polish"])
+    expect(FOOTER_SHED).toEqual(["voice", "compact", "shot", "clear", "image", "copy", "polish"])
   })
 
   test("reserves the more button width", () => {
@@ -144,6 +144,13 @@ describe("modelFamily", () => {
 describe("footerControls", () => {
   const base = { narrator: false, speech: "idle", listening: "off" } as const
 
+  test("the capture button stands at the left of the trash, and shows the hourglass while a capture is waited for", () => {
+    const names = footerControls(base).map((control) => control.name)
+    expect(names.indexOf("clear")).toBe(names.indexOf("shot") + 1)
+    expect(footerControls(base).find((control) => control.name === "shot")?.text).toBe(" 📸 ")
+    expect(footerControls({ ...base, shooting: true }).find((control) => control.name === "shot")?.text).toBe(" ⏳ ")
+  })
+
   test("draws the controls in their documented order", () => {
     const controls = footerControls({ ...base, model: "claude-sonnet-4-5", voice: "Español" })
     expect(controls.map((control) => control.name)).toEqual([
@@ -151,6 +158,7 @@ describe("footerControls", () => {
       "paste",
       "image",
       "images",
+      "shot",
       "clear",
       "bar",
       "model",
@@ -200,6 +208,7 @@ describe("footerControls", () => {
       sessions: "conversaciones",
       reload: "recargar",
       settings: "configuración",
+      shot: "captura de pantalla",
       exit: "salir",
       place: undefined,
     })
@@ -224,6 +233,7 @@ describe("footerControls", () => {
       "paste",
       "image",
       "images",
+      "shot",
       "clear",
       "voice",
       "agent",
@@ -316,7 +326,7 @@ describe("footerText", () => {
 
   test("joins the shown controls in order", () => {
     const text = footerText(controls, footerFit(controls, 200))
-    expect(text.startsWith(" 📋  📥  🖼️  👁️  🗑️ │ claude-sonnet-4-5 ▾  🗣")).toBe(true)
+    expect(text.startsWith(" 📋  📥  🖼️  👁️  📸  🗑️ │ claude-sonnet-4-5 ▾  🗣")).toBe(true)
   })
 
   test("uses the short form the fit chose", () => {
