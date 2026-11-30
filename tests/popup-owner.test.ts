@@ -21,12 +21,13 @@ describe("the popups belong to the terminal they were opened from", () => {
       [
         python ?? "python",
         "-c",
-        "import sys; sys.path.insert(0, sys.argv[1]); import popup; popup.terminal_name = lambda: ''; print(popup.sign_name()); popup.terminal_name = lambda: 'iTerm2 <x>'; print(popup.sign_name()); text = popup.page('dialog.html'); print(text.count('<span id=\"popup-sign-name\">OpenCode - iTerm2 &lt;x&gt;</span>'), text.count('id=\"popup-sign-time\"'), 'terminal-name' in text)",
+        "import sys; sys.path.insert(0, sys.argv[1]); import popup; popup.terminal_name = lambda: ''; print(popup.sign_name()); popup.terminal_name = lambda: 'iTerm2 <x>'; print(popup.sign_name()); text = popup.page('dialog.html'); print(text.count('<span id=\"popup-sign-name\">OpenCode - ~/proyectos ⎇ main - iTerm2 &lt;x&gt;</span>'), text.count('id=\"popup-sign-time\"'), 'terminal-name' in text); import os; del os.environ['SPEEDY_BRANCH']; print(popup.sign_name())",
         engine,
       ],
-      { env: { ...process.env, SPEEDY_APP: "OpenCode" } },
+      // The program, the session's folder and its branch after the branch mark, as the footer has them.
+      { env: { ...process.env, PYTHONIOENCODING: "utf-8", SPEEDY_APP: "OpenCode", SPEEDY_PLACE: "~/proyectos", SPEEDY_BRANCH: "main" } },
     )
-    expect(said.stdout.toString().trim().split(/\r?\n/)).toEqual(["OpenCode", "OpenCode - iTerm2 <x>", "1 1 False"])
+    expect(said.stdout.toString().trim().split(/\r?\n/)).toEqual(["OpenCode - ~/proyectos ⎇ main", "OpenCode - ~/proyectos ⎇ main - iTerm2 <x>", "1 1 False", "OpenCode - ~/proyectos - iTerm2 <x>"])
     // owner.ps1 reads the window of the mod's console, and lets go of that console at once.
     const owner = await Bun.file(join(engine, "owner.ps1")).text()
     expect(owner).toContain("AttachConsole($id)")

@@ -42,9 +42,12 @@ def terminal_name():
 
 
 def sign_name():
-    """The popup's signature but for its time: the program it belongs to (Claude Code, OpenCode: SPEEDY_APP)
-    and the terminal's name, a dash between them. What is not known is left out."""
-    return ' - '.join(part for part in (os.environ.get('SPEEDY_APP', ''), terminal_name()) if part)
+    """The popup's signature but for its time: the program it belongs to (Claude Code, OpenCode: SPEEDY_APP),
+    the session's folder with its git branch after the branch mark, as the footer has them (SPEEDY_PLACE,
+    SPEEDY_BRANCH), and the terminal's name, a dash between them. What is not known is left out."""
+    place, branch = os.environ.get('SPEEDY_PLACE', ''), os.environ.get('SPEEDY_BRANCH', '')
+    where = f'{place} ⎇ {branch}' if place and branch else place
+    return ' - '.join(part for part in (os.environ.get('SPEEDY_APP', ''), where, terminal_name()) if part)
 
 
 def sign_width():

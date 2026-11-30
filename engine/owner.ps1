@@ -75,10 +75,13 @@ if ($terminalWindow -ne [IntPtr]::Zero) {
 }
 
 # A popup's signature, at the right of its bottom line: the program it belongs to (Claude Code, OpenCode:
-# $env:SPEEDY_APP), the terminal's name and the time, hours and minutes. What is not known is left out.
+# $env:SPEEDY_APP), the session's folder with its git branch after the branch mark, as the footer has them
+# ($env:SPEEDY_PLACE, $env:SPEEDY_BRANCH), the terminal's name and the time, hours and minutes. What is not
+# known is left out. [char] keeps the file ASCII.
 function Get-PopupSignText {
   $parts = @()
   if ($env:SPEEDY_APP) { $parts += [string]$env:SPEEDY_APP }
+  if ($env:SPEEDY_PLACE) { $parts += $(if ($env:SPEEDY_BRANCH) { "$($env:SPEEDY_PLACE) $([char]0x2387) $($env:SPEEDY_BRANCH)" } else { [string]$env:SPEEDY_PLACE }) }
   if ($terminalName) { $parts += $terminalName }
   $parts += (Get-Date).ToString('HH:mm')
   " $($parts -join ' - ') "

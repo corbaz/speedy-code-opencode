@@ -1314,6 +1314,7 @@ export default Plugin.define({
      * image in its own proportions, `view_file.ps1` a file the explorer lists. One at a time.
      */
     const viewFile = (path: string, script: ViewerScript, failure: string, control = "", onShown?: (isShown: boolean) => void, saveAs = "") => {
+      tellPlace()
       // The popup says `shown` once it is up; ended before that, it never was.
       let isTold = false
       const tell = (isShown: boolean) => {
@@ -1378,6 +1379,15 @@ export default Plugin.define({
       } catch {
         toast(failure, "error")
       }
+    }
+
+    /**
+     * The session's folder and its branch, as the footer has them, for the popup about to open: with the
+     * program's name (SPEEDY_APP) they are what it signs itself with on its bottom line.
+     */
+    const tellPlace = (): void => {
+      process.env.SPEEDY_PLACE = folderLabel(context.location?.directory ?? process.cwd(), homedir(), sep === "\\" ? "\\" : "/")
+      process.env.SPEEDY_BRANCH = context.data.location.vcs.info()?.branch?.current ?? ""
     }
 
     /** The popup a capture is previewed in, while it is up: another capture closes it. */
@@ -1566,6 +1576,7 @@ export default Plugin.define({
         if (!isInDraft(promptField()?.plainText ?? "", text)) await insertInPrompt(text, separator, false)
       },
       ask: async (mode, native, kind, into, offered, isCopyOnly) => {
+        tellPlace()
         const command = dialogCommand(process.platform, mode, native, PLUGIN_ROOT, kind, pythonPath(), into, offered, isCopyOnly)
         return command ? dialogAnswer((await run(command.argv, command.env)).stdout) : "cancel"
       },
