@@ -7,7 +7,8 @@
 # is given the keys back.
 #
 # With SPEEDY_ATTACH=1 the image is then pasted in the prompt, as the image button does it: Alt+V pressed,
-# and only when the window in front is the one that was in front before the bar, the terminal.
+# and only when the window in front is the terminal this script was started from (owner.ps1), whatever was
+# in front by the time PowerShell had started.
 #
 # Prints one line: `shot <width>x<height>` when a capture was taken, with ` attached` after it when it was
 # pasted in the prompt too; `none` when none was taken (Escape, or nothing within SPEEDY_WAIT seconds);
@@ -43,7 +44,10 @@ if ($env:SPEEDY_WAIT -match '^\d+$') { $wait = [int]$env:SPEEDY_WAIT }
 $bar = '^(ScreenClippingHost|SnippingTool|ScreenSketch)$'
 
 $before = [Speedy.Shot]::GetClipboardSequenceNumber()
-$front = [Speedy.Shot]::GetForegroundWindow()
+# The terminal the capture was asked from: the keys go back to it, and the paste to it alone. With none found,
+# the window in front now.
+. (Join-Path $PSScriptRoot 'owner.ps1')
+$front = if ($terminalWindow -ne [IntPtr]::Zero) { $terminalWindow } else { [Speedy.Shot]::GetForegroundWindow() }
 
 # Says how it ended and gives the keys back, only where the bar left nobody with them. A capture is pasted
 # in the prompt when asked, once the terminal is in front again: the keys go to no other window.

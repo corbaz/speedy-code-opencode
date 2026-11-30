@@ -3,7 +3,6 @@ import { describe, expect, test } from "bun:test"
 import { DEFAULT_SETTINGS } from "../src/settings"
 import {
   STATUS_COLORS,
-  formatCost,
   formatDuration,
   formatReset,
   formatTokens,
@@ -24,7 +23,6 @@ const input = {
   outputTokens: 995,
   cacheReadTokens: 149500,
   contextSize: 1000000,
-  costUsd: 2.04,
 }
 
 describe("status line numbers", () => {
@@ -38,13 +36,11 @@ describe("status line numbers", () => {
     expect(formatTokens(1048576)).toBe("1M")
   })
 
-  test("durations and costs", () => {
+  test("durations", () => {
     expect(formatDuration(0)).toBe("0m")
     expect(formatDuration(43 * 60000)).toBe("43m")
     expect(formatDuration(125 * 60000)).toBe("2h 5m")
     expect(formatDuration(1443 * 60000)).toBe("1d 0h 3m")
-    expect(formatCost(2.04)).toBe("$2.04")
-    expect(formatCost(1234.5)).toBe("$1,234.50")
   })
 })
 

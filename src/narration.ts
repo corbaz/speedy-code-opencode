@@ -92,12 +92,6 @@ export function historyName(text: string, now: Date): string {
   return `${description}-${stampOf(now)}.mp3`
 }
 
-/** A kept narration's name split in its description and its stamp. */
-export function historySplit(name: string): { description: string; stamp: string } {
-  const match = /-(\d{2}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2})(?:-\d+)?(?:\.mp3)?$/i.exec(name)
-  return match ? { description: name.slice(0, match.index), stamp: match[1] ?? "" } : { description: name, stamp: "" }
-}
-
 /** The command that speaks `request`: PowerShell on Windows, Python everywhere else. */
 export function speakCommand(input: {
   readonly platform: NodeJS.Platform

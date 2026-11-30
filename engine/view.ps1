@@ -2,7 +2,8 @@
 # The popup stands in the middle of the screen the pointer is on, in the picture's own proportions, up to
 # 80% of that screen's working area and never larger than the picture: the picture fills its place, never
 # deformed. Its frame, from outside in: a wide black contour that hides what is behind, a blue line, and a
-# black margin. On the top line, as the terminal panel has them: the file's name in the middle and the
+# black margin, and at the right of its bottom line whose popup it is and the time (owner.ps1). On the top
+# line, as the terminal panel has them: the file's name in the middle and the
 # close mark at the right, the move mark at its left: held down, it carries the popup where it is dropped;
 # opened again, the popup stands in the middle once more.
 # With $env:SPEEDY_SAVE, a capture just taken: that is the name it is saved under, and the title. "Guardar",
@@ -111,8 +112,10 @@ $width = [int][Math]::Round($image.Width * $scale)
 $height = [int][Math]::Round($image.Height * $scale)
 # A small picture still leaves the top line room for its title and close mark: the picture stays its
 # size, centered, with black beside it.
-# Each side as wide as the wider of its two: the marks at the right, the terminal's name at the left.
-$popupWidth = [Math]::Max($width + $extraWidth, 2 * $contour + $title.PreferredWidth + 2 * [Math]::Max($close.PreferredWidth + $move.PreferredWidth + 2 + 24 + $saveWidth, (Get-TerminalLabelWidth)))
+# Each side as wide as the marks at the right.
+$popupWidth = [Math]::Max($width + $extraWidth, 2 * $contour + $title.PreferredWidth + 2 * ($close.PreferredWidth + $move.PreferredWidth + 2 + 24 + $saveWidth))
+# The bottom line has room for the signature.
+$popupWidth = [Math]::Max($popupWidth, 2 * $contour + (Get-PopupSignWidth))
 $popupHeight = $height + $extraHeight
 $form = New-Object System.Windows.Forms.Form
 $form.FormBorderStyle = 'None'
@@ -160,8 +163,8 @@ $title.Location = New-Object System.Drawing.Point(([int](($popupWidth - $title.P
 $close.Location = New-Object System.Drawing.Point(($popupWidth - $contour - $close.PreferredWidth - 12), ($lineMiddle - [int]($close.PreferredHeight / 2)))
 $move.Location = New-Object System.Drawing.Point(($close.Location.X - $move.PreferredWidth - 2), ($lineMiddle - [int]($move.PreferredHeight / 2)))
 if ($save) { $save.Location = New-Object System.Drawing.Point(($move.Location.X - $save.PreferredWidth - 6), ($lineMiddle - [int]($save.PreferredHeight / 2))) }
-# At the left of the line, the terminal it belongs to.
-[void](Add-TerminalLabel $form ($contour + 12) $lineMiddle)
+# At the right of the bottom line: whose popup it is, and the time.
+[void](Add-PopupSign $form $contour $line)
 $close.Add_Click({ $form.Close() })
 
 $form.Add_KeyDown({ if ($_.KeyCode -eq 'Escape') { $form.Close() } })

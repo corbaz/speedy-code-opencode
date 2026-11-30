@@ -12,7 +12,7 @@ what can be told about it. A minified file also gets its text laid out by pretty
 It says `shown` once it is up, then `.` every tenth of a second, so the mod wakes to end it; with no one
 reading, the write fails and it closes. Copiar says `copied <base64 of the UTF-8 text>` for a text and
 `attach <base64 of the path>` for a picture; a sound says `media playing`, `media paused` and `media ended`,
-and obeys SPEEDY_CONTROL, a file that says `pause` or `play`. SPEEDY_VIEW names the view it opens on.
+and obeys SPEEDY_CONTROL, a file that says `pause` or `play`.
 
 The page (view_file.html) and what it shows come from a server of this popup's own, on this machine only and
 under a path made for this run: a page reads a picture, a sound or a PDF's page by an address, as any page does.
@@ -277,8 +277,7 @@ class Popup:
             inner = (inner[0], min(inner[1] + TOOLBAR_HEIGHT, max(inner[1], room[1])))
         doc['width'] = int(inner[0]) + EXTRA_WIDTH
         doc['height'] = int(inner[1]) + EXTRA_HEIGHT
-        wanted = os.environ.get('SPEEDY_VIEW', '')
-        doc['open'] = wanted if any(view['name'] == wanted for view in doc['views']) else doc['views'][0]['name']
+        doc['open'] = doc['views'][0]['name']
         return doc
 
     def _image_size(self):

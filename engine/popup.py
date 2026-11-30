@@ -41,22 +41,35 @@ def terminal_name():
         return ''
 
 
-def terminal_side():
-    """The room the terminal's name takes at the left of the top line, past the corner, with a gap after it:
-    near enough, at 7 points a letter; 0 with none."""
-    name = terminal_name()
-    return 12 + 7 * len(name) + 18 if name else 0
+def sign_name():
+    """The popup's signature but for its time: the program it belongs to (Claude Code, OpenCode: SPEEDY_APP)
+    and the terminal's name, a dash between them. What is not known is left out."""
+    return ' - '.join(part for part in (os.environ.get('SPEEDY_APP', ''), terminal_name()) if part)
+
+
+def sign_width():
+    """The room the signature takes on the bottom line, with a gap at each side: near enough, at 7 points a
+    letter, the dash and the time counted in."""
+    return 7 * (len(sign_name()) + 8) + 24
+
+
+# The signature, at the right of the bottom line: its name as written here, its time by the page's own clock.
+SIGN = (
+    '<div id="popup-sign" class="on-line"><span id="popup-sign-name">{name}</span><span id="popup-sign-time"></span></div>'
+    '<script>(function () { var name = document.getElementById("popup-sign-name").textContent; function tell () { var now = new Date(); '
+    'document.getElementById("popup-sign-time").textContent = (name ? " - " : "") + String(now.getHours()).padStart(2, "0") + ":" + String(now.getMinutes()).padStart(2, "0") } '
+    'tell(); setInterval(tell, 5000) })()</script>'
+)
 
 
 def page(name):
-    """A page of this folder with the shared frame in it: its style and its marks, and at the left of the top
-    line the terminal the popup belongs to."""
+    """A page of this folder with the shared frame in it: its style and its marks, and at the right of the
+    bottom line whose popup it is and the time."""
     with open(os.path.join(HERE, name), encoding='utf-8') as file:
         text = file.read()
     with open(os.path.join(HERE, 'popup.css'), encoding='utf-8') as file:
         style = file.read()
-    terminal = terminal_name()
-    marks = MARKS + (f'<div id="terminal-name" class="on-line">{html.escape(terminal)}</div>' if terminal else '')
+    marks = MARKS + SIGN.replace('{name}', html.escape(sign_name()))
     return text.replace('/*popup.css*/', style).replace('<!--marks-->', marks)
 
 
@@ -72,9 +85,7 @@ def terminal_app(start=None):
     found = None
     try:
         import AppKit
-        # SPEEDY_TERMINAL_PID names the terminal outright: the tests open a popup with no terminal above it.
-        named = os.environ.get('SPEEDY_TERMINAL_PID', '')
-        pid = start if start is not None else int(named) if named.isdigit() else os.getppid()
+        pid = start if start is not None else os.getppid()
         for _ in range(16):
             if pid <= 1:
                 break

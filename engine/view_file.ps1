@@ -1055,7 +1055,7 @@ function Complete-Pretty($job) {
   if ($grown) { Set-PopupSize ([Math]::Max($form.ClientSize.Width, $grown.Width + $extraWidth)) ([Math]::Max($form.ClientSize.Height, $grown.Height + $extraHeight)) }
   else { Set-PopupSize $form.ClientSize.Width $form.ClientSize.Height }
   $shown = $state.View
-  if (-not $state.Picked -and $shown -eq $prettySource -and $env:SPEEDY_VIEW -ne 'Original') { $shown = 'Formateado' }
+  if (-not $state.Picked -and $shown -eq $prettySource) { $shown = 'Formateado' }
   Show-View $shown
 }
 
@@ -2799,8 +2799,8 @@ $form.Controls.Add($frame)
 $lineMiddle = $contour + [int]($line / 2)
 $topLabels = @($title, $close, $closeBelow, $move, $moveBelow) + @($switch.Values) + $copyLabels
 foreach ($label in $topLabels) { $form.Controls.Add($label); $label.BringToFront() }
-# At the left of the line, the terminal it belongs to.
-[void](Add-TerminalLabel $form ($contour + 12) $lineMiddle)
+# At the right of the bottom line: whose popup it is, and the time.
+$sign = Add-PopupSign $form $contour $line
 
 # The top line: the title in the middle, the switch after it, Copiar, the move mark and the close mark at the right.
 function Set-TopLine {
@@ -2826,6 +2826,9 @@ function Set-TopLine {
   $closeBelow.Location = New-Object System.Drawing.Point($close.Location.X, ($bottomMiddle - [int]($closeBelow.PreferredHeight / 2)))
   $moveBelow.Location = New-Object System.Drawing.Point($move.Location.X, ($bottomMiddle - [int]($moveBelow.PreferredHeight / 2)))
   if ($copyBelow) { $copyBelow.Location = New-Object System.Drawing.Point(($moveBelow.Location.X - $copyBelow.PreferredWidth - 6), ($bottomMiddle - [int]($copyBelow.PreferredHeight / 2))) }
+  # The signature keeps to the left of what a large popup repeats on its bottom line.
+  $leftmost = if ($copyBelow) { $copyBelow.Location.X } else { $moveBelow.Location.X }
+  Set-PopupSign $form $sign $(if ($isLarge) { $width - $contour - 12 - $leftmost + 8 } else { 0 })
 }
 
 # The popup at a size, in the middle of the screen, or where it was moved to; a small one still leaves the top
@@ -2834,9 +2837,9 @@ function Set-PopupSize([int]$width, [int]$height) {
   $sides = $close.PreferredWidth + $move.PreferredWidth + 2 + 24 + 40
   if ($copy) { $sides += $copy.PreferredWidth + 6 }
   foreach ($label in $switch.Values) { $sides += $label.PreferredWidth + 4 }
-  # The left side holds the terminal's name: the title keeps clear of it as of the marks.
-  $sides = [Math]::Max($sides, (Get-TerminalLabelWidth))
   $width = [Math]::Max($width, 2 * $contour + $title.PreferredWidth + 2 * $sides)
+  # The bottom line has room for the signature.
+  $width = [Math]::Max($width, 2 * $contour + (Get-PopupSignWidth))
   $form.ClientSize = New-Object System.Drawing.Size($width, $height)
   if (-not $state.Moved) { $form.Location = New-Object System.Drawing.Point(([int]($area.X + ($area.Width - $width) / 2)), ([int]($area.Y + ($area.Height - $height) / 2))) }
   Set-TopLine
@@ -3080,8 +3083,8 @@ function Open-Summary {
   $hear.Visible = [bool]$env:SPEEDY_VOICE
   $summary.Hear = $hear
   foreach ($label in @($heading, $hear, $take, $carry, $shut)) { $popup.Controls.Add($label); $label.BringToFront() }
-  # At the left of the line, the terminal it belongs to.
-  [void](Add-TerminalLabel $popup ($contour + 12) ($contour + [int]($line / 2)))
+  # At the right of the bottom line: whose popup it is, and the time.
+  [void](Add-PopupSign $popup $contour $line)
   # As wide as a reading line, as tall as its points ask. The two stand one over the other in the middle of
   # the screen, Resumen above and the player under it, neither covering the other: Resumen is shorter when
   # both would not fit.
@@ -3193,8 +3196,8 @@ if ($summaryButton) {
 }
 
 Set-PopupSize ($inner.Width + $extraWidth) ($inner.Height + $extraHeight)
-# The view it opens on: the first, or the one SPEEDY_VIEW names when it has it (`Texto` for a PDF's text).
-Show-View $(if ($env:SPEEDY_VIEW -and $viewNames -contains $env:SPEEDY_VIEW) { $env:SPEEDY_VIEW } else { $viewNames[0] })
+# The view it opens on: the first.
+Show-View $viewNames[0]
 $close.Add_Click({ $form.Close() })
 $closeBelow.Add_Click({ $form.Close() })
 

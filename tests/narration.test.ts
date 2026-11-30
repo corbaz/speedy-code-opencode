@@ -6,7 +6,6 @@ import {
   MAX_TEXT,
   Narration,
   historyName,
-  historySplit,
   plain,
   speakCommand,
   stampOf,
@@ -72,23 +71,6 @@ describe("historyName", () => {
     const name = historyName("a".repeat(60), new Date(2026, 10, 15, 9, 4, 7))
     expect(name.startsWith("a".repeat(40))).toBe(true)
     expect(name.startsWith("a".repeat(41))).toBe(false)
-  })
-})
-
-describe("historySplit", () => {
-  test("splits a name into its description and its stamp", () => {
-    expect(historySplit("Hola-mundo-26-11-15_09-04-07.mp3")).toEqual({
-      description: "Hola-mundo",
-      stamp: "26-11-15_09-04-07",
-    })
-  })
-
-  test("keeps the whole name when there is no stamp", () => {
-    expect(historySplit("notas.mp3")).toEqual({ description: "notas.mp3", stamp: "" })
-  })
-
-  test("reads a duplicated name", () => {
-    expect(historySplit("Hola-26-11-15_09-04-07-2.mp3").stamp).toBe("26-11-15_09-04-07")
   })
 })
 

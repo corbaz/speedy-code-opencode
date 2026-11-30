@@ -13,7 +13,6 @@ import {
   barOrderOf,
   movePart,
   normalizeLevels,
-  normalizeOrder,
   resetSettings,
   sameSettings,
   settingsFromSaved,
@@ -68,12 +67,6 @@ describe("barOrderOf", () => {
 
   test("never drops a part", () => {
     expect(barOrderOf([]).sort()).toEqual([...DEFAULT_ORDER].sort())
-  })
-})
-
-describe("normalizeOrder", () => {
-  test("delegates to the same repair", () => {
-    expect(normalizeOrder(["time"])).toEqual(barOrderOf(["time"]))
   })
 })
 

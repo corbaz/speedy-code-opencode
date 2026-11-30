@@ -187,11 +187,6 @@ export function barOrderOf(saved: unknown): BarPart[] {
   return [...order, ...DEFAULT_ORDER.filter((key) => !order.includes(key))]
 }
 
-/** Reads a saved priority list, ignoring anything unusable. */
-export function normalizeOrder(saved: unknown): BarPart[] {
-  return barOrderOf(saved)
-}
-
 /** Reads saved levels key by key, falling back to the default of each. */
 export function normalizeLevels(saved: unknown): BarLevels {
   const source = isRecord(saved) ? saved : {}

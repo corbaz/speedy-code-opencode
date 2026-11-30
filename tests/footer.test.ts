@@ -17,7 +17,6 @@ import {
   footerControls,
   footerFit,
   footerRoom,
-  footerText,
   modelFamily,
   visibleControls,
 } from "../src/footer"
@@ -315,7 +314,13 @@ describe("footerControls", () => {
   })
 })
 
-describe("footerText", () => {
+/** The footer as one string, as it is drawn: the controls the fit kept, each with the text it chose. */
+const footerText = (controls: Parameters<typeof visibleControls>[0], result: Parameters<typeof visibleControls>[1]) =>
+  visibleControls(controls, result)
+    .map((control) => control.text)
+    .join("")
+
+describe("the footer as it is drawn", () => {
   const controls = footerControls({
     narrator: false,
     speech: "idle",

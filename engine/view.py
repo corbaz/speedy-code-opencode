@@ -31,12 +31,12 @@ SAVE_WIDTH = 96
 
 def popup_size(image_width, image_height, area_width, area_height, title_width, left=0):
     """The popup's size for a picture of that size: (popup width, popup height, picture width, picture height).
-    `left` is the room the terminal's name takes at the left of the top line."""
+    `left` is the room asked at each side of the title beyond the marks': a capture's Guardar."""
     scale = min(1.0, (area_width * 0.8 - EXTRA_WIDTH) / image_width, (area_height * 0.8 - EXTRA_HEIGHT) / image_height)
     width = max(1, round(image_width * scale))
     height = max(1, round(image_height * scale))
     # A small picture still leaves the top line room for its title and marks: it stays its size, centered.
-    # The left side as wide as the terminal's name, when that is wider than the marks.
+    # Each side as wide as what stands at the right, when that is wider than the marks.
     return max(width + EXTRA_WIDTH, 2 * CONTOUR + title_width + max(MARKS_WIDTH, 2 * left)), height + EXTRA_HEIGHT, width, height
 
 
@@ -101,8 +101,10 @@ def main():
     name = save_as or os.path.basename(path)
     title_width = 9 * len(name) + 12
     # Guardar's room, at both sides of the title as the marks' is.
-    side = max(popup.terminal_side(), (MARKS_WIDTH + 2 * SAVE_WIDTH) / 2 if save_as else 0)
+    side = (MARKS_WIDTH + 2 * SAVE_WIDTH) / 2 if save_as else 0
     width, height, shown_width, shown_height = popup_size(picture.pixelsWide(), picture.pixelsHigh(), area_width, area_height, title_width, side)
+    # The bottom line has room for the signature.
+    width = max(width, 2 * CONTOUR + popup.sign_width())
     popup.open_window(webview, name, 'view.html', Api(path, shown_width, shown_height, save_as), width, height, screen)
     return 0
 

@@ -32,7 +32,6 @@ export const STATUS_COLORS = {
   input: "#5fd7af",
   output: "#ff87af",
   cache: "#afafff",
-  cost: "#ffd700",
   label: "#8a8a8a",
   dim: "#585858",
   green: "#87d787",
@@ -80,7 +79,6 @@ export interface StatusInput {
   readonly cacheReadTokens?: number
   readonly cacheWriteTokens?: number
   readonly contextSize?: number
-  readonly costUsd?: number
   /** The plan's windows, when the host knows them: 0% is a limit too. */
   readonly limits?: {
     readonly five_hour?: StatusLimit
@@ -139,11 +137,6 @@ export function formatDuration(ms: number | undefined): string {
   if (days >= 1) return `${days}d ${hours}h ${mins}m`
   if (hours >= 1) return `${hours}h ${mins}m`
   return `${mins}m`
-}
-
-/** `$1,234.50`. */
-export function formatCost(value: number | undefined): string {
-  return `$${(Number(value) || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 }
 
 /** The cells a run list takes: the status line draws no wide glyphs. */

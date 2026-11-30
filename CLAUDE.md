@@ -53,7 +53,6 @@ other test framework in the project.
 | `src/socials.ts` | The social table and its link templates |
 | `src/statusline.ts` | Pure status line: parts, colors, priority fit |
 | `src/engine.ts` | Spawning the engine: errors as `error` lines, stderr drained, Windows tree kill |
-| `src/capabilities.ts` | What this host exposes and what it does not |
 | `engine/` | The original scripts. `listen.py` differs only in where it finds its model |
 | `odd/tasks/opencode-port.md` | The tracking document: specs, tasks, evidence, log |
 | `tests/` | `bun test` suites, one per module |

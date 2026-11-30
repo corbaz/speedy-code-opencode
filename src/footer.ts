@@ -489,13 +489,6 @@ function nerdControl(control: FooterControl): FooterControl {
   }
 }
 
-/** The footer as one string, in control order, with the short forms the fit chose. */
-export function footerText(controls: readonly FooterControl[], result: FooterFit): string {
-  return visibleControls(controls, result)
-    .map((control) => control.text)
-    .join("")
-}
-
 /**
  * The controls the fit kept, in order, each carrying the text it is drawn with:
  * its short form when the fit chose it. The renderer uses this instead of

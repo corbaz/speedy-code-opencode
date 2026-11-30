@@ -17,7 +17,7 @@ describe("shotCommand", () => {
     expect(shot?.argv[2]).toContain('screencapture -i -x "$SPEEDY_SHOT"')
     expect(shot?.argv[2]).toContain("«class PNGf»")
     expect(shot?.argv[2]).toContain("error no pude copiarla al portapapeles")
-    expect(shot?.env).toEqual({ SPEEDY_SHOT: "/Users/me/Library/speedy/shot.png", SPEEDY_WAIT: String(SHOT_WAIT) })
+    expect(shot?.env).toEqual({ SPEEDY_SHOT: "/Users/me/Library/speedy/shot.png" })
   })
 
   test("another system has no capture", () => {

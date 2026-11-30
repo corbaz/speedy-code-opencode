@@ -32,7 +32,7 @@ export function shotCommand(platform: string, root: string, file: string): { arg
       "size=$(sips -g pixelWidth -g pixelHeight \"$SPEEDY_SHOT\" 2>/dev/null | awk '/pixelWidth/ { w = $2 } /pixelHeight/ { h = $2 } END { if (w && h) print w \"x\" h }')",
       'echo "shot $size"',
     ].join("\n")
-    return { argv: ["/bin/sh", "-c", take], env: { SPEEDY_SHOT: file, SPEEDY_WAIT: String(SHOT_WAIT) } }
+    return { argv: ["/bin/sh", "-c", take], env: { SPEEDY_SHOT: file } }
   }
   return undefined
 }

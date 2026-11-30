@@ -1,7 +1,7 @@
 # The terminal a popup belongs to, for the speedy-code mod's popups (view_file.ps1, view.ps1, dialog.ps1): they
 # dot-source this file. A popup owned by the terminal's window stands above that window and no other: another
 # program in front covers it, and it goes and comes back with the terminal when that is minimized and
-# restored. It opens on the terminal's screen.
+# restored. It opens on the terminal's screen, and its bottom line says whose it is and the time.
 #
 # The window is the one of the console the mod runs in, the popup's parent: the popup lets go of its own
 # console and takes the parent's for a moment (AttachConsole), reads its window and lets go of it again, so
@@ -59,7 +59,7 @@ try {
   $terminalWindow = [IntPtr]::Zero
 }
 
-# The terminal's name, as its program calls itself (Windows Terminal), for the left of a popup's top line;
+# The terminal's name, as its program calls itself (Windows Terminal), for a popup's signature;
 # empty with no terminal found.
 $terminalName = ''
 if ($terminalWindow -ne [IntPtr]::Zero) {
@@ -74,26 +74,55 @@ if ($terminalWindow -ne [IntPtr]::Zero) {
   } catch { $terminalName = '' }
 }
 
-# The room the terminal's name takes on the top line, past the corner, with a gap after it; 0 with none.
-function Get-TerminalLabelWidth {
-  if (-not $terminalName) { return 0 }
-  12 + [System.Windows.Forms.TextRenderer]::MeasureText(" $terminalName ", (New-Object System.Drawing.Font('Segoe UI', 9))).Width + 10
+# A popup's signature, at the right of its bottom line: the program it belongs to (Claude Code, OpenCode:
+# $env:SPEEDY_APP), the terminal's name and the time, hours and minutes. What is not known is left out.
+function Get-PopupSignText {
+  $parts = @()
+  if ($env:SPEEDY_APP) { $parts += [string]$env:SPEEDY_APP }
+  if ($terminalName) { $parts += $terminalName }
+  $parts += (Get-Date).ToString('HH:mm')
+  " $($parts -join ' - ') "
 }
 
-# The terminal's name at the left of a popup's top line, on black, cutting it as the title does; `x` is where
-# the line starts to be free of the corner, `middle` its height. Nothing with no terminal found.
-function Add-TerminalLabel($form, [int]$x, [int]$middle) {
-  if (-not $terminalName) { return $null }
-  $label = New-Object System.Windows.Forms.Label
-  $label.Text = " $terminalName "
-  $label.AutoSize = $true
-  $label.Font = New-Object System.Drawing.Font('Segoe UI', 9)
-  $label.ForeColor = [System.Drawing.ColorTranslator]::FromHtml('#868e96')
-  $label.BackColor = [System.Drawing.Color]::Black
-  $form.Controls.Add($label)
-  $label.BringToFront()
-  $label.Location = New-Object System.Drawing.Point($x, ($middle - [int]($label.PreferredHeight / 2)))
-  $label
+# The room the signature takes on the bottom line, with a gap at each side.
+function Get-PopupSignWidth {
+  [System.Windows.Forms.TextRenderer]::MeasureText((Get-PopupSignText), (New-Object System.Drawing.Font('Segoe UI', 9))).Width + 24
+}
+
+# Puts the signature where it goes: its right end `reserve` pixels before the bottom line's free end (what a
+# popup draws there itself, as the viewer's second close mark), its middle on the line.
+function Set-PopupSign($form, $sign, [int]$reserve = 0) {
+  if (-not $sign) { return }
+  $at = $sign.Tag
+  $at.Reserve = $reserve
+  $middle = $form.ClientSize.Height - $at.Contour - [int]($at.Line / 2)
+  $sign.Location = New-Object System.Drawing.Point(($form.ClientSize.Width - $at.Contour - $at.Inset - $reserve - $sign.PreferredWidth), ($middle - [int]($sign.PreferredHeight / 2)))
+}
+
+# The signature on a popup's bottom line, on black, cutting it as the title cuts the top one. `contour` and
+# `line` are the frame's widths, `inset` the gap kept from the corner. Its time follows the clock.
+function Add-PopupSign($form, [int]$contour, [int]$line, [int]$inset = 12) {
+  $sign = New-Object System.Windows.Forms.Label
+  $sign.Text = Get-PopupSignText
+  $sign.AutoSize = $true
+  $sign.Font = New-Object System.Drawing.Font('Segoe UI', 9)
+  $sign.ForeColor = [System.Drawing.ColorTranslator]::FromHtml('#868e96')
+  $sign.BackColor = [System.Drawing.Color]::Black
+  $sign.Tag = @{ Contour = $contour; Line = $line; Inset = $inset; Reserve = 0; Form = $form }
+  $form.Controls.Add($sign)
+  $sign.BringToFront()
+  Set-PopupSign $form $sign
+  $clock = New-Object System.Windows.Forms.Timer
+  $clock.Interval = 5000
+  $clock.Tag = $sign
+  $clock.Add_Tick({
+    $shown = $this.Tag
+    $now = Get-PopupSignText
+    if ($shown.Text -ne $now) { $shown.Text = $now; Set-PopupSign $shown.Tag.Form $shown $shown.Tag.Reserve }
+  })
+  $form.Add_FormClosed({ $clock.Stop() }.GetNewClosure())
+  $clock.Start()
+  $sign
 }
 
 # The screen's working area a popup opens on: the terminal's, else the pointer's.

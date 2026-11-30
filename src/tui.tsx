@@ -11,7 +11,6 @@ import { COMMAND_HELP, routeCommand } from "./commands"
 import { Dictation } from "./dictation"
 import { createListener, createPlayer, createSpeaker } from "./engine"
 import {
-  DISABLED_COLOR,
   LABEL_FILL,
   LABEL_TEXT,
   cells,
@@ -130,6 +129,9 @@ export const PLUGIN_ROOT = resolve(import.meta.dir, "..")
 
 /** The runtime data root the setup scripts create. */
 export const DATA_ROOT = join(homedir(), ".config", "opencode", "speedy-code")
+/** The program this plugin runs in, as its popups sign themselves on their bottom line: every process it starts is told. */
+export const APP_NAME = "OpenCode"
+process.env.SPEEDY_APP = APP_NAME
 
 /** Where the Claude Code plugin keeps the same environment: used when this one was never installed. */
 export const CLAUDE_ROOT = join(homedir(), ".claude", "speedy-code")
@@ -165,7 +167,8 @@ function run(
         stdout += chunk
       })
       child.on("error", () => done({ code: -1, stdout }))
-      child.on("exit", (code) => done({ code: code ?? -1, stdout }))
+      // `close`, not `exit`: the process can end with its last line still unread in the pipe.
+      child.on("close", (code) => done({ code: code ?? -1, stdout }))
     } catch {
       done({ code: -1, stdout })
     }
@@ -1383,7 +1386,7 @@ export default Plugin.define({
       const shot = shotCommand(process.platform, PLUGIN_ROOT, file)
       if (!shot) return toast("este sistema no tiene una captura de pantalla propia", "warning")
       // The preview of the capture before goes: its Guardar would save the file this capture writes over.
-      if (capturePreview) closeViewer("page")
+      if (capturePreview && viewers.page === capturePreview) closeViewer("page")
       setShooting(true)
       let said = ""
       try {
@@ -1400,7 +1403,6 @@ export default Plugin.define({
       viewFile(file, "view.ps1", "no pude mostrar la captura", "", undefined, shotName(new Date()))
     }
 
-    /** Shows an image in a popup in the middle of the screen, in its own proportions, as the original does. */
     /** Whether macOS has the popups (pywebview in the engine's Python): asked once. */
     let macPopup: Promise<boolean> | undefined
     const hasPopup = async (): Promise<boolean> => {
