@@ -53,6 +53,17 @@ other test framework in the project.
 | `src/socials.ts` | The social table and its link templates |
 | `src/statusline.ts` | Pure status line: parts, colors, priority fit |
 | `src/engine.ts` | Spawning the engine: errors as `error` lines, stderr drained, Windows tree kill |
+| `src/powershell.ts` | Windows PowerShell by its own path, never the bare name |
+| `src/icons.ts` | The two icon sets: emojis and Nerd Fonts glyphs, with each control's color |
+| `src/agents.ts` | The agents a person can pick, as the footer's menu lists them |
+| `src/sessions.ts` | The sessions OpenCode keeps, as the footer's menu lists them |
+| `src/update.ts` | Updates from GitHub: whether main has new commits, and taking them |
+| `src/explorer.ts` | Pure explorer: the disks, the tree, the filter, through the `ExplorerIO` it is given |
+| `src/explorer-panel.tsx` | The explorer as the host's side panel draws it |
+| `src/file-tools.ts` | The commands behind a file's tools: copy, rename, trash, new folder, paste |
+| `src/remote.ts` | Another machine's disk in the explorer, reached by ssh (`engine/remote.py`) |
+| `src/viewer.ts` | The popups that show a file or an image, and what they say back |
+| `src/shot.ts` | 📸: the capture's command on each system, and what it answers |
 | `engine/` | The original scripts. `listen.py` differs only in where it finds its model |
 | `odd/tasks/opencode-port.md` | The tracking document: specs, tasks, evidence, log |
 | `tests/` | `bun test` suites, one per module |

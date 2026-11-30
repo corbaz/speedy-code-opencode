@@ -156,8 +156,8 @@ Palette commands mirror the main ones: `speedy-code: configuración`, `voces`,
   takes nothing. The image is left on the clipboard, pasted in the prompt as 🖼️ pastes one (so it is kept
   for the 👁️ menu too), and shown in the image popup, where **Guardar** saves it as
   `captura_<date>_<time>.png` in `Pictures\speedy-code` and says where. Each capture keeps its own preview: another
-  one opens a step aside and closes none, so all of them stay on the screen until you close each. The control
-  shows ⏳ while it waits.
+  one closes none, so all of them stay on the screen until you close each. On Windows it opens a step aside
+  from the one before; on macOS over it, and ✥ carries it elsewhere. The control shows ⏳ while it waits.
 - Translating a reply and telling a long one short need `GROQ_API_KEY`;
   without it the reply is read as written.
 - The 5-hour and weekly windows are the OpenCode Go plan's; another plan shows none.
