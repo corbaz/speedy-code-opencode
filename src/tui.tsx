@@ -30,7 +30,7 @@ import {
 } from "./footer"
 import { dialogAnswer, dialogCommand, fileCopyCommand, findCommand, mkdirCommand, pasteCommand, renameCommand, trashCommand } from "./file-tools"
 import { CLIPBOARD_READ, POWERSHELL } from "./powershell"
-import { shotCommand, shotName, shotSaid } from "./shot"
+import { shotCommand, shotName, shotSaid, shotTold } from "./shot"
 import { createViewerReader, isInDraft, mediaSaid, popupCheckCommand, popupKind, promptInsertion, viewerCommand, type ViewerScript } from "./viewer"
 import { EMPTY_EXPLORER, createExplorer, type ExplorerIO, type ExplorerState } from "./explorer"
 import { remoteAnswer, remoteCommand, withRemotes } from "./remote"
@@ -1253,15 +1253,18 @@ export default Plugin.define({
     /** The paste controls: the image on the clipboard is kept and shown as a chip, then the host pastes. */
     /** 🖼️: pastes the image on the clipboard, and only an image: it is kept and shown as a chip. */
     const pasteClipboardImage = async () => {
+      if (!(await attachClipboardImage())) toast("no hay una imagen en el portapapeles")
+    }
+
+    /** The image on the clipboard, kept, shown as a chip and pasted by the host: whether there was one. */
+    const attachClipboardImage = async (): Promise<boolean> => {
       const kept = await keepClipboardImage()
-      if (!kept) {
-        toast("no hay una imagen en el portapapeles")
-        return
-      }
+      if (!kept) return false
       setMenus((draft) => {
         draft.draftImages = [...draft.draftImages, kept]
       })
       context.keymap.dispatch("prompt.paste")
+      return true
     }
 
     /** 📥: pastes the text on the clipboard, and only text. */
@@ -1392,8 +1395,7 @@ export default Plugin.define({
       const taken = shotSaid(said)
       if (taken.kind === "none") return toast("no se tomó ninguna captura")
       if (taken.kind === "error") return toast(`no pude tomar la captura${taken.why ? `: ${taken.why}` : ""}`, "error")
-      await pasteClipboardImage()
-      toast(`captura${taken.size ? ` (${taken.size})` : ""} copiada al portapapeles y adjunta al prompt`, "success")
+      toast(shotTold(taken.size, await attachClipboardImage()), "success")
       // Its preview, after the paste: the popup takes the keys as it comes up.
       viewFile(file, "view.ps1", "no pude mostrar la captura", "", undefined, shotName(new Date()))
     }

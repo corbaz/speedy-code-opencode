@@ -47,6 +47,12 @@ export function shotSaid(said: string): ShotSaid {
   return { kind: "error", why: words[0] === "error" ? words.slice(1).join(" ") : "" }
 }
 
+/** What the person is told of a capture taken: pasted in the prompt too, or left on the clipboard alone. */
+export function shotTold(size: string, isAttached: boolean): string {
+  const taken = `captura${size ? ` (${size})` : ""} copiada al portapapeles`
+  return isAttached ? `${taken} y adjunta al prompt` : `${taken}; pegala en el prompt con 🖼️`
+}
+
 /** The name a capture is saved under, by its moment: `captura_26-11-29_08-05-09.png`. */
 export function shotName(now: Date): string {
   const two = (value: number) => String(value).padStart(2, "0")

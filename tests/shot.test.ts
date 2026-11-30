@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import { POWERSHELL } from "../src/powershell"
-import { SHOT_WAIT, shotCommand, shotName, shotSaid } from "../src/shot"
+import { SHOT_WAIT, shotCommand, shotName, shotSaid, shotTold } from "../src/shot"
 
 describe("shotCommand", () => {
   test("on Windows shot.ps1 opens the snipping bar and keeps the capture where the environment says", () => {
@@ -40,6 +40,15 @@ describe("shotSaid", () => {
     expect(shotSaid("error no pude abrir el recorte de Windows: x")).toEqual({ kind: "error", why: "no pude abrir el recorte de Windows: x" })
     expect(shotSaid("")).toEqual({ kind: "error", why: "" })
     expect(shotSaid("screencapture: cannot run")).toEqual({ kind: "error", why: "" })
+  })
+})
+
+describe("shotTold", () => {
+  test("what the person is told of a capture: pasted in the prompt, or only on the clipboard", () => {
+    expect(shotTold("800x600", true)).toBe("captura (800x600) copiada al portapapeles y adjunta al prompt")
+    expect(shotTold("", true)).toBe("captura copiada al portapapeles y adjunta al prompt")
+    // The paste did not go: it does not say it did.
+    expect(shotTold("800x600", false)).toBe("captura (800x600) copiada al portapapeles; pegala en el prompt con 🖼️")
   })
 })
 

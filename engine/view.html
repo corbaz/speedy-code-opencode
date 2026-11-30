@@ -14,6 +14,8 @@
   #move { right: calc(var(--contour) + 42px); }
   /* Guardar, for a capture: at the move mark's left, blue on black, filled once it is done. */
   #save { right: calc(var(--contour) + 74px); padding: 0 .4em; color: var(--line); cursor: pointer; }
+  /* Shown for a capture alone, whatever the frame's own rules give it. */
+  #save[hidden] { display: none; }
   #save.done { background: var(--line); color: #000; }
   #save.failed { color: var(--red); }
 </style>

@@ -57,6 +57,9 @@ class Api:
 
     def save(self):
         """Guardar: the capture to the person's pictures, under its name. It says where, and whether it went."""
+        # An image that is no capture has no name to be saved under, and no Guardar.
+        if not self._save_as:
+            return False
         try:
             folder = os.path.join(os.path.expanduser('~'), 'Pictures', 'speedy-code')
             os.makedirs(folder, exist_ok=True)
