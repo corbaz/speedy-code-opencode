@@ -58,6 +58,8 @@ $line = 2
 $margin = 12
 $band = 16
 $width = 520 + 2 * $margin
+# The bottom line has room for the signature, however long the terminal's name.
+$width = [Math]::Max($width, 2 * $contour + (Get-PopupSignWidth))
 # Renombrar and Borrar are one dialog: the same size, the text from the same top, the same two buttons at
 # the same place, the one that does it first and Cancelar after it.
 $height = 250 + 2 * $band

@@ -167,8 +167,16 @@ function run(
         stdout += chunk
       })
       child.on("error", () => done({ code: -1, stdout }))
-      // `close`, not `exit`: the process can end with its last line still unread in the pipe.
-      child.on("close", (code) => done({ code: code ?? -1, stdout }))
+      // `close`, not `exit`: the process can end with its last line still unread in the pipe. A child of its
+      // own left holding that pipe would keep it open for good, so the end is waited for half a second, no more.
+      let ended: ReturnType<typeof setTimeout> | undefined
+      child.on("exit", (code) => {
+        ended = setTimeout(() => done({ code: code ?? -1, stdout }), 500)
+      })
+      child.on("close", (code) => {
+        if (ended) clearTimeout(ended)
+        done({ code: code ?? -1, stdout })
+      })
     } catch {
       done({ code: -1, stdout })
     }

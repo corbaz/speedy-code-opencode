@@ -84,9 +84,16 @@ function Get-PopupSignText {
   " $($parts -join ' - ') "
 }
 
+# The signature's font, made once: measured with and drawn with.
+$popupSignFont = $null
+function Get-PopupSignFont {
+  if (-not $script:popupSignFont) { $script:popupSignFont = New-Object System.Drawing.Font('Segoe UI', 9) }
+  $script:popupSignFont
+}
+
 # The room the signature takes on the bottom line, with a gap at each side.
 function Get-PopupSignWidth {
-  [System.Windows.Forms.TextRenderer]::MeasureText((Get-PopupSignText), (New-Object System.Drawing.Font('Segoe UI', 9))).Width + 24
+  [System.Windows.Forms.TextRenderer]::MeasureText((Get-PopupSignText), (Get-PopupSignFont)).Width + 24
 }
 
 # Puts the signature where it goes: its right end `reserve` pixels before the bottom line's free end (what a
@@ -100,18 +107,21 @@ function Set-PopupSign($form, $sign, [int]$reserve = 0) {
 }
 
 # The signature on a popup's bottom line, on black, cutting it as the title cuts the top one. `contour` and
-# `line` are the frame's widths, `inset` the gap kept from the corner. Its time follows the clock.
+# `line` are the frame's widths, `inset` the gap kept from the corner. Its time follows the clock, and its
+# place the popup's size: one sized after this, or by hand, keeps it on its line.
 function Add-PopupSign($form, [int]$contour, [int]$line, [int]$inset = 12) {
   $sign = New-Object System.Windows.Forms.Label
   $sign.Text = Get-PopupSignText
   $sign.AutoSize = $true
-  $sign.Font = New-Object System.Drawing.Font('Segoe UI', 9)
+  $sign.Name = 'speedy-sign'
+  $sign.Font = Get-PopupSignFont
   $sign.ForeColor = [System.Drawing.ColorTranslator]::FromHtml('#868e96')
   $sign.BackColor = [System.Drawing.Color]::Black
   $sign.Tag = @{ Contour = $contour; Line = $line; Inset = $inset; Reserve = 0; Form = $form }
   $form.Controls.Add($sign)
   $sign.BringToFront()
   Set-PopupSign $form $sign
+  $form.Add_SizeChanged({ foreach ($one in $this.Controls) { if ($one.Name -eq 'speedy-sign') { Set-PopupSign $this $one $one.Tag.Reserve } } })
   $clock = New-Object System.Windows.Forms.Timer
   $clock.Interval = 5000
   $clock.Tag = $sign
