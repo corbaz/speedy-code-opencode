@@ -161,7 +161,8 @@ Palette commands mirror the main ones: `speedy-code: configuración`, `voces`,
   to the top; one with text and an image is kept as text; files copied and what a password manager marks as not
   for the history are not kept.
   - On Windows `engine/clipboard.py` watches the clipboard while a session is open, as Windows + V does; one
-    writes the folder at a time and another takes over when it ends. A copy the program that made it still holds
+    writes the folder at a time and another takes over when it ends; one of a newer version takes
+    it at once from an older one. A copy the program that made it still holds
     is tried again for five seconds; what could not be kept, and why, goes to `watch.log` there (the kinds the
     clipboard held, never what it held). What is copied with no session open is not seen.
   - On macOS nothing watches the clipboard (endpoint security, CrowdStrike Falcon on a company Mac, ends a program

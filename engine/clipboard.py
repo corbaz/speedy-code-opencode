@@ -10,7 +10,8 @@ what is pasted with the mod's buttons there instead, in the same file and by the
 
 One watcher writes a DIR at a time: the others wait, and the first to find it free takes over when the
 one writing ends. One started again by the same program (a reload) asks the one it started before to go, so
-each program has one at most. DIR/history.json holds the copies, newest first, 15 texts and 15 images at most:
+each program has one at most; one of a newer VERSION asks any older one to go, so a session not reloaded
+since an update never keeps the folder from the new code. DIR/history.json holds the copies, newest first, 15 texts and 15 images at most:
 
     {"next": 7, "texts": [{"id": 6, "text": "...", "at": "2026-12-04 10:31"}],
      "images": [{"id": 5, "file": "images/5.png", "at": "...", "width": 1920, "height": 1080,
@@ -40,6 +41,9 @@ THUMB_HEIGHT = 20
 # How often the clipboard is looked at, and how long the watchers that wait look for the lock again.
 TICK = 0.4
 WAIT = 2.0
+# The watcher's version, written in DIR/watch.owner: one newer takes the folder from an older one. A watcher
+# from before versions wrote none, which counts as 0. Raise it with every change to the watcher.
+VERSION = 2
 
 
 def now_stamp():
@@ -419,14 +423,16 @@ def watch(folder):
             return 0
         lock = take_lock(folder)
         if lock is None:
-            # The one writing was started by this same program: it is asked to go.
+            # The one writing was started by this same program, or is of an older version: it is asked to go.
             held = read_file(owner_file).split()
-            if len(held) == 2 and held[0] == str(owner):
+            version = int(held[2]) if len(held) >= 3 and held[2].isdigit() else 0
+            asks = len(held) >= 2 and (held[0] == str(owner) or version < VERSION)
+            if asks:
                 with open(quit_file, 'w', encoding='utf-8') as file:
                     file.write(held[1])
-            time.sleep(TICK if len(held) == 2 and held[0] == str(owner) else WAIT)
+            time.sleep(TICK if asks else WAIT)
     with open(owner_file, 'w', encoding='utf-8') as file:
-        file.write('%s %d' % (owner, os.getpid()))
+        file.write('%s %d %d' % (owner, os.getpid(), VERSION))
     print('watching', flush=True)
     seen = None
     # The copy that could not be read yet, and since when it is tried.

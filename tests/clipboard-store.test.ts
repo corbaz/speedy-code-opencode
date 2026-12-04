@@ -101,4 +101,45 @@ describe.skipIf(!python)("the clipboard's history", () => {
       rmSync(folder, { recursive: true, force: true })
     }
   }, 60000)
+  // A holder as another program's watcher: it takes the lock, writes watch.owner as told, and goes when
+  // watch.quit names it, as every watcher does.
+  const HOLDER = [
+    "import msvcrt, os, sys, time",
+    "folder, owner = sys.argv[1], sys.argv[2]",
+    "os.makedirs(folder, exist_ok=True)",
+    "lock = open(os.path.join(folder, 'watch.lock'), 'a+b'); lock.seek(0); msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)",
+    "open(os.path.join(folder, 'watch.owner'), 'w').write(owner % os.getpid())",
+    "print('holding', flush=True)",
+    "quit = os.path.join(folder, 'watch.quit')",
+    "while not (os.path.exists(quit) and open(quit).read() == str(os.getpid())): time.sleep(0.2)",
+  ].join(String.fromCharCode(10))
+
+  /** Starts a holder, then the watcher; whether the holder still runs `seconds` later, and what watch.owner says. */
+  async function contest(owner: string, seconds: number) {
+    const folder = mkdtempSync(join(tmpdir(), "speedy-clipboard-"))
+    const holder = Bun.spawn([python ?? "python", "-c", HOLDER, folder, owner], { stdout: "pipe" })
+    const reader = holder.stdout.getReader()
+    await reader.read()
+    const watcher = Bun.spawn([python ?? "python", "-u", script, "watch", folder], { stdout: "ignore", stderr: "ignore" })
+    await Bun.sleep(seconds * 1000)
+    const held = holder.exitCode === null
+    const said = readFileSync(join(folder, "watch.owner"), "utf8").split(" ")
+    watcher.kill()
+    holder.kill()
+    await Promise.all([watcher.exited, holder.exited])
+    rmSync(folder, { recursive: true, force: true })
+    return { held, said }
+  }
+
+  test.skipIf(process.platform !== "win32")("a watcher takes the folder from an older one of another program, and waits for one as new", async () => {
+    // One from before versions (watch.owner with no version) is asked to go: a session not reloaded since an
+    // update never keeps the new code from watching.
+    const older = await contest("99999 %d", 4)
+    expect(older.held).toBe(false)
+    expect(older.said.length).toBe(3)
+    // One of the same version, of another program, keeps the folder: the new one waits its turn.
+    const same = await contest("99999 %d 2", 4)
+    expect(same.held).toBe(true)
+    expect(same.said[0]).toBe("99999")
+  }, 60000)
 })
