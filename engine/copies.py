@@ -3,7 +3,9 @@ card each, newest first, in 3 columns of 4 rows, the picture itself made to fit 
 was copied and its size under it. SPEEDY_COPIES is the history's folder (history.json, as clipboard.js keeps it).
 
 A card pressed hides the popup, hands the keys back to the terminal and says `pick <id>`: the mod pastes that
-image as 🖼️ pastes. "🗑️ Borrar historial" says `clear` and the list empties; the refresh mark (⟳) beside it reads
+image as 🖼️ pastes. A card's box checked hands the keys back and says `paste <id>`: the mod pastes it, the popup
+stays up, and each box checked pastes one more. A card's 🗑️ says `delete <id>` and the card goes.
+"🗑️ Borrar historial" says `clear` and the list empties; the refresh mark (⟳) beside it reads
 the history again, and so does the popup by itself once the history holds other images, so an image kept while
 it is up (one pasted, a capture of 📸) comes in. The close mark or Esc closes it. It
 says `shown` once it is up, then `.` every tenth of a second, so the mod wakes to end it; with no one
@@ -112,6 +114,19 @@ class Api:
             os._exit(0)
 
         threading.Thread(target=later, daemon=True).start()
+
+    def paste(self, image_id):
+        """The keys back to the terminal, the popup still up over it, before the mod pastes the image there."""
+        popup.give_back()
+
+        def later():
+            time.sleep(0.4)
+            popup.say(f'paste {int(image_id)}')
+
+        threading.Thread(target=later, daemon=True).start()
+
+    def forget(self, image_id):
+        popup.say(f'delete {int(image_id)}')
 
     def shown(self):
         popup.front()

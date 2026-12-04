@@ -157,11 +157,16 @@ export function copiesCommand(
   return { argv: [python, join(root, "engine", "copies.py")], env }
 }
 
-/** What a line of the popup of copies says: up, an image picked (pasted as 🖼️ pastes), or its history cleared. */
-export function copiesSaid(line: string): { kind: "shown" } | { kind: "clear" } | { kind: "pick"; id: number } | undefined {
+/**
+ * What a line of the popup of copies says: up; an image picked, the popup gone (`pick`), or checked, the popup
+ * still up (`paste`), each pasted as 🖼️ pastes; one image forgotten (`delete`); or its history cleared.
+ */
+export function copiesSaid(
+  line: string,
+): { kind: "shown" } | { kind: "clear" } | { kind: "pick" | "paste" | "delete"; id: number } | undefined {
   const said = line.trim()
   if (said === "shown") return { kind: "shown" }
   if (said === "clear") return { kind: "clear" }
-  const picked = /^pick (\d+)$/.exec(said)
-  return picked ? { kind: "pick", id: Number(picked[1]) } : undefined
+  const told = /^(pick|paste|delete) (\d+)$/.exec(said)
+  return told ? { kind: told[1] as "pick" | "paste" | "delete", id: Number(told[2]) } : undefined
 }

@@ -80,5 +80,8 @@ describe("the clipboard's history", () => {
     expect(copiesSaid("clear")).toEqual({ kind: "clear" })
     expect(copiesSaid(".")).toBeUndefined()
     expect(copiesSaid("pick x")).toBeUndefined()
+    // A card checked, the popup still up; a card's 🗑️.
+    expect(copiesSaid("paste 7\r")).toEqual({ kind: "paste", id: 7 })
+    expect(copiesSaid("delete 3")).toEqual({ kind: "delete", id: 3 })
   })
 })

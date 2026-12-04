@@ -1285,6 +1285,18 @@ export default Plugin.define({
      * (macOS with no pywebview), the menu above the prompt shows them instead. A second ▾ opens it anew.
      */
     let copiesPopup: ReturnType<typeof spawn> | undefined
+    /** The images the popup asked to paste, one after another. */
+    let pastes: Promise<void> = Promise.resolve()
+    /** 🗑️ on a card of the popup of copies: that one copy forgotten, an image's file too. */
+    const forgetCopy = async (kind: "texts" | "images", id: number) => {
+      const argv =
+        process.platform === "darwin"
+          ? ["osascript", "-l", "JavaScript", join(PLUGIN_ROOT, "engine", "clipboard.js"), "forget", copiesDir, kind, String(id)]
+          : [pythonPath(), join(PLUGIN_ROOT, "engine", "clipboard.py"), "forget", copiesDir, kind, String(id)]
+      const said = (await run(argv).catch(() => undefined))?.stdout.trim() ?? ""
+      if (said !== "forgot" && said !== "none") toast("no pude borrar la imagen")
+      await refreshCopies()
+    }
     const openCopies = () => {
       closeMenu()
       const before = copiesPopup
@@ -1318,11 +1330,16 @@ export default Plugin.define({
             const said = copiesSaid(line)
             if (said?.kind === "shown") isShown = true
             else if (said?.kind === "clear") void clearCopies("images")
-            else if (said?.kind === "pick") {
-              void refreshCopies().then(() => {
-                const picked = menus.copiedImages.find((one) => one.id === said.id)
-                if (picked) void pasteCopiedImage(picked)
-              })
+            else if (said?.kind === "delete") void forgetCopy("images", said.id)
+            else if (said?.kind === "pick" || said?.kind === "paste") {
+              // `pick`: a card pressed, the popup gone. `paste`: a card checked, the popup still up. Each is
+              // pasted in turn, as 🖼️ pastes: one goes on the clipboard only once the one before is in.
+              const id = said.id
+              pastes = pastes.then(async () => {
+                await refreshCopies()
+                const picked = menus.copiedImages.find((one) => one.id === id)
+                if (picked) await pasteCopiedImage(picked)
+              }).catch(() => undefined)
             }
           }
         })

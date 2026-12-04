@@ -4,6 +4,7 @@
     clipboard.py add-text DIR          keeps the text on stdin, as a copy would
     clipboard.py add-image DIR W H     keeps the W x H pixels on stdin (RGB, a byte each), as a copy would
     clipboard.py clear DIR KIND        forgets every copy of a kind: texts or images
+    clipboard.py forget DIR KIND ID    forgets one copy of a kind, by its id (an image's file too)
 
 macOS keeps no watcher (its endpoint security ends a program that watches the clipboard): clipboard.js keeps
 what is pasted with the mod's buttons there instead, in the same file and by the same rules.
@@ -137,6 +138,22 @@ def clear(folder, kind):
             os.remove(os.path.join(folder, one['file']))
         except OSError:
             pass
+
+
+def forget(folder, kind, copy_id):
+    """Forgets one copy of a kind by its id, an image's file too. Says whether there was one."""
+    data = load(folder)
+    gone = [one for one in data[kind] if one.get('id') == copy_id]
+    if not gone:
+        return False
+    data[kind] = [one for one in data[kind] if one.get('id') != copy_id]
+    save(folder, data)
+    for one in gone if kind == 'images' else []:
+        try:
+            os.remove(os.path.join(folder, one['file']))
+        except OSError:
+            pass
+    return True
 
 
 def note(folder, line):
@@ -488,6 +505,9 @@ def main():
     if command == 'clear' and len(sys.argv) == 4 and sys.argv[3] in ('texts', 'images'):
         clear(folder, sys.argv[3])
         print('cleared')
+        return 0
+    if command == 'forget' and len(sys.argv) == 5 and sys.argv[3] in ('texts', 'images') and sys.argv[4].isdigit():
+        print('forgot' if forget(folder, sys.argv[3], int(sys.argv[4])) else 'none')
         return 0
     if command == 'add-text':
         text = sys.stdin.buffer.read().decode('utf-8')

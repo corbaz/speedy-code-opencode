@@ -101,6 +101,19 @@ describe.skipIf(!python)("the clipboard's history", () => {
       rmSync(folder, { recursive: true, force: true })
     }
   }, 60000)
+  test("forget lets one image go, its file too, and leaves the others", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "speedy-clipboard-"))
+    try {
+      await run(["add-image", folder, "4", "2"], halves(4, 2, [1, 1, 1], [0, 0, 0]))
+      await run(["add-image", folder, "4", "2"], halves(4, 2, [2, 2, 2], [0, 0, 0]))
+      expect(await run(["forget", folder, "images", "1"], "")).toBe("forgot")
+      expect(history(folder).images.map((one) => one.id)).toEqual([2])
+      expect(readdirSync(join(folder, "images"))).toEqual(["2.png"])
+      expect(await run(["forget", folder, "images", "1"], "")).toBe("none")
+    } finally {
+      rmSync(folder, { recursive: true, force: true })
+    }
+  }, 60000)
   // A holder as another program's watcher: it takes the lock, writes watch.owner as told, and goes when
   // watch.quit names it, as every watcher does.
   const HOLDER = [

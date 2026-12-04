@@ -17,7 +17,11 @@
   .card:hover { background: #3a3a3a; border-color: var(--line); }
   .picture { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
   .picture img { display: block; max-width: 100%; max-height: 100%; -webkit-user-drag: none; }
-  .caption { color: var(--dim); font-size: 12.5px; line-height: 22px; }
+  .caption { color: var(--dim); font-size: 12.5px; line-height: 22px; display: flex; align-items: center; gap: 6px; }
+  .caption .info { flex: 1; }
+  /* The box that pastes the image and keeps the popup up, and the 🗑 that forgets it. */
+  .caption .check { color: var(--line); font-size: 16px; cursor: pointer; }
+  .caption .bin { color: var(--red); cursor: pointer; }
   .empty { color: var(--dim); padding: 8px 4px; }
   /* 🗑 Borrar historial and the refresh mark: at the left of the top line, as the marks are at its right. */
   #tools { left: calc(var(--contour) + 12px); display: flex; align-items: center; }
@@ -40,6 +44,7 @@
 <script>
   const $ = id => document.getElementById(id)
   let api
+  let shownImages = []
 
   function empty () {
     const none = document.createElement('div')
@@ -50,8 +55,12 @@
     $('clear').hidden = true
   }
 
+  // The ids whose box is checked: pasted already, the popup still up.
+  const checked = new Set()
+
   // The cards of `images`, in the place of those shown.
   function show (images) {
+    shownImages = images
     $('list').replaceChildren()
     $('list').classList.remove('none')
     if (images.length === 0) empty()
@@ -66,7 +75,35 @@
       picture.append(image)
       const caption = document.createElement('div')
       caption.className = 'caption'
-      caption.textContent = `${one.number}  ·  ${one.at}  ·  ${one.width} × ${one.height}`
+      const check = document.createElement('span')
+      check.className = 'check'
+      check.title = 'Pegar sin cerrar'
+      check.textContent = checked.has(one.id) ? '☑' : '☐'
+      // Checked: pasted at once, the popup up. Unchecked: only the mark goes (what was pasted stays pasted).
+      check.onclick = event => {
+        event.stopPropagation()
+        if (checked.has(one.id)) { checked.delete(one.id); check.textContent = '☐'; return }
+        checked.add(one.id)
+        check.textContent = '☑'
+        api.paste(one.id)
+      }
+      const info = document.createElement('span')
+      info.className = 'info'
+      info.textContent = `${one.number}  ·  ${one.at}  ·  ${one.width} × ${one.height}`
+      const bin = document.createElement('span')
+      bin.className = 'bin'
+      bin.title = 'Borrar esta imagen'
+      bin.textContent = '🗑️'
+      // The card goes at once; the history follows (the mod forgets the image).
+      bin.onclick = async event => {
+        event.stopPropagation()
+        checked.delete(one.id)
+        api.forget(one.id)
+        shownImages = shownImages.filter(other => other.id !== one.id)
+        show(shownImages)
+        api.fit(shownImages.length)
+      }
+      caption.append(check, info, bin)
       card.append(picture, caption)
       card.onclick = () => api.pick(one.id)
       $('list').append(card)
@@ -81,7 +118,7 @@
     let mark = await api.mark()
     const refresh = async () => { mark = await api.mark(); const images = await api.asked(); show(images); api.fit(images.length) }
     $('refresh').onclick = refresh
-    $('clear').onclick = () => { api.clear(); empty(); mark = '' }
+    $('clear').onclick = () => { api.clear(); empty(); mark = ''; checked.clear() }
     show(await api.asked())
     api.shown()
     // Every second: the history holding other images (one pasted, a capture of 📸) is shown at once.

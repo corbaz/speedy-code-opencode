@@ -6,7 +6,9 @@
 # black margin; on the top line the title in the middle, the close mark at the right and the move mark at its
 # left, "🗑 Borrar historial" and the refresh mark (⟳) at the left; on the bottom line whose popup it is and the
 # time.
-# A card pressed says "pick <id>" and the popup closes: the mod pastes that image as 🖼️ pastes. "Borrar
+# A card pressed says "pick <id>" and the popup closes: the mod pastes that image as 🖼️ pastes. A card's box
+# checked gives the keys back to the terminal and says "paste <id>": the mod pastes it, the popup stays up, and
+# each box checked pastes one more. A card's 🗑 says "delete <id>" and the card goes. "Borrar
 # historial" says "clear" and the list empties. The refresh mark reads the history again, and so does the popup
 # by itself once the history holds other images, so an image copied (or a capture of 📸) while it is up comes
 # in. The close mark or Esc closes it. It says "shown" once it is up, then "." every tenth of a second, so the
@@ -79,7 +81,15 @@ function Get-Written {
 
 # What a press picked, the images shown (the refresh mark, or a change of the history, puts others in their
 # place), what the history said of them and when it was written.
-$state = @{ Picked = $null; Written = (Get-Written); Mark = (Get-ImageMark); Images = (Read-Images); Ticks = 0 }
+$state = @{ Picked = $null; Written = (Get-Written); Mark = (Get-ImageMark); Images = (Read-Images); Ticks = 0; Checked = @{} }
+
+# The keys back to the terminal, the popup still up over it: what is pasted goes to its prompt.
+function Send-KeysBack {
+  if ($terminalWindow -ne [IntPtr]::Zero) { [void]$ownerNative::SetForegroundWindow($terminalWindow) }
+}
+$unchecked = [string][char]0x2610
+$checkedMark = [string][char]0x2611
+$bin = [char]::ConvertFromUtf32(0x1F5D1)
 
 function New-Mark($text, $color, $font = 'Segoe UI', [float]$size = 11) {
   $mark = New-Object System.Windows.Forms.Label
@@ -185,25 +195,69 @@ function Add-Cards {
     $box.SizeMode = if ($one.Picture.Width -le ($cardWidth - 20) -and $one.Picture.Height -le ($pictureHeight - 10)) { 'CenterImage' } else { 'Zoom' }
     $box.BackColor = $cardColor
     $box.Image = $one.Picture
-    $caption = New-Object System.Windows.Forms.Label
+    # Under the picture: the box that pastes it and keeps the popup up, its number, time and size, and its 🗑.
+    $caption = New-Object System.Windows.Forms.Panel
     $caption.Dock = 'Bottom'
     $caption.Height = 22
-    $caption.Font = New-Object System.Drawing.Font('Segoe UI', 9.5)
-    $caption.ForeColor = $dim
     $caption.BackColor = $cardColor
-    $caption.TextAlign = 'MiddleLeft'
+    $check = New-Object System.Windows.Forms.Label
+    $check.Dock = 'Left'
+    $check.AutoSize = $false
+    $check.Width = 24
+    $check.Font = New-Object System.Drawing.Font('Segoe UI Symbol', 12)
+    $check.ForeColor = $purple
+    $check.BackColor = $cardColor
+    $check.TextAlign = 'MiddleLeft'
+    $check.Text = if ($state.Checked.ContainsKey([string]$one.Id)) { $checkedMark } else { $unchecked }
+    $info = New-Object System.Windows.Forms.Label
+    $info.Dock = 'Fill'
+    $info.Font = New-Object System.Drawing.Font('Segoe UI', 9.5)
+    $info.ForeColor = $dim
+    $info.BackColor = $cardColor
+    $info.TextAlign = 'MiddleLeft'
     $clock = if ($one.At.Length -ge 16) { $one.At.Substring(11, 5) } else { $one.At }
-    $caption.Text = ('{0:D2}' -f $index) + "  $dot  $clock  $dot  $($one.Picture.Width) $times $($one.Picture.Height)"
+    $info.Text = ('{0:D2}' -f $index) + "  $dot  $clock  $dot  $($one.Picture.Width) $times $($one.Picture.Height)"
+    $trash = New-Object System.Windows.Forms.Label
+    $trash.Dock = 'Right'
+    $trash.AutoSize = $false
+    $trash.Width = 26
+    $trash.Font = New-Object System.Drawing.Font('Segoe UI Symbol', 11)
+    $trash.ForeColor = $red
+    $trash.BackColor = $cardColor
+    $trash.TextAlign = 'MiddleRight'
+    $trash.Text = $bin
+    $caption.Controls.Add($info)
+    $caption.Controls.Add($check)
+    $caption.Controls.Add($trash)
+    $tips.SetToolTip($check, 'Pegar sin cerrar')
+    $tips.SetToolTip($trash, 'Borrar esta imagen')
     $card.Controls.Add($box)
     $card.Controls.Add($caption)
     $edge.Controls.Add($card)
-    foreach ($part in @($edge, $card, $box, $caption)) {
+    foreach ($part in @($edge, $card, $box, $caption, $info, $check, $trash)) {
       $part.Tag = $one.Id
       $part.Cursor = [System.Windows.Forms.Cursors]::Hand
-      $part.Add_Click({ $state.Picked = $this.Tag; $form.Close() })
       $part.Add_MouseEnter({ Set-Hover $this.Tag $true })
       $part.Add_MouseLeave({ Set-Hover $this.Tag $false })
     }
+    foreach ($part in @($edge, $card, $box, $caption, $info)) {
+      $part.Add_Click({ $state.Picked = $this.Tag; $form.Close() })
+    }
+    # Checked: pasted at once, the popup up. Unchecked: only the mark goes (what was pasted stays pasted).
+    $check.Add_Click({
+      $id = [string]$this.Tag
+      if ($state.Checked.ContainsKey($id)) {
+        $state.Checked.Remove($id)
+        $this.Text = $unchecked
+        return
+      }
+      $state.Checked[$id] = $true
+      $this.Text = $checkedMark
+      $this.Refresh()
+      Send-KeysBack
+      Say "paste $id"
+    })
+    $trash.Add_Click({ Remove-Card $this.Tag })
     $list.Controls.Add($edge)
   }
   if ($images.Count -eq 0) { Add-Empty }
@@ -217,8 +271,32 @@ function Set-Hover($id, [bool]$on) {
     $inner = $edge.Controls[0]
     $color = if ($here) { $cardHover } else { $cardColor }
     $inner.BackColor = $color
-    foreach ($part in $inner.Controls) { $part.BackColor = $color }
+    foreach ($part in $inner.Controls) {
+      $part.BackColor = $color
+      foreach ($piece in $part.Controls) { $piece.BackColor = $color }
+    }
   }
+}
+
+# 🗑 on a card: the mod forgets that image; its card goes at once, the others close up, the popup as tall as
+# their rows.
+function Remove-Card($id) {
+  Say "delete $id"
+  $state.Checked.Remove([string]$id)
+  $state.Mark = (@($state.Mark -split ',') | Where-Object { $_ -and $_ -ne [string]$id }) -join ','
+  $kept = New-Object System.Collections.ArrayList
+  foreach ($one in $state.Images) {
+    if ($one.Id -eq $id) { try { $one.Picture.Dispose() } catch { } } else { [void]$kept.Add($one) }
+  }
+  $list.SuspendLayout()
+  $gone = @($list.Controls)
+  $list.Controls.Clear()
+  foreach ($control in $gone) { $control.Dispose() }
+  $state.Images = $kept
+  Add-Cards
+  $list.ResumeLayout()
+  $form.ClientSize = New-Object System.Drawing.Size($popupWidth, (Get-PopupHeight $state.Images.Count))
+  Set-LeftMarks
 }
 
 # The list's cards taken away, their pictures let go.
@@ -243,6 +321,7 @@ $clear.Add_Click({
   Remove-Cards
   $state.Images = New-Object System.Collections.ArrayList
   $state.Mark = ''
+  $state.Checked = @{}
   Add-Empty
   Set-LeftMarks
 })

@@ -2,12 +2,13 @@
 //
 //     clipboard.js keep DIR          keeps what the clipboard holds now: run after 📥 or 🖼️ pastes it
 //     clipboard.js clear DIR KIND    forgets every copy of a kind: texts or images
+//     clipboard.js forget DIR KIND ID   forgets one copy of a kind, by its id (an image's file too)
 //
 // macOS has no watcher (its endpoint security ends a program that watches the clipboard), so the history
 // there holds what is pasted with the mod's buttons. DIR/history.json is the file clipboard.py keeps on
 // Windows, by the same rules: newest first, 15 texts and 12 images at most, a copy equal to one kept goes back
 // to the top, a copy that holds text is kept as text, files and what a password manager marks are not kept.
-// Says `text`, `image`, `skip`, `none` or `cleared`.
+// Says `text`, `image`, `skip`, `none`, `cleared` or `forgot`.
 ObjC.import('AppKit')
 
 const LIMIT = 15
@@ -140,9 +141,20 @@ function clear (folder, kind) {
   return 'cleared'
 }
 
+function forget (folder, kind, id) {
+  const data = load(folder)
+  const gone = data[kind].filter(one => one.id === id)
+  if (gone.length === 0) return 'none'
+  data[kind] = data[kind].filter(one => one.id !== id)
+  save(folder, data)
+  if (kind === 'images') gone.forEach(one => remove(`${folder}/${one.file}`))
+  return 'forgot'
+}
+
 function run (argv) {
-  const [command, folder, kind] = argv
+  const [command, folder, kind, id] = argv
   if (command === 'keep' && folder) return keep(folder)
   if (command === 'clear' && folder && (kind === 'texts' || kind === 'images')) return clear(folder, kind)
-  return 'usage: clipboard.js keep DIR | clear DIR texts|images'
+  if (command === 'forget' && folder && (kind === 'texts' || kind === 'images') && /^\d+$/.test(id || '')) return forget(folder, kind, Number(id))
+  return 'usage: clipboard.js keep DIR | clear DIR texts|images | forget DIR texts|images ID'
 }
