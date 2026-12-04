@@ -3,7 +3,8 @@ card each, newest first, in 3 columns of 4 rows, the picture itself made to fit 
 was copied and its size under it. SPEEDY_COPIES is the history's folder (history.json, as clipboard.js keeps it).
 
 A card pressed hides the popup, hands the keys back to the terminal and says `pick <id>`: the mod pastes that
-image as 🖼️ pastes. "Borrar historial" says `clear` and the list empties. The close mark or Esc closes it. It
+image as 🖼️ pastes. "🗑️ Borrar historial" says `clear` and the list empties; the refresh mark (⟳) beside it reads
+the history again, so an image kept while the popup is up comes in. The close mark or Esc closes it. It
 says `shown` once it is up, then `.` every tenth of a second, so the mod wakes to end it; with no one
 reading, the write fails and it closes.
 
@@ -65,12 +66,18 @@ def popup_size(count, area_width, area_height):
 class Api:
     """What copies.html asks and says."""
 
-    def __init__(self, folder):
+    def __init__(self, folder, area=(1440.0, 900.0)):
         self._folder = folder
+        self._area = area
         self._window = None
 
     def asked(self):
         return copies(self._folder)
+
+    def fit(self, count):
+        """The popup made as tall as `count` cards fill, after the refresh mark read the history again."""
+        if self._window is not None:
+            self._window.resize(*popup_size(count, *self._area))
 
     def clear(self):
         popup.say('clear')
@@ -113,7 +120,7 @@ def main():
     folder = os.environ.get('SPEEDY_COPIES', '')
     screen, area_width, area_height = popup.popup_screen(webview)
     width, height = popup_size(len(copies(folder)), area_width, area_height)
-    popup.open_window(webview, 'Imágenes copiadas', 'copies.html', Api(folder), width, height, screen)
+    popup.open_window(webview, 'Imágenes copiadas', 'copies.html', Api(folder, (area_width, area_height)), width, height, screen)
     return 0
 
 

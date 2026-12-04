@@ -110,9 +110,9 @@ export function copiedNumber(index: number): string {
   return `${index + 1}`.padStart(2, "0")
 }
 
-/** What a copied text's row says after it: how many lines it has, when more than one, and when it was copied. */
+/** What a copied text's row says before it: when it was copied, and how many lines it has when more than one. */
 export function copiedMeta(text: string, at: string): string {
-  return `${lineCount(text) > 1 ? `${lineCount(text)} líneas · ` : ""}${at.slice(11)}`
+  return `${at.slice(11)}${lineCount(text) > 1 ? ` · ${lineCount(text)} líneas` : ""}`
 }
 
 /**

@@ -19,9 +19,11 @@
   .picture img { display: block; max-width: 100%; max-height: 100%; -webkit-user-drag: none; }
   .caption { color: var(--dim); font-size: 12.5px; line-height: 22px; }
   .empty { color: var(--dim); padding: 8px 4px; }
-  /* Borrar historial: at the left of the top line, as the marks are at its right. */
-  #clear { left: calc(var(--contour) + 12px); padding: 0 .4em; color: var(--red); cursor: pointer; }
+  /* 🗑 Borrar historial and the refresh mark: at the left of the top line, as the marks are at its right. */
+  #tools { left: calc(var(--contour) + 12px); display: flex; align-items: center; }
+  #clear { padding: 0 .4em; color: var(--red); cursor: pointer; }
   #clear[hidden] { display: none; }
+  #refresh { padding: 0 .35em; color: var(--line); cursor: pointer; font-size: 16px; }
   .list::-webkit-scrollbar { width: 10px; }
   .list::-webkit-scrollbar-thumb { background: #495057; border-radius: 5px; }
 </style>
@@ -30,7 +32,10 @@
   <div class="frame"></div>
   <div id="title" class="on-line">Imágenes copiadas</div>
   <!--marks-->
-  <div id="clear" class="on-line" hidden>Borrar historial</div>
+  <div id="tools" class="on-line">
+    <span id="clear" title="Borrar historial" hidden>🗑️ Borrar historial</span>
+    <span id="refresh" title="Actualizar">⟳</span>
+  </div>
   <div class="list" id="list"></div>
 <script>
   const $ = id => document.getElementById(id)
@@ -45,10 +50,10 @@
     $('clear').hidden = true
   }
 
-  async function start () {
-    api = window.pywebview.api
-    $('close').onclick = () => api.close()
-    const images = await api.asked()
+  // The cards of `images`, in the place of those shown.
+  function show (images) {
+    $('list').replaceChildren()
+    $('list').classList.remove('none')
     if (images.length === 0) empty()
     for (const one of images) {
       const card = document.createElement('div')
@@ -67,7 +72,15 @@
       $('list').append(card)
     }
     $('clear').hidden = images.length === 0
+  }
+
+  async function start () {
+    api = window.pywebview.api
+    $('close').onclick = () => api.close()
     $('clear').onclick = () => { api.clear(); empty() }
+    // The history read again: an image copied while the popup is up comes in, the popup as tall as its rows.
+    $('refresh').onclick = async () => { const images = await api.asked(); show(images); api.fit(images.length) }
+    show(await api.asked())
     api.shown()
   }
 

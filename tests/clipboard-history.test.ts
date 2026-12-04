@@ -43,9 +43,9 @@ describe("the clipboard's history", () => {
     expect(lineCount("git status\ngit log")).toBe(2)
   })
 
-  test("a row's number has two digits, so they stand in one column; after the text, its lines and when", () => {
+  test("a row's number has two digits, so they stand in one column; before the text, when and its lines", () => {
     expect([copiedNumber(0), copiedNumber(14)]).toEqual(["01", "15"])
-    expect(copiedMeta("uno\ndos\ntres", "2026-12-04 16:24")).toBe("3 líneas · 16:24")
+    expect(copiedMeta("uno\ndos\ntres", "2026-12-04 16:24")).toBe("16:24 · 3 líneas")
     expect(copiedMeta("uno", "2026-12-04 16:24")).toBe("16:24")
   })
 

@@ -479,7 +479,9 @@ const COPIES_TRASH = " 🗑️ borrar historial "
 /** The ▾ menu beside 📥: the texts copied, newest first, a row each; a press pastes it as 📥 does. */
 function TextsMenu(props: { api: MenuApi }) {
   const api = props.api
-  // A row each, in columns: the number, the text cut with … to what is left, and how many lines and when.
+  // A row each, in a grid: the number, when it was copied and how many lines it has, then the text cut with … to
+  // what is left. The text goes last: a sign the terminal draws wider than counted moves only what follows it
+  // on its row, never the columns.
   const metas = () => api.state.copiedTexts.map((one) => copiedMeta(one.text, one.at))
   const metaWidth = () => Math.max(0, ...metas().map(cells))
   // The frame and its padding take four cells; the number two, the gaps around the text three, and one is
@@ -504,8 +506,8 @@ function TextsMenu(props: { api: MenuApi }) {
           {(one, index) => (
             <box flexDirection="row">
               <Label text={copiedNumber(index())} color={TEXTS_COLOR} bold />
+              <Label text={` ${(metas()[index()] ?? "").padEnd(metaWidth())}`} dim />
               <Btn label={label(one.text)} color="#e9ecef" onPress={() => api.pasteCopiedText(one)} />
-              <Label text={` ${(metas()[index()] ?? "").padStart(metaWidth())}`} dim />
             </box>
           )}
         </For>

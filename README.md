@@ -152,11 +152,11 @@ Palette commands mirror the main ones: `speedy-code: configuración`, `voces`,
 - Only an image pasted with the 🖼️ or 📥 control gets a chip over the prompt; one
   pasted with the keyboard does not.
 - ▾ beside 📥 and ▾ beside 🖼️, as the microphone has its own, open the last 15 texts and the last 12 images
-  copied to the clipboard, newest first, numbered from 01: the texts a line each (their lines joined by ⏎, cut
-  with … where the row ends) with how many lines and when in a column of their own; the images in a popup, as
+  copied to the clipboard, newest first, numbered from 01: the texts a line each, in a grid: their number, when and how many lines, then the text (its lines joined by ⏎, cut
+  with … where the row ends), last so a sign the terminal draws wider than counted never moves the columns; the images in a popup, as
   Windows + V shows its history (`engine/copies.ps1` on Windows, `engine/copies.py` on macOS), in 3 columns of
   4 rows, a card each with the picture itself, its number, when and its size. A press pastes the one picked as 📥 and 🖼️ paste; **🗑️
-  borrar historial** under the texts, and **Borrar historial** on the popup's top line, forget them all. Where the
+  borrar historial** under the texts, and **🗑️ Borrar historial** on the popup's top line, forget them all; **⟳** beside it reads the history again, so an image copied while the popup is up comes in. Where the
   popup cannot come up (macOS with no pywebview), the images show above the prompt as small previews drawn in
   the terminal's cells.
   They live in `%LOCALAPPDATA%\speedy-code\clipboard` (`~/Library/Application Support/speedy-code/clipboard` on
