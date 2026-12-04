@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { join } from "node:path"
 
-import { clipboardDir, copiedMeta, copiedNumber, copiesOf, lineCount, textLine, thumbRows } from "../src/clipboard-history"
+import { clipboardDir, copiedMeta, copiedNumber, copiesCommand, copiesOf, copiesSaid, lineCount, textLine, thumbRows } from "../src/clipboard-history"
 
 /** A history as clipboard.py writes it: two texts and two images, newest first. */
 const HISTORY = JSON.stringify({
@@ -56,5 +56,23 @@ describe("the clipboard's history", () => {
         { cells: 1, top: "#ffffff", bottom: "#111111" },
       ],
     ])
+  })
+
+  test("▾ beside 🖼️ opens copies.ps1 on Windows and copies.py on macOS, on the history's folder", () => {
+    const windows = copiesCommand("win32", "C:/plugin", "C:/py.exe", "C:/ps.exe", "C:/data/clipboard")
+    expect(windows.argv[0]).toBe("C:/ps.exe")
+    expect(windows.argv.at(-1)?.replace(/\\/g, "/")).toBe("C:/plugin/engine/copies.ps1")
+    expect(windows.env.SPEEDY_COPIES).toBe("C:/data/clipboard")
+    const mac = copiesCommand("darwin", "/plugin", "/py", "", "/data/clipboard")
+    expect(mac.argv.map((arg) => arg.replace(/\\/g, "/"))).toEqual(["/py", "/plugin/engine/copies.py"])
+    expect(mac.env.SPEEDY_COPIES).toBe("/data/clipboard")
+  })
+
+  test("the popup of copies says it is up, the image picked, or that its history was cleared", () => {
+    expect(copiesSaid("shown\r")).toEqual({ kind: "shown" })
+    expect(copiesSaid("pick 12")).toEqual({ kind: "pick", id: 12 })
+    expect(copiesSaid("clear")).toEqual({ kind: "clear" })
+    expect(copiesSaid(".")).toBeUndefined()
+    expect(copiesSaid("pick x")).toBeUndefined()
   })
 })

@@ -107,3 +107,33 @@ export function thumbRows(thumb: CopiedImage["thumb"]): ThumbRun[][] {
   }
   return rows
 }
+
+/**
+ * The popup of the images copied, as Windows + V shows them (▾ beside 🖼️): engine/copies.ps1 on Windows,
+ * engine/copies.py on macOS, reading the history in `folder` (SPEEDY_COPIES).
+ */
+export function copiesCommand(
+  platform: string,
+  root: string,
+  python: string,
+  powershell: string,
+  folder: string,
+): { argv: string[]; env: Record<string, string> } {
+  const env = { SPEEDY_COPIES: folder, PYTHONIOENCODING: "utf-8" }
+  if (platform === "win32") {
+    return {
+      argv: [powershell, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", join(root, "engine", "copies.ps1")],
+      env,
+    }
+  }
+  return { argv: [python, join(root, "engine", "copies.py")], env }
+}
+
+/** What a line of the popup of copies says: up, an image picked (pasted as 🖼️ pastes), or its history cleared. */
+export function copiesSaid(line: string): { kind: "shown" } | { kind: "clear" } | { kind: "pick"; id: number } | undefined {
+  const said = line.trim()
+  if (said === "shown") return { kind: "shown" }
+  if (said === "clear") return { kind: "clear" }
+  const picked = /^pick (\d+)$/.exec(said)
+  return picked ? { kind: "pick", id: Number(picked[1]) } : undefined
+}

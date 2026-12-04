@@ -154,8 +154,12 @@ Palette commands mirror the main ones: `speedy-code: configuración`, `voces`,
   pasted with the keyboard is not.
 - ▾ beside 📥 and ▾ beside 🖼️, as the microphone has its own, open the last 15 texts and the last 15 images
   copied to the clipboard, newest first, numbered 01 to 15: the texts a line each (their lines joined by ⏎, cut
-  with … where the row ends) with how many lines and when in a column of their own, the images as small previews
-  drawn in the terminal's cells (two pixels a cell, 16 cells by 10 rows at most) over their number and when. A press pastes the one picked as 📥 and 🖼️ paste; **🗑️ borrar historial**, under them, forgets them all.
+  with … where the row ends) with how many lines and when in a column of their own; the images in a popup, as
+  Windows + V shows its history (`engine/copies.ps1` on Windows, `engine/copies.py` on macOS), a card each with
+  the picture itself, its number, when and its size. A press pastes the one picked as 📥 and 🖼️ paste; **🗑️
+  borrar historial** under the texts, and **Borrar historial** on the popup's top line, forget them all. Where the
+  popup cannot come up (macOS with no pywebview), the images show above the prompt as small previews drawn in
+  the terminal's cells.
   They live in `%LOCALAPPDATA%\speedy-code\clipboard` (`~/Library/Application Support/speedy-code/clipboard` on
   macOS), shared by every session of OpenCode and Claude Code with speedy-code. A copy equal to one kept goes back
   to the top; one with text and an image is kept as text; files copied and what a password manager marks as not

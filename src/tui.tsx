@@ -49,7 +49,7 @@ import {
   type MenuState,
   type SetupCheck,
 } from "./menus"
-import { clipboardDir, copiesOf, type CopiedImage, type CopiedText } from "./clipboard-history"
+import { clipboardDir, copiesCommand, copiesOf, copiesSaid, type CopiedImage, type CopiedText } from "./clipboard-history"
 import { Narration, SPEED, historyName, plain } from "./narration"
 import { createPolisher } from "./polish"
 import {
@@ -1279,6 +1279,60 @@ export default Plugin.define({
     }
     /** An image copied, pasted as 🖼️ pastes the clipboard's: it goes on the clipboard and the host pastes it. */
     const pasteCopiedImage = (one: CopiedImage) => pasteImage({ path: one.path, stamp: one.at })
+    /**
+     * ▾ beside 🖼️: the images copied in a popup, as Windows + V shows them, each the picture itself on a card
+     * (copies.ps1 on Windows, copies.py on macOS). A card pressed says `pick <id>` once the popup is gone, and
+     * that image is pasted as 🖼️ pastes; "Borrar historial" says `clear`. Where the popup does not come up
+     * (macOS with no pywebview), the menu above the prompt shows them instead. A second ▾ opens it anew.
+     */
+    let copiesPopup: ReturnType<typeof spawn> | undefined
+    const openCopies = () => {
+      closeMenu()
+      const before = copiesPopup
+      copiesPopup = undefined
+      before?.kill()
+      tellPlace()
+      const { argv, env } = copiesCommand(process.platform, PLUGIN_ROOT, pythonPath(), POWERSHELL, copiesDir)
+      let isShown = false
+      let pending = ""
+      let isOver = false
+      const fallBack = (child: ReturnType<typeof spawn> | undefined) => {
+        // An error and an exit can both come: the first one counts.
+        if (isOver) return
+        isOver = true
+        if (copiesPopup === child) copiesPopup = undefined
+        if (!isShown && (child === undefined || child.signalCode === null)) void refreshCopies().then(() => openMenu("copied"))
+      }
+      try {
+        const child = spawn(argv[0] as string, argv.slice(1), {
+          env: { ...process.env, ...env },
+          stdio: ["ignore", "pipe", "ignore"],
+          windowsHide: true,
+        })
+        copiesPopup = child
+        child.stdout?.setEncoding("utf8")
+        child.stdout?.on("data", (chunk: string) => {
+          pending += chunk
+          const lines = pending.split("\n")
+          pending = lines.pop() ?? ""
+          for (const line of lines) {
+            const said = copiesSaid(line)
+            if (said?.kind === "shown") isShown = true
+            else if (said?.kind === "clear") void clearCopies("images")
+            else if (said?.kind === "pick") {
+              void refreshCopies().then(() => {
+                const picked = menus.copiedImages.find((one) => one.id === said.id)
+                if (picked) void pasteCopiedImage(picked)
+              })
+            }
+          }
+        })
+        child.on("error", () => fallBack(child))
+        child.on("exit", () => fallBack(child))
+      } catch {
+        fallBack(undefined)
+      }
+    }
 
     const refreshImages = async () => {
       const names = (await readdir(imagesDir).catch(() => [] as string[]))
@@ -1757,7 +1811,7 @@ export default Plugin.define({
         case "texts":
           return openMenu("texts")
         case "copied":
-          return openMenu("copied")
+          return openCopies()
         case "clear":
           setMenus((draft) => {
             draft.draftImages = []
