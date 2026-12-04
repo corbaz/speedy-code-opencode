@@ -14,14 +14,14 @@ each program has one at most. DIR/history.json holds the copies, newest first, 1
 
     {"next": 7, "texts": [{"id": 6, "text": "...", "at": "2026-12-04 10:31"}],
      "images": [{"id": 5, "file": "images/5.png", "at": "...", "width": 1920, "height": 1080,
-                 "thumb": {"width": 16, "height": 10, "pixels": ["1e1e1e", ...]}}]}
+                 "thumb": {"width": 32, "height": 18, "pixels": ["1e1e1e", ...]}}]}
 
-The thumb is the image made small, its pixels row by row: a terminal draws two of them in a cell, one above
-the other (U+2580, the top one in the glyph's color, the bottom one in its fill). A copy equal to one kept
-goes back to the top instead of being kept twice. A copy that holds text is kept as text, the image it may
-also hold left out (cells of a spreadsheet); files copied are not kept, nor what a password manager marks
-as not for the history. What the watcher could not keep, and why, goes to DIR/watch.log (the kinds the
-clipboard held, never what it held).
+The thumb is the image made small (32 x 20 pixels at most), its pixels row by row: a terminal draws two of
+them in a cell, one above the other (U+2580, the top one in the glyph's color, the bottom one in its fill).
+A copy equal to one kept goes back to the top instead of being kept twice. A copy that holds text is kept as
+text, the image it may also hold left out (cells of a spreadsheet); files copied are not kept, nor what a
+password manager marks as not for the history. What the watcher could not keep, and why, goes to
+DIR/watch.log (the kinds the clipboard held, never what it held).
 """
 import hashlib
 import json
@@ -34,8 +34,9 @@ import zlib
 LIMIT = 15
 # The largest text kept, in characters: what is bigger is not a copy anyone pastes back by hand.
 TEXT_LIMIT = 1000000
-# The thumb's largest side, in pixels.
-THUMB = 16
+# The box a thumb fits, in pixels: a cell draws two of them, one above the other, so 16 cells by 10 rows.
+THUMB_WIDTH = 32
+THUMB_HEIGHT = 20
 # How often the clipboard is looked at, and how long the watchers that wait look for the lock again.
 TICK = 0.4
 WAIT = 2.0
@@ -150,30 +151,32 @@ def note(folder, line):
 
 
 def thumb_size(width, height):
-    """The thumb's size: its largest side THUMB, the other as the image has it, an even height (two a cell)."""
-    if width >= height:
-        small = (THUMB, max(2, round(THUMB * height / width)))
-    else:
-        small = (max(1, round(THUMB * width / height)), THUMB)
-    return small[0], small[1] + small[1] % 2
+    """The thumb's size: the image made to fit THUMB_WIDTH x THUMB_HEIGHT with its shape, an even height."""
+    scale = min(THUMB_WIDTH / width, THUMB_HEIGHT / height)
+    small_width = max(1, min(THUMB_WIDTH, round(width * scale)))
+    small_height = max(2, min(THUMB_HEIGHT, round(height * scale)))
+    return small_width, small_height + small_height % 2
 
 
 def thumb_of(width, height, rgb):
-    """Each thumb pixel the mean of nine of the image's, spread over the part it stands for."""
+    """Each thumb pixel the mean of the image's over the part it stands for: up to 4 x 4 of them, spread."""
     tw, th = thumb_size(width, height)
     pixels = []
     for ty in range(th):
+        top, bottom = ty * height / th, (ty + 1) * height / th
+        rows = sorted({min(height - 1, int(top + (bottom - top) * (sy + 0.5) / 4)) for sy in range(4)})
         for tx in range(tw):
+            left, right = tx * width / tw, (tx + 1) * width / tw
+            columns = sorted({min(width - 1, int(left + (right - left) * (sx + 0.5) / 4)) for sx in range(4)})
             total = [0, 0, 0]
-            for sy in range(3):
-                y = min(height - 1, int((ty + (sy + 0.5) / 3) * height / th))
-                for sx in range(3):
-                    x = min(width - 1, int((tx + (sx + 0.5) / 3) * width / tw))
+            for y in rows:
+                for x in columns:
                     at = (y * width + x) * 3
                     total[0] += rgb[at]
                     total[1] += rgb[at + 1]
                     total[2] += rgb[at + 2]
-            pixels.append('%02x%02x%02x' % (total[0] // 9, total[1] // 9, total[2] // 9))
+            count = len(rows) * len(columns)
+            pixels.append('%02x%02x%02x' % (total[0] // count, total[1] // count, total[2] // count))
     return {'width': tw, 'height': th, 'pixels': pixels}
 
 

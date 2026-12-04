@@ -12,7 +12,9 @@ ObjC.import('AppKit')
 
 const LIMIT = 15
 const TEXT_LIMIT = 1000000
-const THUMB = 16
+// The box a thumb fits, in pixels: a cell draws two of them, one above the other, so 16 cells by 10 rows.
+const THUMB_WIDTH = 32
+const THUMB_HEIGHT = 20
 const files = $.NSFileManager.defaultManager
 
 function stamp () {
@@ -44,12 +46,25 @@ function remove (path) {
   files.removeItemAtPathError(path, null)
 }
 
-/** The thumb's size: its largest side THUMB, the other as the image has it, an even height (two a cell). */
+/** The thumb's size: the image made to fit THUMB_WIDTH x THUMB_HEIGHT with its shape, an even height. */
 function thumbSize (width, height) {
-  const small = width >= height
-    ? [THUMB, Math.max(2, Math.round(THUMB * height / width))]
-    : [Math.max(1, Math.round(THUMB * width / height)), THUMB]
+  const scale = Math.min(THUMB_WIDTH / width, THUMB_HEIGHT / height)
+  const small = [Math.max(1, Math.min(THUMB_WIDTH, Math.round(width * scale))), Math.max(2, Math.min(THUMB_HEIGHT, Math.round(height * scale)))]
   return [small[0], small[1] + small[1] % 2]
+}
+
+/** The image drawn at the thumb's size by the system, which blends every pixel each one stands for. */
+function shrink (rep, tw, th) {
+  const small = $.NSBitmapImageRep.alloc.initWithBitmapDataPlanesPixelsWidePixelsHighBitsPerSampleSamplesPerPixelHasAlphaIsPlanarColorSpaceNameBytesPerRowBitsPerPixel(
+    null, tw, th, 8, 4, true, false, $.NSDeviceRGBColorSpace, 0, 0)
+  if (small.isNil()) return rep
+  $.NSGraphicsContext.saveGraphicsState
+  const context = $.NSGraphicsContext.graphicsContextWithBitmapImageRep(small)
+  $.NSGraphicsContext.setCurrentContext(context)
+  context.imageInterpolation = $.NSImageInterpolationHigh
+  rep.drawInRectFromRectOperationFractionRespectFlippedHints($.NSMakeRect(0, 0, tw, th), $.NSZeroRect, $.NSCompositingOperationCopy, 1, true, $())
+  $.NSGraphicsContext.restoreGraphicsState
+  return small
 }
 
 function keepText (folder, text) {
@@ -70,10 +85,13 @@ function keepImage (folder, rep) {
   const [tw, th] = thumbSize(width, height)
   const space = $.NSColorSpace.sRGBColorSpace
   const hex = value => ('0' + Math.round(Math.max(0, Math.min(1, value)) * 255).toString(16)).slice(-2)
+  const small = shrink(rep, tw, th)
+  const sw = Number(small.pixelsWide)
+  const sh = Number(small.pixelsHigh)
   const pixels = []
   for (let y = 0; y < th; y++) {
     for (let x = 0; x < tw; x++) {
-      const color = rep.colorAtXY(Math.min(width - 1, Math.floor((x + 0.5) * width / tw)), Math.min(height - 1, Math.floor((y + 0.5) * height / th))).colorUsingColorSpace(space)
+      const color = small.colorAtXY(Math.min(sw - 1, Math.floor((x + 0.5) * sw / tw)), Math.min(sh - 1, Math.floor((y + 0.5) * sh / th))).colorUsingColorSpace(space)
       pixels.push(color.isNil() ? '000000' : hex(color.redComponent) + hex(color.greenComponent) + hex(color.blueComponent))
     }
   }

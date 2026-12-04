@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { join } from "node:path"
 
-import { clipboardDir, copiesOf, lineCount, textLine, thumbRows } from "../src/clipboard-history"
+import { clipboardDir, copiedMeta, copiedNumber, copiesOf, lineCount, textLine, thumbRows } from "../src/clipboard-history"
 
 /** A history as clipboard.py writes it: two texts and two images, newest first. */
 const HISTORY = JSON.stringify({
@@ -35,6 +35,12 @@ describe("the clipboard's history", () => {
     expect(textLine("  uno\r\ndos\t\ttres  ", 40)).toBe("uno ⏎ dos tres")
     expect(textLine("una línea muy larga que no entra", 10)).toBe("una línea…")
     expect(lineCount("git status\ngit log")).toBe(2)
+  })
+
+  test("a row's number has two digits, so they stand in one column; after the text, its lines and when", () => {
+    expect([copiedNumber(0), copiedNumber(14)]).toEqual(["01", "15"])
+    expect(copiedMeta("uno\ndos\ntres", "2026-12-04 16:24")).toBe("3 líneas · 16:24")
+    expect(copiedMeta("uno", "2026-12-04 16:24")).toBe("16:24")
   })
 
   test("thumbRows: two pixels a cell, the top one over the bottom one, a stretch for each pair of colors", () => {

@@ -8,11 +8,11 @@
 
 import { For, Show, createSignal } from "solid-js"
 
-import { AGENT_COLOR, DISABLED_COLOR, LABEL_FILL, SESSIONS_COLOR, fit, type FooterControl, type SpeechState } from "./footer"
+import { AGENT_COLOR, DISABLED_COLOR, LABEL_FILL, SESSIONS_COLOR, cells, fit, type FooterControl, type SpeechState } from "./footer"
 import { sessionStamp, type SessionRow } from "./sessions"
 import type { AgentRow } from "./agents"
 import { clipParts, type HistoryClip } from "./history"
-import { lineCount, textLine, thumbRows, type CopiedImage, type CopiedText } from "./clipboard-history"
+import { copiedMeta, copiedNumber, textLine, thumbRows, type CopiedImage, type CopiedText } from "./clipboard-history"
 import { iconText, type IconSet } from "./icons"
 import {
   BAR_PARTS,
@@ -502,16 +502,24 @@ function ImagesMenu(props: { api: MenuApi }) {
 /** The colors of the ▾ menus of copies: 📥's and 🖼️'s, with Nerd Fonts. */
 const TEXTS_COLOR = "#63e6be"
 const COPIED_COLOR = "#b197fc"
-/** The cells a copied image's tile takes: its thumb, the widest one, and a gap after it. */
-const TILE_COLUMNS = 18
+/** The cells a copied image's tile takes: its thumb, the widest one (32), and a gap after it. */
+const TILE_COLUMNS = 34
 /** 🗑️ under a ▾ menu of copies: a press forgets them all. */
 const COPIES_TRASH = " 🗑️ borrar historial "
 
 /** The ▾ menu beside 📥: the texts copied, newest first, a row each; a press pastes it as 📥 does. */
 function TextsMenu(props: { api: MenuApi }) {
   const api = props.api
-  // The frame and its padding take four cells; the number, the time and the gaps between them, the rest.
-  const room = () => Math.max(10, api.width() - 4 - 4 - 8)
+  // A row each, in columns: the number, the text cut with … to what is left, and how many lines and when.
+  const metas = () => api.state.copiedTexts.map((one) => copiedMeta(one.text, one.at))
+  const metaWidth = () => Math.max(0, ...metas().map(cells))
+  // The frame and its padding take four cells; the number two, the gaps around the text three, and one is
+  // left to spare: a row one cell too wide would wrap.
+  const room = () => Math.max(10, api.width() - 4 - 2 - 3 - metaWidth() - 1)
+  const label = (text: string) => {
+    const line = textLine(text, room())
+    return ` ${line}${" ".repeat(Math.max(0, room() - cells(line)))} `
+  }
   return (
     <box flexDirection="column">
       <Show
@@ -526,9 +534,9 @@ function TextsMenu(props: { api: MenuApi }) {
         <For each={api.state.copiedTexts}>
           {(one, index) => (
             <box flexDirection="row">
-              <Label text={`${index() + 1}`.padStart(2)} color={TEXTS_COLOR} bold />
-              <Btn label={` ${textLine(one.text, room())} `} color="#e9ecef" onPress={() => api.pasteCopiedText(one)} />
-              <Label text={`${lineCount(one.text) > 1 ? `${lineCount(one.text)} líneas · ` : ""}${one.at.slice(11)}`} dim />
+              <Label text={copiedNumber(index())} color={TEXTS_COLOR} bold />
+              <Btn label={label(one.text)} color="#e9ecef" onPress={() => api.pasteCopiedText(one)} />
+              <Label text={` ${(metas()[index()] ?? "").padStart(metaWidth())}`} dim />
             </box>
           )}
         </For>
@@ -591,7 +599,7 @@ function CopiedMenu(props: { api: MenuApi }) {
                   <box flexDirection="column" width={TILE_COLUMNS} flexShrink={0}>
                     <Thumb image={one} onPress={() => api.pasteCopiedImage(one)} />
                     <box flexDirection="row">
-                      <Label text={`${rowIndex() * perRow() + index() + 1}`} color={COPIED_COLOR} bold />
+                      <Label text={copiedNumber(rowIndex() * perRow() + index())} color={COPIED_COLOR} bold />
                       <Label text={` · ${one.at.slice(11)}`} dim />
                     </box>
                   </box>

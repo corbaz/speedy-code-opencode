@@ -59,17 +59,17 @@ describe.skipIf(!python)("the clipboard's history", () => {
       expect(await run(["add-image", folder, "40", "20"], halves(40, 20, [255, 0, 0], [0, 0, 255]))).toBe("kept")
       const [first] = history(folder).images
       expect(first).toMatchObject({ width: 40, height: 20, file: "images/1.png" })
-      // A wide image: its thumb is 16 pixels wide, as tall as its shape says, in an even number of rows.
-      expect(first?.thumb).toMatchObject({ width: 16, height: 8 })
-      expect(first?.thumb.pixels.length).toBe(16 * 8)
+      // Its thumb fits 32 x 20 pixels with the image's shape, in an even number of rows: 32 x 16 here.
+      expect(first?.thumb).toMatchObject({ width: 32, height: 16 })
+      expect(first?.thumb.pixels.length).toBe(32 * 16)
       expect(first?.thumb.pixels[0]).toBe("ff0000")
-      expect(first?.thumb.pixels[15]).toBe("0000ff")
+      expect(first?.thumb.pixels[31]).toBe("0000ff")
       const png = readFileSync(join(folder, "images", "1.png"))
       expect([...png.subarray(1, 4)].map((c) => String.fromCharCode(c)).join("")).toBe("PNG")
       expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([40, 20])
       // A tall one keeps its shape too.
       await run(["add-image", folder, "10", "40"], halves(10, 40, [0, 255, 0], [0, 255, 0]))
-      expect(history(folder).images[0]?.thumb).toMatchObject({ width: 4, height: 16 })
+      expect(history(folder).images[0]?.thumb).toMatchObject({ width: 5, height: 20 })
       // The first again goes back to the top, with its file and number.
       await run(["add-image", folder, "40", "20"], halves(40, 20, [255, 0, 0], [0, 0, 255]))
       expect(history(folder).images.map((one) => one.id)).toEqual([1, 2])

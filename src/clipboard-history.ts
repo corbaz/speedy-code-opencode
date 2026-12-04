@@ -77,6 +77,16 @@ export function lineCount(text: string): number {
   return text.split("\n").length
 }
 
+/** A copy's number in its menu, two digits so they stand in one column: 01 to 15. */
+export function copiedNumber(index: number): string {
+  return `${index + 1}`.padStart(2, "0")
+}
+
+/** What a copied text's row says after it: how many lines it has, when more than one, and when it was copied. */
+export function copiedMeta(text: string, at: string): string {
+  return `${lineCount(text) > 1 ? `${lineCount(text)} líneas · ` : ""}${at.slice(11)}`
+}
+
 /**
  * A thumb as rows of cells, two pixels a cell (▀ in the top one's color over the bottom one's), each row in
  * stretches of one pair of colors: a terminal element draws one color, so the fewer stretches, the fewer
