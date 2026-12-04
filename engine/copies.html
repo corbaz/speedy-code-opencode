@@ -77,11 +77,15 @@
   async function start () {
     api = window.pywebview.api
     $('close').onclick = () => api.close()
-    $('clear').onclick = () => { api.clear(); empty() }
     // The history read again: an image copied while the popup is up comes in, the popup as tall as its rows.
-    $('refresh').onclick = async () => { const images = await api.asked(); show(images); api.fit(images.length) }
+    let mark = await api.mark()
+    const refresh = async () => { mark = await api.mark(); const images = await api.asked(); show(images); api.fit(images.length) }
+    $('refresh').onclick = refresh
+    $('clear').onclick = () => { api.clear(); empty(); mark = '' }
     show(await api.asked())
     api.shown()
+    // Every second: the history holding other images (one pasted, a capture of 📸) is shown at once.
+    setInterval(async () => { const now = await api.mark(); if (now !== null && now !== mark) refresh() }, 1000)
   }
 
   document.addEventListener('keydown', event => { if (event.key === 'Escape') api.close() })

@@ -4,7 +4,8 @@ was copied and its size under it. SPEEDY_COPIES is the history's folder (history
 
 A card pressed hides the popup, hands the keys back to the terminal and says `pick <id>`: the mod pastes that
 image as 🖼️ pastes. "🗑️ Borrar historial" says `clear` and the list empties; the refresh mark (⟳) beside it reads
-the history again, so an image kept while the popup is up comes in. The close mark or Esc closes it. It
+the history again, and so does the popup by itself once the history holds other images, so an image kept while
+it is up (one pasted, a capture of 📸) comes in. The close mark or Esc closes it. It
 says `shown` once it is up, then `.` every tenth of a second, so the mod wakes to end it; with no one
 reading, the write fails and it closes.
 
@@ -55,6 +56,17 @@ def copies(folder):
     return shown
 
 
+def image_mark(folder):
+    """What the history says of its images: their ids, newest first; None while it cannot be read. The popup
+    follows a change of it: a text kept writes the file too, but leaves this as it was."""
+    try:
+        with open(os.path.join(folder, 'history.json'), encoding='utf-8') as file:
+            data = json.load(file)
+    except (OSError, ValueError):
+        return None
+    return ','.join(str(one.get('id')) for one in (data.get('images') or [])[:COLUMNS * ROWS])
+
+
 def popup_size(count, area_width, area_height):
     """The popup's size for `count` cards: 3 cards wide, as many rows tall as they fill, within 80% of the screen."""
     rows = -(-min(count, COLUMNS * ROWS) // COLUMNS)
@@ -73,6 +85,9 @@ class Api:
 
     def asked(self):
         return copies(self._folder)
+
+    def mark(self):
+        return image_mark(self._folder)
 
     def fit(self, count):
         """The popup made as tall as `count` cards fill, after the refresh mark read the history again."""

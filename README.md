@@ -156,7 +156,7 @@ Palette commands mirror the main ones: `speedy-code: configuración`, `voces`,
   with … where the row ends), last so a sign the terminal draws wider than counted never moves the columns; the images in a popup, as
   Windows + V shows its history (`engine/copies.ps1` on Windows, `engine/copies.py` on macOS), in 3 columns of
   4 rows, a card each with the picture itself, its number, when and its size. A press pastes the one picked as 📥 and 🖼️ paste; **🗑️
-  borrar historial** under the texts, and **🗑️ Borrar historial** on the popup's top line, forget them all; **⟳** beside it reads the history again, so an image copied while the popup is up comes in. Where the
+  borrar historial** under the texts, and **🗑️ Borrar historial** on the popup's top line, forget them all; **⟳** beside it reads the history again; the popup does so by itself too, once the history holds other images, so an image copied (or a capture of 📸) while it is up comes in. Where the
   popup cannot come up (macOS with no pywebview), the images show above the prompt as small previews drawn in
   the terminal's cells.
   They live in `%LOCALAPPDATA%\speedy-code\clipboard` (`~/Library/Application Support/speedy-code/clipboard` on

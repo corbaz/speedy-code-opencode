@@ -7,9 +7,10 @@
 # left, "🗑 Borrar historial" and the refresh mark (⟳) at the left; on the bottom line whose popup it is and the
 # time.
 # A card pressed says "pick <id>" and the popup closes: the mod pastes that image as 🖼️ pastes. "Borrar
-# historial" says "clear" and the list empties. The refresh mark reads the history again, so an image copied
-# while the popup is up comes in. The close mark or Esc closes it. It says "shown" once it is up, then "."
-# every tenth of a second, so the mod wakes to end it; with no one reading, the write fails and it closes.
+# historial" says "clear" and the list empties. The refresh mark reads the history again, and so does the popup
+# by itself once the history holds other images, so an image copied (or a capture of 📸) while it is up comes
+# in. The close mark or Esc closes it. It says "shown" once it is up, then "." every tenth of a second, so the
+# mod wakes to end it; with no one reading, the write fails and it closes.
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 
@@ -63,8 +64,22 @@ function Read-Images {
   , $found
 }
 
-# What a press picked, and the images shown (the refresh mark puts others in their place).
-$state = @{ Picked = $null; Images = (Read-Images) }
+# What history.json says of its images: their ids, newest first ($null while it cannot be read). The popup
+# follows a change of it: a text copied writes the file too, but leaves this as it was.
+$historyPath = Join-Path $folder 'history.json'
+function Get-ImageMark {
+  try {
+    $data = [System.IO.File]::ReadAllText($historyPath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+    (@($data.images) | Select-Object -First ($columns * $rows) | ForEach-Object { $_.id }) -join ','
+  } catch { $null }
+}
+function Get-Written {
+  try { [System.IO.File]::GetLastWriteTimeUtc($historyPath).Ticks } catch { 0 }
+}
+
+# What a press picked, the images shown (the refresh mark, or a change of the history, puts others in their
+# place), what the history said of them and when it was written.
+$state = @{ Picked = $null; Written = (Get-Written); Mark = (Get-ImageMark); Images = (Read-Images); Ticks = 0 }
 
 function New-Mark($text, $color, $font = 'Segoe UI', [float]$size = 11) {
   $mark = New-Object System.Windows.Forms.Label
@@ -227,12 +242,16 @@ $clear.Add_Click({
   Say 'clear'
   Remove-Cards
   $state.Images = New-Object System.Collections.ArrayList
+  $state.Mark = ''
   Add-Empty
   Set-LeftMarks
 })
 
-# The history read again: the cards made anew and the popup as tall as their rows, its top where it was.
-$refresh.Add_Click({
+# The history read again: the cards made anew and the popup as tall as their rows, its top where it was. It
+# stays where it is among the windows: a capture's preview opened over it stays in front.
+function Update-Cards {
+  $state.Written = Get-Written
+  $state.Mark = Get-ImageMark
   $list.SuspendLayout()
   Remove-Cards
   $state.Images = Read-Images
@@ -240,7 +259,20 @@ $refresh.Add_Click({
   $list.ResumeLayout()
   $form.ClientSize = New-Object System.Drawing.Size($popupWidth, (Get-PopupHeight $state.Images.Count))
   Set-LeftMarks
-})
+}
+$refresh.Add_Click({ Update-Cards })
+
+# Every half second: the history written again with other images (one copied, a capture taken with 📸) is
+# shown at once, as the refresh mark would.
+function Test-History {
+  $written = Get-Written
+  if ($written -eq $state.Written) { return }
+  $mark = Get-ImageMark
+  # Being replaced: tried again at the next look.
+  if ($null -eq $mark) { return }
+  $state.Written = $written
+  if ($mark -ne $state.Mark) { Update-Cards }
+}
 
 $form = New-Object System.Windows.Forms.Form
 $form.FormBorderStyle = 'None'
@@ -281,7 +313,11 @@ $form.Add_KeyDown({ if ($_.KeyCode -eq 'Escape') { $form.Close() } })
 
 $timer = New-Object System.Windows.Forms.Timer
 $timer.Interval = 100
-$timer.Add_Tick({ try { Say '.' } catch { $form.Close() } })
+$timer.Add_Tick({
+  try { Say '.' } catch { $form.Close(); return }
+  $state.Ticks += 1
+  if ($state.Ticks % 5 -eq 0) { Test-History }
+})
 # The list takes the focus, so the wheel scrolls it at once.
 $form.Add_Shown({ $form.Activate(); $list.Focus(); Say 'shown'; $timer.Start() })
 
