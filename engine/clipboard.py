@@ -468,6 +468,9 @@ def watch(folder):
     else:
         board = Mac()
         owner = os.getppid()
+        # Started by nobody (its program already gone): nobody would ever end it.
+        if owner == 1:
+            return 0
         alive = lambda: os.getppid() == owner  # noqa: E731 - a parent gone leaves the watcher to another
         read = lambda: board.read(os.path.join(folder, 'reading'))  # noqa: E731
     owner_file = os.path.join(folder, 'watch.owner')
