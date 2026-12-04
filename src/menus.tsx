@@ -185,6 +185,8 @@ export interface MenuApi {
   readonly pasteCopiedText: (text: CopiedText) => void
   /** Pastes an image copied, as 🖼️ pastes the clipboard's. */
   readonly pasteCopiedImage: (image: CopiedImage) => void
+  /** 🗑️ under a ▾ menu of copies: forgets every text, or every image. */
+  readonly clearCopies: (kind: "texts" | "images") => void
   readonly systemName: string
   readonly openSocial: (key: string) => void
   /** The screen's own background, so a blank cell covers what is under it. */
@@ -502,6 +504,8 @@ const TEXTS_COLOR = "#63e6be"
 const COPIED_COLOR = "#b197fc"
 /** The cells a copied image's tile takes: its thumb, the widest one, and a gap after it. */
 const TILE_COLUMNS = 18
+/** 🗑️ under a ▾ menu of copies: a press forgets them all. */
+const COPIES_TRASH = " 🗑️ borrar historial "
 
 /** The ▾ menu beside 📥: the texts copied, newest first, a row each; a press pastes it as 📥 does. */
 function TextsMenu(props: { api: MenuApi }) {
@@ -510,7 +514,15 @@ function TextsMenu(props: { api: MenuApi }) {
   const room = () => Math.max(10, api.width() - 4 - 4 - 8)
   return (
     <box flexDirection="column">
-      <Show when={api.state.copiedTexts.length > 0} fallback={<Label text="  Todavía no copiaste ningún texto." dim />}>
+      <Show
+        when={api.state.copiedTexts.length > 0}
+        fallback={
+          <Label
+            text={api.systemName === "macOS" ? "  Todavía no pegaste ningún texto: en macOS se guardan los que pegás con 📥." : "  Todavía no copiaste ningún texto."}
+            dim
+          />
+        }
+      >
         <For each={api.state.copiedTexts}>
           {(one, index) => (
             <box flexDirection="row">
@@ -520,6 +532,9 @@ function TextsMenu(props: { api: MenuApi }) {
             </box>
           )}
         </For>
+        <box flexDirection="row" marginTop={1}>
+          <Btn label={COPIES_TRASH} color="#ff6b6b" onPress={() => api.clearCopies("texts")} />
+        </box>
       </Show>
     </box>
   )
@@ -559,7 +574,15 @@ function CopiedMenu(props: { api: MenuApi }) {
     )
   return (
     <box flexDirection="column">
-      <Show when={api.state.copiedImages.length > 0} fallback={<Label text="  Todavía no copiaste ninguna imagen." dim />}>
+      <Show
+        when={api.state.copiedImages.length > 0}
+        fallback={
+          <Label
+            text={api.systemName === "macOS" ? "  Todavía no pegaste ninguna imagen: en macOS se guardan las que pegás con 🖼️." : "  Todavía no copiaste ninguna imagen."}
+            dim
+          />
+        }
+      >
         <For each={rows()}>
           {(row, rowIndex) => (
             <box flexDirection="row" alignItems="flex-end" marginBottom={rowIndex() < rows().length - 1 ? 1 : 0}>
@@ -577,6 +600,9 @@ function CopiedMenu(props: { api: MenuApi }) {
             </box>
           )}
         </For>
+        <box flexDirection="row" marginTop={1}>
+          <Btn label={COPIES_TRASH} color="#ff6b6b" onPress={() => api.clearCopies("images")} />
+        </box>
       </Show>
     </box>
   )

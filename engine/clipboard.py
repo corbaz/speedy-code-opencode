@@ -1,8 +1,12 @@
 """The clipboard's history: the last texts and images copied, as Windows + V keeps them.
 
-    clipboard.py watch DIR             watches the clipboard while the program that started it lives
+    clipboard.py watch DIR             watches Windows' clipboard while the program that started it lives
     clipboard.py add-text DIR          keeps the text on stdin, as a copy would
     clipboard.py add-image DIR W H     keeps the W x H pixels on stdin (RGB, a byte each), as a copy would
+    clipboard.py clear DIR KIND        forgets every copy of a kind: texts or images
+
+macOS keeps no watcher (its endpoint security ends a program that watches the clipboard): clipboard.js keeps
+what is pasted with the mod's buttons there instead, in the same file and by the same rules.
 
 One watcher writes a DIR at a time: the others wait, and the first to find it free takes over when the
 one writing ends. One started again by the same program (a reload) asks the one it started before to go, so
@@ -16,13 +20,13 @@ The thumb is the image made small, its pixels row by row: a terminal draws two o
 the other (U+2580, the top one in the glyph's color, the bottom one in its fill). A copy equal to one kept
 goes back to the top instead of being kept twice. A copy that holds text is kept as text, the image it may
 also hold left out (cells of a spreadsheet); files copied are not kept, nor what a password manager marks
-as not for the history.
+as not for the history. What the watcher could not keep, and why, goes to DIR/watch.log (the kinds the
+clipboard held, never what it held).
 """
 import hashlib
 import json
 import os
 import struct
-import subprocess
 import sys
 import time
 import zlib
@@ -114,6 +118,37 @@ def add_image(folder, width, height, rgb, png=None):
     return True
 
 
+def clear(folder, kind):
+    """Forgets every copy of a kind (`texts` or `images`) and the images' files."""
+    data = load(folder)
+    gone = data[kind]
+    data[kind] = []
+    save(folder, data)
+    for one in gone if kind == 'images' else []:
+        try:
+            os.remove(os.path.join(folder, one['file']))
+        except OSError:
+            pass
+
+
+def note(folder, line):
+    """A line in DIR/watch.log, the newest half kept once it grows past 64 KB."""
+    path = os.path.join(folder, 'watch.log')
+    try:
+        if os.path.getsize(path) > 65536:
+            with open(path, encoding='utf-8', errors='replace') as file:
+                kept = file.read()[-32768:]
+            with open(path, 'w', encoding='utf-8') as file:
+                file.write(kept)
+    except OSError:
+        pass
+    try:
+        with open(path, 'a', encoding='utf-8') as file:
+            file.write('%s %s\n' % (time.strftime('%Y-%m-%d %H:%M:%S'), line))
+    except OSError:
+        pass
+
+
 def thumb_size(width, height):
     """The thumb's size: its largest side THUMB, the other as the image has it, an even height (two a cell)."""
     if width >= height:
@@ -173,6 +208,8 @@ class Windows:
         user32.IsClipboardFormatAvailable.argtypes = [wintypes.UINT]
         user32.GetClipboardData.argtypes = [wintypes.UINT]
         user32.GetClipboardData.restype = ctypes.c_void_p
+        user32.EnumClipboardFormats.argtypes = [wintypes.UINT]
+        user32.EnumClipboardFormats.restype = wintypes.UINT
         user32.RegisterClipboardFormatW.argtypes = [wintypes.LPCWSTR]
         user32.RegisterClipboardFormatW.restype = wintypes.UINT
         kernel32.GlobalLock.argtypes = [ctypes.c_void_p]
@@ -200,31 +237,56 @@ class Windows:
         finally:
             self.kernel32.GlobalUnlock(handle)
 
+    def kinds(self):
+        """The kinds the clipboard holds, by number, for the log: what it held is never written."""
+        found, kind = [], 0
+        while len(found) < 30:
+            kind = self.user32.EnumClipboardFormats(kind)
+            if not kind:
+                break
+            found.append(str(kind))
+        return ','.join(found)
+
     def read(self):
-        """What the clipboard holds: ('text', str), ('image', (width, height, rgb)) or None."""
+        """
+        What the clipboard holds: ('text', str) or ('image', (width, height, rgb)); ('skip', why) for what is not
+        kept; ('busy', why) while it cannot be read yet: another program holds it, or the one that copied
+        has not given it yet. The watcher tries a busy one again.
+        """
         for _ in range(10):
             if self.user32.OpenClipboard(None):
                 break
             time.sleep(0.05)
         else:
-            return None
+            return ('busy', 'the clipboard is held by another program')
         try:
             available = self.user32.IsClipboardFormatAvailable
-            if available(self.exclude) or available(self.CF_HDROP):
-                return None
+            if available(self.exclude):
+                return ('skip', 'marked not for monitors')
+            if available(self.CF_HDROP):
+                return ('skip', 'files')
             if available(self.include):
                 flag = self._bytes(self.include)
                 if flag and len(flag) >= 4 and struct.unpack('<I', flag[:4])[0] == 0:
-                    return None
+                    return ('skip', 'marked not for the history')
             if available(self.CF_UNICODETEXT):
-                raw = self._bytes(self.CF_UNICODETEXT) or b''
+                raw = self._bytes(self.CF_UNICODETEXT)
+                if raw is None:
+                    return ('busy', 'text not given yet')
                 text = raw.decode('utf-16-le', 'replace').split('\x00', 1)[0]
-                return ('text', text.replace('\r\n', '\n')) if text.strip() else None
+                if text.strip():
+                    return ('text', text.replace('\r\n', '\n'))
+                # A blank text beside an image (some programs put one): the image is what was copied.
             if available(self.CF_DIB):
                 dib = self._bytes(self.CF_DIB)
-                image = dib_pixels(dib) if dib else None
-                return ('image', image) if image else None
-            return None
+                if dib is None:
+                    return ('busy', 'image not given yet')
+                image = dib_pixels(dib)
+                if image:
+                    return ('image', image)
+                head = struct.unpack('<IiiHHI', dib[:20]) if len(dib) >= 20 else ()
+                return ('skip', 'an image of a kind not read (header %s) [%s]' % (head, self.kinds()))
+            return ('skip', 'nothing kept [%s]' % self.kinds())
         finally:
             self.user32.CloseClipboard()
 
@@ -301,126 +363,6 @@ def owner_windows():
     return pid, lambda: kernel32.WaitForSingleObject(handle, 0) != 0
 
 
-# ---- macOS -----------------------------------------------------------------------------------------------
-# Reads the pasteboard and writes what it holds: `text` (the text in the first file), `image W H` and the
-# thumb's pixels (the PNG in the second file), `skip` or `none`.
-MAC_READ = r'''
-ObjC.import('AppKit')
-function run (argv) {
-  const board = $.NSPasteboard.generalPasteboard
-  const types = ObjC.deepUnwrap(board.types) || []
-  if (types.some(t => t === 'org.nspasteboard.ConcealedType' || t === 'org.nspasteboard.TransientType' || t === 'public.file-url')) return 'skip'
-  const text = board.stringForType('public.utf8-plain-text')
-  if (!text.isNil()) {
-    text.writeToFileAtomicallyEncodingError(argv[0], true, $.NSUTF8StringEncoding, null)
-    return 'text'
-  }
-  const image = $.NSImage.alloc.initWithPasteboard(board)
-  if (image.isNil()) return 'none'
-  const rep = $.NSBitmapImageRep.imageRepWithData(image.TIFFRepresentation)
-  if (rep.isNil()) return 'none'
-  rep.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $()).writeToFileAtomically(argv[1], true)
-  const width = rep.pixelsWide, height = rep.pixelsHigh
-  const tw = Number(argv[2]), th = Number(argv[3])
-  const space = $.NSColorSpace.sRGBColorSpace
-  const pixels = []
-  for (let y = 0; y < th; y++) {
-    for (let x = 0; x < tw; x++) {
-      const c = rep.colorAtXY(Math.min(width - 1, Math.floor((x + 0.5) * width / tw)), Math.min(height - 1, Math.floor((y + 0.5) * height / th))).colorUsingColorSpace(space)
-      const hex = v => ('0' + Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16)).slice(-2)
-      pixels.push(c.isNil() ? '000000' : hex(c.redComponent) + hex(c.greenComponent) + hex(c.blueComponent))
-    }
-  }
-  return 'image ' + width + ' ' + height + ' ' + pixels.join(' ')
-}
-'''
-
-# The pasteboard's size before the thumb is made: asked first, so the thumb keeps the image's shape.
-MAC_SIZE = r'''
-ObjC.import('AppKit')
-function run () {
-  const board = $.NSPasteboard.generalPasteboard
-  const image = $.NSImage.alloc.initWithPasteboard(board)
-  if (image.isNil()) return '0 0'
-  const rep = $.NSBitmapImageRep.imageRepWithData(image.TIFFRepresentation)
-  return rep.isNil() ? '0 0' : rep.pixelsWide + ' ' + rep.pixelsHigh
-}
-'''
-
-
-class Mac:
-    def __init__(self):
-        import ctypes
-        self.ctypes = ctypes
-        objc = ctypes.cdll.LoadLibrary('/usr/lib/libobjc.A.dylib')
-        ctypes.cdll.LoadLibrary('/System/Library/Frameworks/AppKit.framework/AppKit')
-        objc.objc_getClass.restype = ctypes.c_void_p
-        objc.objc_getClass.argtypes = [ctypes.c_char_p]
-        objc.sel_registerName.restype = ctypes.c_void_p
-        objc.sel_registerName.argtypes = [ctypes.c_char_p]
-        self.send = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)(('objc_msgSend', objc))
-        self.count = ctypes.CFUNCTYPE(ctypes.c_long, ctypes.c_void_p, ctypes.c_void_p)(('objc_msgSend', objc))
-        self.board = self.send(objc.objc_getClass(b'NSPasteboard'), objc.sel_registerName(b'generalPasteboard'))
-        self.change = objc.sel_registerName(b'changeCount')
-
-    def mark(self):
-        return self.count(self.board, self.change)
-
-    def read(self, folder):
-        os.makedirs(folder, exist_ok=True)
-        text_file = os.path.join(folder, 'read.txt')
-        png_file = os.path.join(folder, 'read.png')
-        try:
-            size = subprocess.run(['osascript', '-l', 'JavaScript', '-e', MAC_SIZE], capture_output=True, text=True, timeout=20).stdout.split()
-            width, height = (int(size[0]), int(size[1])) if len(size) == 2 else (0, 0)
-            tw, th = thumb_size(width, height) if width and height else (THUMB, THUMB)
-            said = subprocess.run(['osascript', '-l', 'JavaScript', '-e', MAC_READ, text_file, png_file, str(tw), str(th)],
-                                  capture_output=True, text=True, timeout=60).stdout.strip()
-        except (OSError, subprocess.SubprocessError, ValueError):
-            return None
-        try:
-            if said == 'text':
-                with open(text_file, encoding='utf-8') as file:
-                    return ('text', file.read())
-            if said.startswith('image '):
-                parts = said.split()
-                with open(png_file, 'rb') as file:
-                    png = file.read()
-                return ('png', (int(parts[1]), int(parts[2]), png, {'width': tw, 'height': th, 'pixels': parts[3:]}))
-            return None
-        finally:
-            for path in (text_file, png_file):
-                try:
-                    os.remove(path)
-                except OSError:
-                    pass
-
-
-def add_png(folder, width, height, png, thumb):
-    """Keeps an image the Mac gave as a PNG with its thumb: the PNG's bytes tell one copy from another."""
-    digest = hashlib.sha1(png).hexdigest()
-    data = load(folder)
-    os.makedirs(os.path.join(folder, 'images'), exist_ok=True)
-    same = [one for one in data['images'] if one.get('hash') == digest and os.path.isfile(os.path.join(folder, one['file']))]
-    if same:
-        kept = dict(same[0], at=now_stamp())
-    else:
-        name = 'images/%d.png' % data['next']
-        with open(os.path.join(folder, name), 'wb') as file:
-            file.write(png)
-        kept = {'id': data['next'], 'file': name, 'at': now_stamp(), 'width': width, 'height': height, 'hash': digest, 'thumb': thumb}
-        data['next'] += 1
-    data['images'] = [kept] + [one for one in data['images'] if one.get('hash') != digest]
-    gone = data['images'][LIMIT:]
-    del data['images'][LIMIT:]
-    save(folder, data)
-    for one in gone:
-        try:
-            os.remove(os.path.join(folder, one['file']))
-        except OSError:
-            pass
-
-
 # ---- Watching --------------------------------------------------------------------------------------------
 def take_lock(folder):
     """The lock that makes this the one watcher writing the folder; None while another holds it."""
@@ -440,15 +382,11 @@ def take_lock(folder):
 
 
 def keep(folder, found):
-    if not found:
-        return
     kind, value = found
     if kind == 'text':
         add_text(folder, value)
     elif kind == 'image':
         add_image(folder, *value)
-    elif kind == 'png':
-        add_png(folder, *value)
 
 
 def read_file(path):
@@ -459,20 +397,17 @@ def read_file(path):
         return ''
 
 
+# How long a copy that cannot be read yet is tried again, in seconds.
+BUSY_FOR = 5.0
+
+
 def watch(folder):
+    if sys.platform != 'win32':
+        sys.stderr.write('clipboard.py watches only Windows\' clipboard: clipboard.js keeps the pastes on macOS\n')
+        return 2
     os.makedirs(folder, exist_ok=True)
-    if sys.platform == 'win32':
-        board = Windows()
-        owner, alive = owner_windows()
-        read = board.read
-    else:
-        board = Mac()
-        owner = os.getppid()
-        # Started by nobody (its program already gone): nobody would ever end it.
-        if owner == 1:
-            return 0
-        alive = lambda: os.getppid() == owner  # noqa: E731 - a parent gone leaves the watcher to another
-        read = lambda: board.read(os.path.join(folder, 'reading'))  # noqa: E731
+    board = Windows()
+    owner, alive = owner_windows()
     owner_file = os.path.join(folder, 'watch.owner')
     quit_file = os.path.join(folder, 'watch.quit')
     lock = None
@@ -491,6 +426,8 @@ def watch(folder):
         file.write('%s %d' % (owner, os.getpid()))
     print('watching', flush=True)
     seen = None
+    # The copy that could not be read yet, and since when it is tried.
+    busy = (None, 0.0)
     while alive():
         if read_file(quit_file) == str(os.getpid()):
             try:
@@ -505,11 +442,23 @@ def watch(folder):
             settled = board.mark()
             if settled != mark:
                 continue
-            seen = mark
             try:
-                keep(folder, read())
+                found = board.read()
+                if found[0] == 'busy':
+                    # Tried again at the next tick, until it is given or BUSY_FOR goes by.
+                    if busy[0] != mark:
+                        busy = (mark, time.monotonic())
+                    if time.monotonic() - busy[1] < BUSY_FOR:
+                        time.sleep(TICK)
+                        continue
+                    note(folder, 'not kept: %s' % found[1])
+                elif found[0] == 'skip':
+                    note(folder, 'not kept: %s' % found[1])
+                else:
+                    keep(folder, found)
             except Exception as error:  # noqa: BLE001 - one copy that cannot be read leaves the others
-                sys.stderr.write('%s: %s\n' % (type(error).__name__, error))
+                note(folder, 'not kept: %s: %s' % (type(error).__name__, error))
+            seen = mark
         time.sleep(TICK)
     return 0
 
@@ -522,6 +471,10 @@ def main():
     if command == 'watch':
         return watch(folder)
     os.makedirs(folder, exist_ok=True)
+    if command == 'clear' and len(sys.argv) == 4 and sys.argv[3] in ('texts', 'images'):
+        clear(folder, sys.argv[3])
+        print('cleared')
+        return 0
     if command == 'add-text':
         text = sys.stdin.buffer.read().decode('utf-8')
         print('kept' if add_text(folder, text) else 'none')

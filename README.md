@@ -155,12 +155,17 @@ Palette commands mirror the main ones: `speedy-code: configuración`, `voces`,
 - ▾ beside 📥 and ▾ beside 🖼️, as the microphone has its own, open the last 15 texts and the last 15 images
   copied to the clipboard, newest first: the texts a line each (their lines joined by ⏎) with how many lines and
   when, the images as small previews drawn in the terminal's cells (two pixels a cell) over their number and
-  when. A press pastes the one picked as 📥 and 🖼️ paste. `engine/clipboard.py` keeps them while a session of
-  OpenCode or Claude Code with speedy-code is open, as Windows + V keeps its own, in
-  `%LOCALAPPDATA%\speedy-code\clipboard` (`~/Library/Application Support/speedy-code/clipboard` on macOS),
-  shared by every session of both; one writes it at a time and another takes over when it ends. A copy equal to
-  one kept goes back to the top; one with text and an image is kept as text; files copied and what a password
-  manager marks as not for the history are not kept. What is copied with no session open is not seen.
+  when. A press pastes the one picked as 📥 and 🖼️ paste; **🗑️ borrar historial**, under them, forgets them all.
+  They live in `%LOCALAPPDATA%\speedy-code\clipboard` (`~/Library/Application Support/speedy-code/clipboard` on
+  macOS), shared by every session of OpenCode and Claude Code with speedy-code. A copy equal to one kept goes back
+  to the top; one with text and an image is kept as text; files copied and what a password manager marks as not
+  for the history are not kept.
+  - On Windows `engine/clipboard.py` watches the clipboard while a session is open, as Windows + V does; one
+    writes the folder at a time and another takes over when it ends. A copy the program that made it still holds
+    is tried again for five seconds; what could not be kept, and why, goes to `watch.log` there (the kinds the
+    clipboard held, never what it held). What is copied with no session open is not seen.
+  - On macOS nothing watches the clipboard (endpoint security, CrowdStrike Falcon on a company Mac, ends a program
+    that does): the history holds what 📥 and 🖼️ paste, kept by `engine/clipboard.js` once each is pasted.
 - 📸, at the left of 🗑️, takes a capture of the screen with the system's own tool: Windows' snipping bar
   (`engine/shot.ps1`), macOS' `screencapture`. You go to the screen you want and mark what to take; Escape
   takes nothing. The image is left on the clipboard, pasted in the prompt as 🖼️ pastes one (so it is kept

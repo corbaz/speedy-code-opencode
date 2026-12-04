@@ -1222,11 +1222,14 @@ export default Plugin.define({
 
     const imagesDir = join(DATA_ROOT, "images")
 
-    // The texts and images copied: clipboard.py keeps them while the session runs, in a folder every session of
-    // OpenCode and Claude Code shares; one watcher writes it at a time, and another takes over when it ends.
+    // The texts and images copied: on Windows clipboard.py keeps them while the session runs, in a folder every
+    // session of OpenCode and Claude Code shares; one watcher writes it at a time, and another takes over when it
+    // ends. macOS has none (its endpoint security ends a program that watches the clipboard): clipboard.js keeps
+    // what 📥 and 🖼️ paste there instead.
     const copiesDir = clipboardDir(process.platform, homedir(), process.env.LOCALAPPDATA)
     let clipboardWatcher: ReturnType<typeof spawn> | undefined
     const watchClipboard = () => {
+      if (process.platform !== "win32") return
       const python = pythonPath()
       if (!existsSync(python)) return
       try {
@@ -1250,6 +1253,22 @@ export default Plugin.define({
         draft.copiedTexts = texts
         draft.copiedImages = images
       })
+    }
+    /** On macOS, what 📥 or 🖼️ just pasted goes to the history: clipboard.js keeps it as clipboard.py would. */
+    const keepPasted = async () => {
+      if (process.platform !== "darwin") return
+      await run(["osascript", "-l", "JavaScript", join(PLUGIN_ROOT, "engine", "clipboard.js"), "keep", copiesDir]).catch(() => undefined)
+      await refreshCopies()
+    }
+    /** 🗑️ in a ▾ menu of copies: every text, or every image, forgotten. */
+    const clearCopies = async (kind: "texts" | "images") => {
+      const argv =
+        process.platform === "darwin"
+          ? ["osascript", "-l", "JavaScript", join(PLUGIN_ROOT, "engine", "clipboard.js"), "clear", copiesDir, kind]
+          : [pythonPath(), join(PLUGIN_ROOT, "engine", "clipboard.py"), "clear", copiesDir, kind]
+      const result = await run(argv).catch(() => undefined)
+      if (result?.stdout.trim() !== "cleared") toast("no pude borrar el historial")
+      await refreshCopies()
     }
     /** A text copied, pasted as 📥 pastes the clipboard's: at the caret. The menu closes, as Windows + V's does. */
     const pasteCopiedText = async (one: CopiedText) => {
@@ -1306,6 +1325,7 @@ export default Plugin.define({
     /** 🖼️: pastes the image on the clipboard, and only an image: it is kept and shown as a chip. */
     const pasteClipboardImage = async () => {
       if (!(await attachClipboardImage())) toast("no hay una imagen en el portapapeles")
+      else await keepPasted()
     }
 
     /** The image on the clipboard, kept, shown as a chip and pasted by the host: whether there was one. */
@@ -1329,6 +1349,7 @@ export default Plugin.define({
       const field = editor()
       if (field?.insertText) field.insertText(text)
       else context.keymap.dispatch("prompt.paste")
+      await keepPasted()
     }
 
     // The popups open, one of each kind at most: the one that sounds (a narration, a sound, a video) and the one
@@ -2166,6 +2187,7 @@ export default Plugin.define({
       clearImages: () => void clearImages(),
       pasteCopiedText: (one) => void pasteCopiedText(one),
       pasteCopiedImage: (one) => void pasteCopiedImage(one),
+      clearCopies: (kind) => void clearCopies(kind),
       systemName: process.platform === "win32" ? "Windows" : process.platform === "darwin" ? "macOS" : "Linux",
       openSocial: (key) => void openSocial(key),
       startSession: (name) => void startSession(name),

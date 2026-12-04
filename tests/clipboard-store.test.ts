@@ -83,4 +83,22 @@ describe.skipIf(!python)("the clipboard's history", () => {
       rmSync(folder, { recursive: true, force: true })
     }
   }, 120000)
+  test("clear forgets every text, or every image and its file, and leaves the other kind", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "speedy-clipboard-"))
+    try {
+      await run(["add-text", folder], "uno")
+      await run(["add-image", folder, "4", "2"], halves(4, 2, [0, 255, 0], [0, 0, 0]))
+      expect(await run(["clear", folder, "texts"], "")).toBe("cleared")
+      expect(history(folder).texts).toEqual([])
+      expect(history(folder).images.length).toBe(1)
+      expect(await run(["clear", folder, "images"], "")).toBe("cleared")
+      expect(history(folder).images).toEqual([])
+      expect(readdirSync(join(folder, "images"))).toEqual([])
+      // Ids go on from where they were: a copy after the clearing is never taken for one before it.
+      await run(["add-text", folder], "dos")
+      expect(history(folder).texts[0]?.id).toBe(3)
+    } finally {
+      rmSync(folder, { recursive: true, force: true })
+    }
+  }, 60000)
 })
