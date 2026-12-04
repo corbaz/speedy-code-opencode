@@ -1,6 +1,6 @@
 """The images copied in a popup on macOS, as copies.ps1 shows them on Windows and Windows + V its history: a
-card each, newest first, the picture itself made to fit the card, its number, when it was copied and its size
-under it; the list scrolls. SPEEDY_COPIES is the history's folder (history.json, as clipboard.js keeps it).
+card each, newest first, in 3 columns of 4 rows, the picture itself made to fit the card, its number, when it
+was copied and its size under it. SPEEDY_COPIES is the history's folder (history.json, as clipboard.js keeps it).
 
 A card pressed hides the popup, hands the keys back to the terminal and says `pick <id>`: the mod pastes that
 image as 🖼️ pastes. "Borrar historial" says `clear` and the list empties. The close mark or Esc closes it. It
@@ -18,11 +18,13 @@ import time
 
 import popup
 
-# The frame's widths, as copies.ps1 has them, and a card's width; the list as tall as its cards, at most 80%
-# of the screen.
+# The frame's widths, as copies.ps1 has them; the cards in 3 columns of 4 rows (the 12 clipboard.js keeps), each
+# this wide and tall, the grid within 80% of the screen (copies.html makes the cards smaller when it is not).
 CONTOUR, LINE, MARGIN, BAND = 24, 2, 12, 16
-CARD_WIDTH = 380
-CARD_HEIGHT = 220
+COLUMNS, ROWS = 3, 4
+CARD_WIDTH = 300
+CARD_HEIGHT = 190
+GAP = 10
 EXTRA_WIDTH = 2 * (CONTOUR + LINE + MARGIN)
 EXTRA_HEIGHT = 2 * (CONTOUR + LINE) + BAND + MARGIN
 
@@ -36,6 +38,8 @@ def copies(folder):
         return []
     shown = []
     for one in data.get('images') or []:
+        if len(shown) == COLUMNS * ROWS:
+            break
         path = os.path.join(folder, str(one.get('file', '')))
         try:
             with open(path, 'rb') as file:
@@ -51,10 +55,11 @@ def copies(folder):
 
 
 def popup_size(count, area_width, area_height):
-    """The popup's size for `count` cards: one card wide with the scroll bar's room, as tall as they are."""
-    width = max(CARD_WIDTH + 16 + EXTRA_WIDTH, 2 * CONTOUR + popup.sign_width())
-    height = min(area_height * 0.8, max(1, count) * (CARD_HEIGHT + 10) + EXTRA_HEIGHT)
-    return width, max(200, int(height))
+    """The popup's size for `count` cards: 3 cards wide, as many rows tall as they fill, within 80% of the screen."""
+    rows = -(-min(count, COLUMNS * ROWS) // COLUMNS)
+    width = min(area_width * 0.8, COLUMNS * CARD_WIDTH + (COLUMNS - 1) * GAP + EXTRA_WIDTH)
+    height = min(area_height * 0.8, rows * CARD_HEIGHT + (rows - 1) * GAP + EXTRA_HEIGHT) if rows else 200
+    return max(int(width), 2 * CONTOUR + popup.sign_width()), max(200, int(height))
 
 
 class Api:

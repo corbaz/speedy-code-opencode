@@ -5,12 +5,13 @@
 //
 // macOS has no watcher (its endpoint security ends a program that watches the clipboard), so the history
 // there holds what is pasted with the mod's buttons. DIR/history.json is the file clipboard.py keeps on
-// Windows, by the same rules: newest first, 15 texts and 15 images at most, a copy equal to one kept goes back
+// Windows, by the same rules: newest first, 15 texts and 12 images at most, a copy equal to one kept goes back
 // to the top, a copy that holds text is kept as text, files and what a password manager marks are not kept.
 // Says `text`, `image`, `skip`, `none` or `cleared`.
 ObjC.import('AppKit')
 
 const LIMIT = 15
+const IMAGE_LIMIT = 12
 const TEXT_LIMIT = 1000000
 // The box a thumb fits, in pixels: a cell draws two of them, one above the other, so 16 cells by 10 rows.
 const THUMB_WIDTH = 32
@@ -110,8 +111,8 @@ function keepImage (folder, rep) {
     data.next += 1
   }
   data.images = [kept].concat(data.images.filter(one => one.hash !== hash))
-  const gone = data.images.slice(LIMIT)
-  data.images = data.images.slice(0, LIMIT)
+  const gone = data.images.slice(IMAGE_LIMIT)
+  data.images = data.images.slice(0, IMAGE_LIMIT)
   save(folder, data)
   gone.forEach(one => remove(`${folder}/${one.file}`))
   return 'image'

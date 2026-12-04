@@ -1,5 +1,6 @@
-# The images copied, as Windows + V shows its history: a card each, newest first, the picture itself made to
-# fit the card, its number, when it was copied and its size under it; the list scrolls. For the ▾ beside 🖼️.
+# The images copied, as Windows + V shows its history: a card each, newest first, in 3 columns of 4 rows, the
+# picture itself made to fit the card, its number, when it was copied and its size under it. For the ▾ beside
+# 🖼️.
 # $env:SPEEDY_COPIES is the history's folder (history.json, as clipboard.py keeps it).
 # The popup is framed as the others (owner.ps1, view.ps1): a wide black contour, a line in the menu's purple, a
 # black margin; on the top line the title in the middle, the close mark at the right and the move mark at its
@@ -25,10 +26,13 @@ $line = 2
 $margin = 12
 $band = 16
 
-# A card: at least this wide, as wide as the list once the top line asks for more; the picture fits its width
-# and this height, its caption under it.
-$cardWidth = 340
-$pictureHeight = 170
+# The cards: 3 columns of 4 rows, each at most this wide and its picture at most this tall, smaller when the
+# screen asks for it; the caption under the picture. 12 is what clipboard.py keeps.
+$columns = 3
+$rows = 4
+$cardWidth = 300
+$pictureHeight = 150
+$captionHeight = 40
 $gap = 10
 
 # The scroll bar dark, as the rest: Windows' own dark theme for a window's scroll bars.
@@ -48,6 +52,7 @@ try {
   $data = [System.IO.File]::ReadAllText((Join-Path $folder 'history.json'), [System.Text.Encoding]::UTF8) | ConvertFrom-Json
   foreach ($one in @($data.images)) {
     $path = Join-Path $folder $one.file
+    if ($images.Count -ge $columns * $rows) { break }
     if (-not (Test-Path -LiteralPath $path)) { continue }
     $picture = [System.Drawing.Image]::FromStream((New-Object System.IO.MemoryStream(, [System.IO.File]::ReadAllBytes($path))))
     $images += [pscustomobject]@{ Id = $one.id; At = [string]$one.at; Picture = $picture }
@@ -86,11 +91,11 @@ $move.Add_MouseMove({
 })
 $move.Add_MouseUp({ $drag.At = $null })
 
-# The list: the cards one under the other, a scroll bar once they do not fit.
+# The list: the cards in rows of 3, left to right.
 $list = New-Object System.Windows.Forms.FlowLayoutPanel
 $list.Dock = 'Fill'
-$list.FlowDirection = 'TopDown'
-$list.WrapContents = $false
+$list.FlowDirection = 'LeftToRight'
+$list.WrapContents = $true
 $list.AutoScroll = $true
 $list.BackColor = $black
 $list.Add_HandleCreated({ [void][Speedy.Theme]::SetWindowTheme($this.Handle, 'DarkMode_Explorer', $null) })
@@ -107,26 +112,33 @@ function Add-Empty {
   $list.Controls.Add($none)
 }
 
-# The popup's size: the cards' width with the scroll bar's, as tall as they are, never above 80% of the screen.
-# The cards then take the whole width the top line leaves them.
+# The popup's size: 3 cards wide and as many rows tall as there are, the whole grid within 80% of the screen
+# (the cards made smaller when it is not), and never narrower than its top line. The grid in the middle.
 $area = Get-PopupArea
-$scroll = [System.Windows.Forms.SystemInformation]::VerticalScrollBarWidth
 $extraWidth = 2 * ($contour + $line + $margin)
 $extraHeight = 2 * ($contour + $line) + $band + $margin
-$popupWidth = [Math]::Max($cardWidth + $scroll + 4 + $extraWidth, 2 * $contour + $title.PreferredWidth + 2 * ($close.PreferredWidth + $move.PreferredWidth + $clear.PreferredWidth + 32))
+$cardWidth = [int][Math]::Min($cardWidth, ($area.Width * 0.8 - $extraWidth - ($columns - 1) * $gap) / $columns)
+$pictureHeight = [int][Math]::Min($pictureHeight, ($area.Height * 0.8 - $extraHeight - ($rows - 1) * $gap) / $rows - $captionHeight)
+$gridWidth = $columns * $cardWidth + ($columns - 1) * $gap
+$popupWidth = [Math]::Max($gridWidth + $extraWidth, 2 * $contour + $title.PreferredWidth + 2 * ($close.PreferredWidth + $move.PreferredWidth + $clear.PreferredWidth + 32))
 $popupWidth = [Math]::Max($popupWidth, 2 * $contour + (Get-PopupSignWidth))
-$cardWidth = $popupWidth - $extraWidth - $scroll - 4
-$listHeight = [Math]::Max(60, [Math]::Max(1, $images.Count) * ($pictureHeight + 40 + $gap))
-$popupHeight = [int][Math]::Min($area.Height * 0.8, $listHeight + $extraHeight)
+$shownRows = [int][Math]::Ceiling($images.Count / $columns)
+$listHeight = if ($shownRows -eq 0) { 60 } else { $shownRows * ($pictureHeight + $captionHeight) + ($shownRows - 1) * $gap }
+$popupHeight = $listHeight + $extraHeight
+$aside = [int](($popupWidth - $extraWidth - $gridWidth) / 2)
+$list.Padding = New-Object System.Windows.Forms.Padding($aside, 0, 0, 0)
 
 $index = 0
 foreach ($one in $images) {
   $index += 1
   # The card's edge: black, purple under the pointer; inside it the card's own gray.
   $edge = New-Object System.Windows.Forms.Panel
-  $edge.Size = New-Object System.Drawing.Size($cardWidth, ($pictureHeight + 40))
+  $edge.Size = New-Object System.Drawing.Size($cardWidth, ($pictureHeight + $captionHeight))
   $edge.Padding = New-Object System.Windows.Forms.Padding(2)
-  $edge.Margin = New-Object System.Windows.Forms.Padding(0, 0, 0, $gap)
+  # A gap at the right of each card but the last of its row, and under each row but the last.
+  $right = if ($index % $columns -eq 0) { 0 } else { $gap }
+  $under = if ($index -gt ($shownRows - 1) * $columns) { 0 } else { $gap }
+  $edge.Margin = New-Object System.Windows.Forms.Padding(0, 0, $right, $under)
   $edge.BackColor = $black
   $edge.Cursor = [System.Windows.Forms.Cursors]::Hand
   $edge.Tag = $one.Id

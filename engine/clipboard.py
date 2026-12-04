@@ -11,7 +11,7 @@ what is pasted with the mod's buttons there instead, in the same file and by the
 One watcher writes a DIR at a time: the others wait, and the first to find it free takes over when the
 one writing ends. One started again by the same program (a reload) asks the one it started before to go, so
 each program has one at most; one of a newer VERSION asks any older one to go, so a session not reloaded
-since an update never keeps the folder from the new code. DIR/history.json holds the copies, newest first, 15 texts and 15 images at most:
+since an update never keeps the folder from the new code. DIR/history.json holds the copies, newest first, 15 texts and 12 images at most:
 
     {"next": 7, "texts": [{"id": 6, "text": "...", "at": "2026-12-04 10:31"}],
      "images": [{"id": 5, "file": "images/5.png", "at": "...", "width": 1920, "height": 1080,
@@ -20,7 +20,8 @@ since an update never keeps the folder from the new code. DIR/history.json holds
 The thumb is the image made small (32 x 20 pixels at most), its pixels row by row: a terminal draws two of
 them in a cell, one above the other (U+2580, the top one in the glyph's color, the bottom one in its fill).
 A copy equal to one kept goes back to the top instead of being kept twice. A copy that holds text is kept as
-text, the image it may also hold left out (cells of a spreadsheet); files copied are not kept, nor what a
+text, the image it may also hold left out (cells of a spreadsheet); files copied are not kept (an image copied
+with the file it was saved to is), nor what a
 password manager marks as not for the history. What the watcher could not keep, and why, goes to
 DIR/watch.log (the kinds the clipboard held, never what it held).
 """
@@ -33,6 +34,8 @@ import time
 import zlib
 
 LIMIT = 15
+# The images kept: the popup of ▾ beside 🖼️ shows them in 3 columns of 4 rows.
+IMAGE_LIMIT = 12
 # The largest text kept, in characters: what is bigger is not a copy anyone pastes back by hand.
 TEXT_LIMIT = 1000000
 # The box a thumb fits, in pixels: a cell draws two of them, one above the other, so 16 cells by 10 rows.
@@ -43,7 +46,7 @@ TICK = 0.4
 WAIT = 2.0
 # The watcher's version, written in DIR/watch.owner: one newer takes the folder from an older one. A watcher
 # from before versions wrote none, which counts as 0. Raise it with every change to the watcher.
-VERSION = 2
+VERSION = 3
 
 
 def now_stamp():
@@ -112,8 +115,8 @@ def add_image(folder, width, height, rgb, png=None):
                 'hash': digest, 'thumb': thumb_of(width, height, rgb)}
         data['next'] += 1
     data['images'] = [kept] + [one for one in data['images'] if one.get('hash') != digest]
-    gone = data['images'][LIMIT:]
-    del data['images'][LIMIT:]
+    gone = data['images'][IMAGE_LIMIT:]
+    del data['images'][IMAGE_LIMIT:]
     save(folder, data)
     for one in gone:
         try:
@@ -270,7 +273,9 @@ class Windows:
             available = self.user32.IsClipboardFormatAvailable
             if available(self.exclude):
                 return ('skip', 'marked not for monitors')
-            if available(self.CF_HDROP):
+            # Files copied are not kept; an image copied with the file it was saved to (the snipping tool puts
+            # both) is.
+            if available(self.CF_HDROP) and not available(self.CF_DIB):
                 return ('skip', 'files')
             if available(self.include):
                 flag = self._bytes(self.include)

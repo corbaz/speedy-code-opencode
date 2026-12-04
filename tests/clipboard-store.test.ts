@@ -53,7 +53,7 @@ describe.skipIf(!python)("the clipboard's history", () => {
     }
   }, 60000)
 
-  test("keeps images as PNG files with a thumb, once each, and lets the 16th oldest go from the disk", async () => {
+  test("keeps images as PNG files with a thumb, once each, and lets the 13th oldest go from the disk", async () => {
     const folder = mkdtempSync(join(tmpdir(), "speedy-clipboard-"))
     try {
       expect(await run(["add-image", folder, "40", "20"], halves(40, 20, [255, 0, 0], [0, 0, 255]))).toBe("kept")
@@ -73,11 +73,11 @@ describe.skipIf(!python)("the clipboard's history", () => {
       // The first again goes back to the top, with its file and number.
       await run(["add-image", folder, "40", "20"], halves(40, 20, [255, 0, 0], [0, 0, 255]))
       expect(history(folder).images.map((one) => one.id)).toEqual([1, 2])
-      for (let i = 0; i < 15; i++) await run(["add-image", folder, "4", "2"], halves(4, 2, [i, i, i], [9, 9, 9]))
+      for (let i = 0; i < 12; i++) await run(["add-image", folder, "4", "2"], halves(4, 2, [i, i, i], [9, 9, 9]))
       const images = history(folder).images
-      expect(images.length).toBe(15)
+      expect(images.length).toBe(12)
       expect(images.some((one) => one.id === 1 || one.id === 2)).toBe(false)
-      expect(readdirSync(join(folder, "images")).length).toBe(15)
+      expect(readdirSync(join(folder, "images")).length).toBe(12)
       expect(existsSync(join(folder, "images", "1.png"))).toBe(false)
     } finally {
       rmSync(folder, { recursive: true, force: true })
@@ -138,7 +138,8 @@ describe.skipIf(!python)("the clipboard's history", () => {
     expect(older.held).toBe(false)
     expect(older.said.length).toBe(3)
     // One of the same version, of another program, keeps the folder: the new one waits its turn.
-    const same = await contest("99999 %d 2", 4)
+    const version = /^VERSION = (\d+)/m.exec(readFileSync(script, "utf8"))?.[1]
+    const same = await contest(`99999 %d ${version}`, 4)
     expect(same.held).toBe(true)
     expect(same.said[0]).toBe("99999")
   }, 60000)

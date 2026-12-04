@@ -151,18 +151,19 @@ Palette commands mirror the main ones: `speedy-code: configuración`, `voces`,
 - In VS Code (and its forks) the window's zoom must be a whole level (`window.zoomLevel` 0, 1, 2…): at a fractional one the terminal places the clicks in the wrong cells, and the footer's controls do not answer or answer for their neighbor. A terminal opened before the zoom changed keeps the old measures: open a new one.
 - Only an image pasted with the 🖼️ or 📥 control gets a chip over the prompt; one
   pasted with the keyboard does not.
-- ▾ beside 📥 and ▾ beside 🖼️, as the microphone has its own, open the last 15 texts and the last 15 images
-  copied to the clipboard, newest first, numbered 01 to 15: the texts a line each (their lines joined by ⏎, cut
+- ▾ beside 📥 and ▾ beside 🖼️, as the microphone has its own, open the last 15 texts and the last 12 images
+  copied to the clipboard, newest first, numbered from 01: the texts a line each (their lines joined by ⏎, cut
   with … where the row ends) with how many lines and when in a column of their own; the images in a popup, as
-  Windows + V shows its history (`engine/copies.ps1` on Windows, `engine/copies.py` on macOS), a card each with
-  the picture itself, its number, when and its size. A press pastes the one picked as 📥 and 🖼️ paste; **🗑️
+  Windows + V shows its history (`engine/copies.ps1` on Windows, `engine/copies.py` on macOS), in 3 columns of
+  4 rows, a card each with the picture itself, its number, when and its size. A press pastes the one picked as 📥 and 🖼️ paste; **🗑️
   borrar historial** under the texts, and **Borrar historial** on the popup's top line, forget them all. Where the
   popup cannot come up (macOS with no pywebview), the images show above the prompt as small previews drawn in
   the terminal's cells.
   They live in `%LOCALAPPDATA%\speedy-code\clipboard` (`~/Library/Application Support/speedy-code/clipboard` on
   macOS), shared by every session of OpenCode and Claude Code with speedy-code. A copy equal to one kept goes back
   to the top; one with text and an image is kept as text; files copied and what a password manager marks as not
-  for the history are not kept.
+  for the history are not kept, but an image copied with the file it was saved to (as the snipping tool copies
+  it) is.
   - On Windows `engine/clipboard.py` watches the clipboard while a session is open, as Windows + V does; one
     writes the folder at a time and another takes over when it ends; one of a newer version takes
     it at once from an older one. A copy the program that made it still holds
