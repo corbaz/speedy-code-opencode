@@ -28,7 +28,7 @@ import { SOCIALS, accountLabel, accountUrl, accountsOf, type Social } from "./so
 import { distinctVoices, micName, voiceTitle, type Voice } from "./voices"
 
 /** The menu on screen; empty when none is. */
-export type MenuName = "" | "voices" | "mic" | "history" | "images" | "socials" | "settings" | "more" | "new" | "sessions" | "agent" | "texts" | "copied"
+export type MenuName = "" | "voices" | "mic" | "history" | "socials" | "settings" | "more" | "new" | "sessions" | "agent" | "texts" | "copied"
 
 /** One pasted image the port kept: its file and the moment it was pasted. */
 export interface KeptImage {
@@ -60,8 +60,6 @@ export interface MenuState {
   agents: AgentRow[]
   /** The kept narration playing from the history menu: its path; empty when none. */
   clipNow: string
-  /** The images kept, newest first. */
-  images: KeptImage[]
   /** The images pasted into the draft being written: a chip each over the prompt. */
   draftImages: KeptImage[]
   /** The texts and the images copied to the clipboard, newest first, as the ▾ menus beside 📥 and 🖼️ list them. */
@@ -89,7 +87,6 @@ export const INITIAL_MENU: MenuState = {
   sessions: [],
   agents: [],
   clipNow: "",
-  images: [],
   draftImages: [],
   copiedTexts: [],
   copiedImages: [],
@@ -180,7 +177,6 @@ export interface MenuApi {
   readonly pickMic: (name: string) => void
   readonly viewImage: (image: KeptImage) => void
   readonly pasteImage: (image: KeptImage) => void
-  readonly clearImages: () => void
   /** Pastes a text copied, as 📥 pastes the clipboard's. */
   readonly pasteCopiedText: (text: CopiedText) => void
   /** Pastes an image copied, as 🖼️ pastes the clipboard's. */
@@ -467,33 +463,6 @@ function HistoryMenu(props: { api: MenuApi }) {
       </Show>
       <box marginTop={1} flexDirection="row">
         <Btn label=" 🗑️ limpiar historial " color="#ff6b6b" bold onPress={() => api.clearClips()} />
-      </box>
-    </box>
-  )
-}
-
-/** The 👁 menu: the images kept, newest first, each with 👁️ to see it and 🖼️ to paste it again. */
-function ImagesMenu(props: { api: MenuApi }) {
-  const api = props.api
-  return (
-    <box flexDirection="column">
-      <Show
-        when={api.state.images.length > 0}
-        fallback={<Label text="  Todavía no hay imágenes en el historial." dim />}
-      >
-        <For each={api.state.images}>
-          {(image, index) => (
-            <box flexDirection="row">
-              <Btn label=" 👁️ " color={IMAGE_COLOR} bold onPress={() => api.viewImage(image)} />
-              <Btn label=" 🖼️ " color={IMAGE_COLOR} bold onPress={() => api.pasteImage(image)} />
-              <Label text={` [Imagen #${api.state.images.length - index()}] `} color={IMAGE_COLOR} bold />
-              <Label text={image.stamp} dim />
-            </box>
-          )}
-        </For>
-      </Show>
-      <box marginTop={1} flexDirection="row">
-        <Btn label=" 🗑️ limpiar historial " color="#ff6b6b" bold onPress={() => api.clearImages()} />
       </box>
     </box>
   )
@@ -1165,8 +1134,6 @@ export function menuHeading(open: MenuName, settings: SpeedySettings): { title: 
       return { title: "Micrófono para dictar", color: "#ff6b6b" }
     case "history":
       return { title: "📎 Audios", color: "#ffd43b" }
-    case "images":
-      return { title: "Imágenes", color: "#74c0fc" }
     case "texts":
       return { title: "📥 Textos copiados", color: TEXTS_COLOR }
     case "copied":
@@ -1213,9 +1180,6 @@ export function MenuFrame(props: { api: MenuApi }) {
         </Show>
         <Show when={api.state.open === "history"}>
           <HistoryMenu api={api} />
-        </Show>
-        <Show when={api.state.open === "images"}>
-          <ImagesMenu api={api} />
         </Show>
         <Show when={api.state.open === "texts"}>
           <TextsMenu api={api} />

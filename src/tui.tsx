@@ -1128,7 +1128,6 @@ export default Plugin.define({
         pendingRead = choosePending()
         await refreshClips()
       }
-      if (which === "images") await refreshImages()
       if (which === "texts" || which === "copied") await refreshCopies()
       if (which === "sessions") await refreshSessions()
       if (which === "agent") {
@@ -1334,19 +1333,6 @@ export default Plugin.define({
       }
     }
 
-    const refreshImages = async () => {
-      const names = (await readdir(imagesDir).catch(() => [] as string[]))
-        .filter((name) => /\.png$/i.test(name))
-        .sort()
-        .reverse()
-        .slice(0, 10)
-      const found = names.map((name) => ({ path: join(imagesDir, name), stamp: name.replace(/\.png$/i, "") }))
-      setMenus((draft) => {
-        draft.images = found
-      })
-      return found
-    }
-
     /** Keeps the image on the clipboard, if it holds one, so it can be seen and pasted again. */
     const keepClipboardImage = async (): Promise<KeptImage | undefined> => {
       const now = new Date()
@@ -1371,7 +1357,6 @@ export default Plugin.define({
             ]
       const result = await run(argv, { SPEEDY_IMAGE: path })
       if (result.stdout.trim() !== "kept") return undefined
-      await refreshImages()
       return { path, stamp }
     }
 
@@ -1602,15 +1587,6 @@ export default Plugin.define({
       context.keymap.dispatch("prompt.paste")
     }
 
-    const clearImages = async () => {
-      const names = await readdir(imagesDir).catch(() => [] as string[])
-      await Promise.all(names.map((name) => rm(join(imagesDir, name), { force: true })))
-      setMenus((draft) => {
-        draft.draftImages = []
-      })
-      await refreshImages()
-    }
-
     // The controls the footer left out, for the ⋯ menu.
     let hiddenNow: readonly FooterControl[] = []
 
@@ -1806,8 +1782,6 @@ export default Plugin.define({
           return takeShot()
         case "socials":
           return openMenu("socials")
-        case "images":
-          return openMenu("images")
         case "texts":
           return openMenu("texts")
         case "copied":
@@ -2238,7 +2212,6 @@ export default Plugin.define({
       pickMic: (name) => void pickMic(name),
       viewImage,
       pasteImage: (image) => void pasteImage(image),
-      clearImages: () => void clearImages(),
       pasteCopiedText: (one) => void pasteCopiedText(one),
       pasteCopiedImage: (one) => void pasteCopiedImage(one),
       clearCopies: (kind) => void clearCopies(kind),

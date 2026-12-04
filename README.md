@@ -139,8 +139,7 @@ Palette commands mirror the main ones: `speedy-code: configuración`, `voces`,
   empty name leaves the title to OpenCode, and `esc` starts nothing.
 - A reply in another language is translated before it is read, and a long
   one is told in a few sentences, with the voice chosen.
-- An image pasted from the footer is kept: a chip over the prompt shows it,
-  and the 👁️ menu shows the last ones and pastes one again.
+- An image pasted from the footer is kept: a chip over the prompt shows it.
 - Paste, clear, send, new conversation, compact, reload, exit, the model and
   the effort run the host's own commands.
 - Preferences survive a restart in one durable store entry.
@@ -150,8 +149,8 @@ Palette commands mirror the main ones: `speedy-code: configuración`, `voces`,
 ## Known limitations
 
 - In VS Code (and its forks) the window's zoom must be a whole level (`window.zoomLevel` 0, 1, 2…): at a fractional one the terminal places the clicks in the wrong cells, and the footer's controls do not answer or answer for their neighbor. A terminal opened before the zoom changed keeps the old measures: open a new one.
-- Only an image pasted with the 🖼️ or 📥 control is kept for the 👁️ menu; one
-  pasted with the keyboard is not.
+- Only an image pasted with the 🖼️ or 📥 control gets a chip over the prompt; one
+  pasted with the keyboard does not.
 - ▾ beside 📥 and ▾ beside 🖼️, as the microphone has its own, open the last 15 texts and the last 15 images
   copied to the clipboard, newest first, numbered 01 to 15: the texts a line each (their lines joined by ⏎, cut
   with … where the row ends) with how many lines and when in a column of their own; the images in a popup, as
@@ -173,8 +172,7 @@ Palette commands mirror the main ones: `speedy-code: configuración`, `voces`,
     that does): the history holds what 📥 and 🖼️ paste, kept by `engine/clipboard.js` once each is pasted.
 - 📸, at the left of 🗑️, takes a capture of the screen with the system's own tool: Windows' snipping bar
   (`engine/shot.ps1`), macOS' `screencapture`. You go to the screen you want and mark what to take; Escape
-  takes nothing. The image is left on the clipboard, pasted in the prompt as 🖼️ pastes one (so it is kept
-  for the 👁️ menu too), and shown in the image popup, where **Guardar** saves it as
+  takes nothing. The image is left on the clipboard, pasted in the prompt as 🖼️ pastes one, and shown in the image popup, where **Guardar** saves it as
   `captura_<date>_<time>.png` in `Pictures\speedy-code` and says where. Each capture keeps its own preview: another
   one closes none, so all of them stay on the screen until you close each. On Windows it opens a step aside
   from the one before; on macOS over it, and ✥ carries it elsewhere. The control shows ⏳ while it waits.

@@ -16,7 +16,7 @@ describe("the Nerd Fonts icons", () => {
     expect(nerdText(" 📋 ")).toBe("   ")
     expect(nerdText(" 🖼️ imagen ")).toBe("   imagen ")
     expect(nerdText(" ⚙️ ")).toBe("   ")
-    for (const label of [" 📋 ", " 🖼️ imagen ", " ⚙️ ", " 🗣  Victor · ES ▾", " 👁️ ver imágenes "]) {
+    for (const label of [" 📋 ", " 🖼️ imagen ", " ⚙️ ", " 🗣  Victor · ES ▾", " 👁️ "]) {
       expect(cells(nerdText(label))).toBe(cells(label))
     }
   })

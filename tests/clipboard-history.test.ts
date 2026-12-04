@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { join } from "node:path"
 
 import { clipboardDir, copiedMeta, copiedNumber, copiesCommand, copiesOf, copiesSaid, lineCount, textLine, thumbRows } from "../src/clipboard-history"
+import { cells } from "../src/footer"
 
 /** A history as clipboard.py writes it: two texts and two images, newest first. */
 const HISTORY = JSON.stringify({
@@ -34,6 +35,11 @@ describe("the clipboard's history", () => {
   test("textLine puts a text in one line, lineCount says how many it has", () => {
     expect(textLine("  uno\r\ndos\t\ttres  ", 40)).toBe("uno ⏎ dos tres")
     expect(textLine("una línea muy larga que no entra", 10)).toBe("una línea…")
+    // A sign every terminal draws two cells wide is counted so, whatever it was written with: its row keeps its
+    // columns. What takes no cell (joiners, zero-width spaces, skin tones) goes.
+    expect(textLine("listo ✅ y 漢 ok", 40)).toBe("listo ✅️ y 漢️ ok")
+    expect(textLine("a​b 👍🏽 c 🗑 d ✈︎ e", 40)).toBe("ab 👍️ c 🗑️ d ✈ e")
+    expect(cells(textLine("✅✅✅✅✅✅", 7))).toBeLessThanOrEqual(7)
     expect(lineCount("git status\ngit log")).toBe(2)
   })
 

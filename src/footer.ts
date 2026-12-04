@@ -340,7 +340,6 @@ export const PANEL_LABELS: Readonly<Record<string, string>> = {
   texts: " ▾ textos copiados ",
   image: " 🖼️ imagen ",
   copied: " ▾ imágenes copiadas ",
-  images: " 👁️ ver imágenes ",
   shot: " 📸 captura ",
   clear: " 🗑️ borrar ",
   compact: " 🗜️ compactar ",
@@ -365,7 +364,6 @@ const TIPS: Readonly<Record<string, string>> = {
   texts: "textos copiados",
   image: "pegar imagen",
   copied: "imágenes copiadas",
-  images: "ver imágenes",
   clear: "borrar el prompt",
   model: "modelo",
   effort: "esfuerzo",
@@ -423,7 +421,6 @@ export function footerControls(input: FooterInput): FooterControl[] {
   controls.push(control("texts", "texts", "▾ ", "#adb5bd"))
   controls.push(control("image", "image", " 🖼️ ", "#adb5bd"))
   controls.push(control("copied", "copied", "▾ ", "#adb5bd"))
-  controls.push(control("images", "images", " 👁️ ", "#74c0fc"))
   // At the left of 🗑️: the hourglass while a capture is waited for.
   controls.push(control("shot", "shot", input.shooting ? " ⏳ " : " 📸 ", "#adb5bd"))
   controls.push(control("clear", "clear", " 🗑️ ", "#adb5bd"))

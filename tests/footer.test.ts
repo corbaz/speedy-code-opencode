@@ -158,7 +158,6 @@ describe("footerControls", () => {
       "texts",
       "image",
       "copied",
-      "images",
       "shot",
       "clear",
       "bar",
@@ -192,7 +191,6 @@ describe("footerControls", () => {
       texts: "textos copiados",
       image: "pegar imagen",
       copied: "imágenes copiadas",
-      images: "ver imágenes",
       clear: "borrar el prompt",
       bar: undefined,
       model: "modelo",
@@ -237,7 +235,6 @@ describe("footerControls", () => {
       "texts",
       "image",
       "copied",
-      "images",
       "shot",
       "clear",
       "voice",
@@ -337,7 +334,7 @@ describe("the footer as it is drawn", () => {
 
   test("joins the shown controls in order", () => {
     const text = footerText(controls, footerFit(controls, 200))
-    expect(text.startsWith(" 📋  📥 ▾  🖼️ ▾  👁️  📸  🗑️ │ claude-sonnet-4-5 ▾  🗣")).toBe(true)
+    expect(text.startsWith(" 📋  📥 ▾  🖼️ ▾  📸  🗑️ │ claude-sonnet-4-5 ▾  🗣")).toBe(true)
   })
 
   test("uses the short form the fit chose", () => {

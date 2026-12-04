@@ -2,7 +2,7 @@
 // open, in a folder every session of OpenCode and Claude Code shares; this side reads it and draws its thumbs.
 import { join } from "node:path"
 
-import { cutCells } from "./explorer"
+import { cells } from "./footer"
 
 /** A text copied: its number, the text and when it was copied (`yyyy-mm-dd hh:mm`). */
 export interface CopiedText {
@@ -67,9 +67,37 @@ export function copiesOf(json: string, folder: string): { texts: CopiedText[]; i
   return { texts, images }
 }
 
-/** A copied text in one line of `most` cells: its lines joined by ⏎, its spaces run together. */
+/** What takes no cell of its own: zero-width spaces and joiners, variation selectors, a soft hyphen, skin tones. */
+const UNSEEN = /[­​-‏⁠︎️﻿]|[\u{1f3fb}-\u{1f3ff}]/gu
+/** Signs drawn two cells wide: pictographs, and the wide letters of Chinese, Japanese and Korean. */
+const WIDE =
+  /\p{Extended_Pictographic}|[ᄀ-ᅟ⺀-〾ぁ-㏿㐀-䶿一-鿿ꀀ-꓏가-힣豈-﫿︰-﹏＀-｠￠-￦]/gu
+
+/**
+ * A copied text in one line of `most` cells: its lines joined by ⏎, its spaces run together, cut with … where
+ * it does not fit. Every sign a terminal draws two cells wide is followed by U+FE0F, which `cells` counts as
+ * two (a pictograph is drawn so in color, a wide letter is anyway); a pictograph drawn as text (✈, ©) is left
+ * one cell. What takes no cell goes. So the row is as wide as counted, and its columns hold.
+ */
 export function textLine(text: string, most: number): string {
-  return cutCells(text.trim().replace(/\r?\n/g, " ⏎ ").replace(/[\t ]+/g, " "), most)
+  const plain = text
+    .trim()
+    .replace(/\r?\n/g, " ⏎ ")
+    .replace(/[\t ]+/g, " ")
+    .replace(UNSEEN, "")
+  const marked = plain.replace(WIDE, (sign) => {
+    const code = sign.codePointAt(0) ?? 0
+    const isWide = code >= 0x1f000 || /\p{Emoji_Presentation}/u.test(sign) || !/\p{Extended_Pictographic}/u.test(sign)
+    return isWide ? `${sign}️` : sign
+  })
+  if (cells(marked) <= most) return marked
+  // Cut between signs, never between a sign and its U+FE0F.
+  let out = ""
+  for (const unit of marked.match(/.️?/gsu) ?? []) {
+    if (cells(out + unit) > most - 1) break
+    out += unit
+  }
+  return `${out}…`
 }
 
 /** How many lines a copied text has. */
