@@ -49,6 +49,7 @@ import {
   type MenuState,
   type SetupCheck,
 } from "./menus"
+import { clipboardDir, copiesOf, type CopiedImage, type CopiedText } from "./clipboard-history"
 import { Narration, SPEED, historyName, plain } from "./narration"
 import { createPolisher } from "./polish"
 import {
@@ -1128,6 +1129,7 @@ export default Plugin.define({
         await refreshClips()
       }
       if (which === "images") await refreshImages()
+      if (which === "texts" || which === "copied") await refreshCopies()
       if (which === "sessions") await refreshSessions()
       if (which === "agent") {
         const found = agentRowsOf((context.data.location.agent as unknown as { list: () => unknown }).list())
@@ -1219,6 +1221,45 @@ export default Plugin.define({
     }
 
     const imagesDir = join(DATA_ROOT, "images")
+
+    // The texts and images copied: clipboard.py keeps them while the session runs, in a folder every session of
+    // OpenCode and Claude Code shares; one watcher writes it at a time, and another takes over when it ends.
+    const copiesDir = clipboardDir(process.platform, homedir(), process.env.LOCALAPPDATA)
+    let clipboardWatcher: ReturnType<typeof spawn> | undefined
+    const watchClipboard = () => {
+      const python = pythonPath()
+      if (!existsSync(python)) return
+      try {
+        clipboardWatcher = spawn(python, ["-u", join(PLUGIN_ROOT, "engine", "clipboard.py"), "watch", copiesDir], {
+          stdio: "ignore",
+          windowsHide: true,
+          env: { ...process.env, PYTHONIOENCODING: "utf-8" },
+        })
+        clipboardWatcher.on("error", () => {})
+      } catch {
+        // No Python yet: the menus show what was kept before.
+      }
+    }
+    /** Reads the copies again; the menus draw again only when they changed. */
+    const refreshCopies = async () => {
+      const json = await readFile(join(copiesDir, "history.json"), "utf8").catch(() => "")
+      const { texts, images } = copiesOf(json, copiesDir)
+      const stamp = (list: ReadonlyArray<{ id: number; at: string }>) => list.map((one) => `${one.id}@${one.at}`).join("|")
+      if (stamp(texts) === stamp(menus.copiedTexts) && stamp(images) === stamp(menus.copiedImages)) return
+      setMenus((draft) => {
+        draft.copiedTexts = texts
+        draft.copiedImages = images
+      })
+    }
+    /** A text copied, pasted as 📥 pastes the clipboard's: at the caret. The menu closes, as Windows + V's does. */
+    const pasteCopiedText = async (one: CopiedText) => {
+      closeMenu()
+      const field = editor()
+      if (field?.insertText) return field.insertText(one.text)
+      if (await writeClipboard(one.text)) context.keymap.dispatch("prompt.paste")
+    }
+    /** An image copied, pasted as 🖼️ pastes the clipboard's: it goes on the clipboard and the host pastes it. */
+    const pasteCopiedImage = (one: CopiedImage) => pasteImage({ path: one.path, stamp: one.at })
 
     const refreshImages = async () => {
       const names = (await readdir(imagesDir).catch(() => [] as string[]))
@@ -1692,6 +1733,10 @@ export default Plugin.define({
           return openMenu("socials")
         case "images":
           return openMenu("images")
+        case "texts":
+          return openMenu("texts")
+        case "copied":
+          return openMenu("copied")
         case "clear":
           setMenus((draft) => {
             draft.draftImages = []
@@ -1911,6 +1956,12 @@ export default Plugin.define({
     }
     void askLimits()
 
+    // The clipboard watched from the start; what is copied while a ▾ menu of copies is open shows in it.
+    watchClipboard()
+    const copiesWatch = setInterval(() => {
+      if (menus.open === "texts" || menus.open === "copied") void refreshCopies()
+    }, 1500)
+
     let ticks = 0
     const ticking = setInterval(() => {
       setClock(Date.now())
@@ -2113,6 +2164,8 @@ export default Plugin.define({
       viewImage,
       pasteImage: (image) => void pasteImage(image),
       clearImages: () => void clearImages(),
+      pasteCopiedText: (one) => void pasteCopiedText(one),
+      pasteCopiedImage: (one) => void pasteCopiedImage(one),
       systemName: process.platform === "win32" ? "Windows" : process.platform === "darwin" ? "macOS" : "Linux",
       openSocial: (key) => void openSocial(key),
       startSession: (name) => void startSession(name),
@@ -2352,6 +2405,8 @@ export default Plugin.define({
       disposeFooter()
       disposeHome()
       clearInterval(ticking)
+      clearInterval(copiesWatch)
+      clipboardWatcher?.kill()
       explorer.clearFilter()
       closeViewer()
       void dictation.stop()

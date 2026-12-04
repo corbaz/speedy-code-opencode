@@ -152,6 +152,15 @@ Palette commands mirror the main ones: `speedy-code: configuración`, `voces`,
 - In VS Code (and its forks) the window's zoom must be a whole level (`window.zoomLevel` 0, 1, 2…): at a fractional one the terminal places the clicks in the wrong cells, and the footer's controls do not answer or answer for their neighbor. A terminal opened before the zoom changed keeps the old measures: open a new one.
 - Only an image pasted with the 🖼️ or 📥 control is kept for the 👁️ menu; one
   pasted with the keyboard is not.
+- ▾ beside 📥 and ▾ beside 🖼️, as the microphone has its own, open the last 15 texts and the last 15 images
+  copied to the clipboard, newest first: the texts a line each (their lines joined by ⏎) with how many lines and
+  when, the images as small previews drawn in the terminal's cells (two pixels a cell) over their number and
+  when. A press pastes the one picked as 📥 and 🖼️ paste. `engine/clipboard.py` keeps them while a session of
+  OpenCode or Claude Code with speedy-code is open, as Windows + V keeps its own, in
+  `%LOCALAPPDATA%\speedy-code\clipboard` (`~/Library/Application Support/speedy-code/clipboard` on macOS),
+  shared by every session of both; one writes it at a time and another takes over when it ends. A copy equal to
+  one kept goes back to the top; one with text and an image is kept as text; files copied and what a password
+  manager marks as not for the history are not kept. What is copied with no session open is not seen.
 - 📸, at the left of 🗑️, takes a capture of the screen with the system's own tool: Windows' snipping bar
   (`engine/shot.ps1`), macOS' `screencapture`. You go to the screen you want and mark what to take; Escape
   takes nothing. The image is left on the clipboard, pasted in the prompt as 🖼️ pastes one (so it is kept

@@ -13,6 +13,8 @@ describe("menuHeading", () => {
   test("every other menu has its own title", () => {
     expect(menuHeading("history", settings).title).toBe("📎 Audios")
     expect(menuHeading("mic", settings).title).toBe("Micrófono para dictar")
+    expect(menuHeading("texts", settings)).toEqual({ title: "📥 Textos copiados", color: "#63e6be" })
+    expect(menuHeading("copied", settings)).toEqual({ title: "🖼️ Imágenes copiadas", color: "#b197fc" })
     expect(menuHeading("more", settings).title).toBe("Más")
     expect(menuHeading("settings", settings).title).toBe("Configuración")
     expect(menuHeading("socials", settings).title).toBe("Redes sociales")

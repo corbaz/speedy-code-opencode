@@ -77,7 +77,9 @@ export function iconText(text: string, icons: IconSet): string {
 export const NERD_COLORS: Readonly<Record<string, string>> = {
   copy: "#74c0fc",
   paste: "#63e6be",
+  texts: "#63e6be",
   image: "#b197fc",
+  copied: "#b197fc",
   shot: "#ffa8a8",
   clear: "#ff8787",
   reload: "#4dabf7",

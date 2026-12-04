@@ -12,6 +12,7 @@ import { AGENT_COLOR, DISABLED_COLOR, LABEL_FILL, SESSIONS_COLOR, fit, type Foot
 import { sessionStamp, type SessionRow } from "./sessions"
 import type { AgentRow } from "./agents"
 import { clipParts, type HistoryClip } from "./history"
+import { lineCount, textLine, thumbRows, type CopiedImage, type CopiedText } from "./clipboard-history"
 import { iconText, type IconSet } from "./icons"
 import {
   BAR_PARTS,
@@ -27,7 +28,7 @@ import { SOCIALS, accountLabel, accountUrl, accountsOf, type Social } from "./so
 import { distinctVoices, micName, voiceTitle, type Voice } from "./voices"
 
 /** The menu on screen; empty when none is. */
-export type MenuName = "" | "voices" | "mic" | "history" | "images" | "socials" | "settings" | "more" | "new" | "sessions" | "agent"
+export type MenuName = "" | "voices" | "mic" | "history" | "images" | "socials" | "settings" | "more" | "new" | "sessions" | "agent" | "texts" | "copied"
 
 /** One pasted image the port kept: its file and the moment it was pasted. */
 export interface KeptImage {
@@ -63,6 +64,9 @@ export interface MenuState {
   images: KeptImage[]
   /** The images pasted into the draft being written: a chip each over the prompt. */
   draftImages: KeptImage[]
+  /** The texts and the images copied to the clipboard, newest first, as the ▾ menus beside 📥 and 🖼️ list them. */
+  copiedTexts: CopiedText[]
+  copiedImages: CopiedImage[]
   settingsTab: SettingsTab
   setup: Record<string, SetupCheck>
   setupLog: string[]
@@ -87,6 +91,8 @@ export const INITIAL_MENU: MenuState = {
   clipNow: "",
   images: [],
   draftImages: [],
+  copiedTexts: [],
+  copiedImages: [],
   settingsTab: "socials",
   setup: {},
   setupLog: [],
@@ -175,6 +181,10 @@ export interface MenuApi {
   readonly viewImage: (image: KeptImage) => void
   readonly pasteImage: (image: KeptImage) => void
   readonly clearImages: () => void
+  /** Pastes a text copied, as 📥 pastes the clipboard's. */
+  readonly pasteCopiedText: (text: CopiedText) => void
+  /** Pastes an image copied, as 🖼️ pastes the clipboard's. */
+  readonly pasteCopiedImage: (image: CopiedImage) => void
   readonly systemName: string
   readonly openSocial: (key: string) => void
   /** The screen's own background, so a blank cell covers what is under it. */
@@ -483,6 +493,91 @@ function ImagesMenu(props: { api: MenuApi }) {
       <box marginTop={1} flexDirection="row">
         <Btn label=" 🗑️ limpiar historial " color="#ff6b6b" bold onPress={() => api.clearImages()} />
       </box>
+    </box>
+  )
+}
+
+/** The colors of the ▾ menus of copies: 📥's and 🖼️'s, with Nerd Fonts. */
+const TEXTS_COLOR = "#63e6be"
+const COPIED_COLOR = "#b197fc"
+/** The cells a copied image's tile takes: its thumb, the widest one, and a gap after it. */
+const TILE_COLUMNS = 18
+
+/** The ▾ menu beside 📥: the texts copied, newest first, a row each; a press pastes it as 📥 does. */
+function TextsMenu(props: { api: MenuApi }) {
+  const api = props.api
+  // The frame and its padding take four cells; the number, the time and the gaps between them, the rest.
+  const room = () => Math.max(10, api.width() - 4 - 4 - 8)
+  return (
+    <box flexDirection="column">
+      <Show when={api.state.copiedTexts.length > 0} fallback={<Label text="  Todavía no copiaste ningún texto." dim />}>
+        <For each={api.state.copiedTexts}>
+          {(one, index) => (
+            <box flexDirection="row">
+              <Label text={`${index() + 1}`.padStart(2)} color={TEXTS_COLOR} bold />
+              <Btn label={` ${textLine(one.text, room())} `} color="#e9ecef" onPress={() => api.pasteCopiedText(one)} />
+              <Label text={`${lineCount(one.text) > 1 ? `${lineCount(one.text)} líneas · ` : ""}${one.at.slice(11)}`} dim />
+            </box>
+          )}
+        </For>
+      </Show>
+    </box>
+  )
+}
+
+/** A copied image made small: two of its pixels a cell, ▀ in the top one's color over the bottom one's. */
+function Thumb(props: { image: CopiedImage; onPress: () => void }) {
+  return (
+    <box flexDirection="column" flexShrink={0} onMouseUp={() => props.onPress()}>
+      <For each={thumbRows(props.image.thumb)}>
+        {(runs) => (
+          <box flexDirection="row" flexShrink={0}>
+            <For each={runs}>
+              {(run) => (
+                <text wrapMode="none" selectable={false} flexShrink={0} fg={run.top} bg={run.bottom}>
+                  {"▀".repeat(run.cells)}
+                </text>
+              )}
+            </For>
+          </box>
+        )}
+      </For>
+    </box>
+  )
+}
+
+/**
+ * The ▾ menu beside 🖼️: the images copied, newest first, each its preview over its number and the time it was
+ * copied, as many in a row as fit; a press on one pastes it as 🖼️ pastes.
+ */
+function CopiedMenu(props: { api: MenuApi }) {
+  const api = props.api
+  const perRow = () => Math.max(1, Math.floor((api.width() - 4) / TILE_COLUMNS))
+  const rows = () =>
+    Array.from({ length: Math.ceil(api.state.copiedImages.length / perRow()) }, (_, row) =>
+      api.state.copiedImages.slice(row * perRow(), (row + 1) * perRow()),
+    )
+  return (
+    <box flexDirection="column">
+      <Show when={api.state.copiedImages.length > 0} fallback={<Label text="  Todavía no copiaste ninguna imagen." dim />}>
+        <For each={rows()}>
+          {(row, rowIndex) => (
+            <box flexDirection="row" alignItems="flex-end" marginBottom={rowIndex() < rows().length - 1 ? 1 : 0}>
+              <For each={row}>
+                {(one, index) => (
+                  <box flexDirection="column" width={TILE_COLUMNS} flexShrink={0}>
+                    <Thumb image={one} onPress={() => api.pasteCopiedImage(one)} />
+                    <box flexDirection="row">
+                      <Label text={`${rowIndex() * perRow() + index() + 1}`} color={COPIED_COLOR} bold />
+                      <Label text={` · ${one.at.slice(11)}`} dim />
+                    </box>
+                  </box>
+                )}
+              </For>
+            </box>
+          )}
+        </For>
+      </Show>
     </box>
   )
 }
@@ -1038,6 +1133,10 @@ export function menuHeading(open: MenuName, settings: SpeedySettings): { title: 
       return { title: "📎 Audios", color: "#ffd43b" }
     case "images":
       return { title: "Imágenes", color: "#74c0fc" }
+    case "texts":
+      return { title: "📥 Textos copiados", color: TEXTS_COLOR }
+    case "copied":
+      return { title: "🖼️ Imágenes copiadas", color: COPIED_COLOR }
     case "socials":
       return { title: "Redes sociales", color: "#f783ac" }
     case "sessions":
@@ -1083,6 +1182,12 @@ export function MenuFrame(props: { api: MenuApi }) {
         </Show>
         <Show when={api.state.open === "images"}>
           <ImagesMenu api={api} />
+        </Show>
+        <Show when={api.state.open === "texts"}>
+          <TextsMenu api={api} />
+        </Show>
+        <Show when={api.state.open === "copied"}>
+          <CopiedMenu api={api} />
         </Show>
         <Show when={api.state.open === "socials"}>
           <SocialsMenu api={api} />

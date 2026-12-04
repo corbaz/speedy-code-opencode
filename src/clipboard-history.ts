@@ -1,0 +1,99 @@
+// The clipboard's history the ▾ menus beside 📥 and 🖼️ show: engine/clipboard.py keeps it while a session is
+// open, in a folder every session of OpenCode and Claude Code shares; this side reads it and draws its thumbs.
+import { join } from "node:path"
+
+import { cutCells } from "./explorer"
+
+/** A text copied: its number, the text and when it was copied (`yyyy-mm-dd hh:mm`). */
+export interface CopiedText {
+  readonly id: number
+  readonly text: string
+  readonly at: string
+}
+
+/** An image copied: its PNG, whole path, its size and its thumb, `pixels` row by row (`rrggbb`). */
+export interface CopiedImage {
+  readonly id: number
+  readonly path: string
+  readonly at: string
+  readonly width: number
+  readonly height: number
+  readonly thumb: { readonly width: number; readonly height: number; readonly pixels: readonly string[] }
+}
+
+/** One stretch of a thumb's row: `cells` cells of ▀, the top pixel's color over the bottom one's. */
+export interface ThumbRun {
+  readonly cells: number
+  readonly top: string
+  readonly bottom: string
+}
+
+/** The folder clipboard.py keeps the copies in: the one Claude Code's mod uses too. */
+export function clipboardDir(platform: string, home: string, localAppData = ""): string {
+  if (platform === "darwin") return join(home, "Library", "Application Support", "speedy-code", "clipboard")
+  if (platform === "win32") return join(localAppData || join(home, "AppData", "Local"), "speedy-code", "clipboard")
+  return join(home, ".local", "share", "speedy-code", "clipboard")
+}
+
+/** The copies clipboard.py keeps, newest first; none while it has kept none or its file cannot be read. */
+export function copiesOf(json: string, folder: string): { texts: CopiedText[]; images: CopiedImage[] } {
+  let data: { texts?: unknown; images?: unknown }
+  try {
+    data = JSON.parse(json) as typeof data
+  } catch {
+    return { texts: [], images: [] }
+  }
+  const texts = (Array.isArray(data.texts) ? data.texts : []).flatMap((one) => {
+    const text = one as Partial<CopiedText>
+    return typeof text.id === "number" && typeof text.text === "string"
+      ? [{ id: text.id, text: text.text, at: String(text.at ?? "") }]
+      : []
+  })
+  const images = (Array.isArray(data.images) ? data.images : []).flatMap((one) => {
+    const image = one as Partial<CopiedImage> & { file?: unknown }
+    const thumb = image.thumb
+    if (typeof image.id !== "number" || typeof image.file !== "string" || !thumb || !Array.isArray(thumb.pixels)) return []
+    return [
+      {
+        id: image.id,
+        path: join(folder, image.file),
+        at: String(image.at ?? ""),
+        width: Number(image.width) || 0,
+        height: Number(image.height) || 0,
+        thumb,
+      },
+    ]
+  })
+  return { texts, images }
+}
+
+/** A copied text in one line of `most` cells: its lines joined by ⏎, its spaces run together. */
+export function textLine(text: string, most: number): string {
+  return cutCells(text.trim().replace(/\r?\n/g, " ⏎ ").replace(/[\t ]+/g, " "), most)
+}
+
+/** How many lines a copied text has. */
+export function lineCount(text: string): number {
+  return text.split("\n").length
+}
+
+/**
+ * A thumb as rows of cells, two pixels a cell (▀ in the top one's color over the bottom one's), each row in
+ * stretches of one pair of colors: a terminal element draws one color, so the fewer stretches, the fewer
+ * elements.
+ */
+export function thumbRows(thumb: CopiedImage["thumb"]): ThumbRun[][] {
+  const rows: ThumbRun[][] = []
+  for (let row = 0; row < Math.floor(thumb.height / 2); row++) {
+    const runs: ThumbRun[] = []
+    for (let column = 0; column < thumb.width; column++) {
+      const top = `#${thumb.pixels[row * 2 * thumb.width + column] ?? "000000"}`
+      const bottom = `#${thumb.pixels[(row * 2 + 1) * thumb.width + column] ?? "000000"}`
+      const last = runs.at(-1)
+      if (last && last.top === top && last.bottom === bottom) runs[runs.length - 1] = { ...last, cells: last.cells + 1 }
+      else runs.push({ cells: 1, top, bottom })
+    }
+    rows.push(runs)
+  }
+  return rows
+}

@@ -34,7 +34,9 @@ export const FOOTER_RANKS: Readonly<Record<string, number>> = {
   play: 0,
   copy: 0,
   paste: 0,
+  texts: 0,
   image: 0,
+  copied: 0,
   images: 0,
   polish: 0,
   send: 0,
@@ -70,7 +72,7 @@ function rankOf(name: string): number {
  * The groups always drawn that give way, in this order, when even their short
  * forms do not fit, so the more button and the close control stay on screen.
  */
-export const FOOTER_SHED: readonly string[] = ["voice", "compact", "shot", "clear", "image", "copy", "polish"]
+export const FOOTER_SHED: readonly string[] = ["voice", "compact", "shot", "clear", "image", "copied", "copy", "polish"]
 
 /** The more button's width, drawn when something does not fit. */
 export const MORE_WIDTH = 4
@@ -335,7 +337,9 @@ export function modelFamily(model: string): string {
 export const PANEL_LABELS: Readonly<Record<string, string>> = {
   copy: " 📋 copiar ",
   paste: " 📥 pegar ",
+  texts: " ▾ textos copiados ",
   image: " 🖼️ imagen ",
+  copied: " ▾ imágenes copiadas ",
   images: " 👁️ ver imágenes ",
   shot: " 📸 captura ",
   clear: " 🗑️ borrar ",
@@ -358,7 +362,9 @@ const TIPS: Readonly<Record<string, string>> = {
   socials: "redes sociales",
   copy: "copiar",
   paste: "pegar",
+  texts: "textos copiados",
   image: "pegar imagen",
+  copied: "imágenes copiadas",
   images: "ver imágenes",
   clear: "borrar el prompt",
   model: "modelo",
@@ -413,7 +419,10 @@ export function footerControls(input: FooterInput): FooterControl[] {
 
   controls.push(control("copy", "copy", " 📋 ", "#adb5bd"))
   controls.push(control("paste", "paste", " 📥 ", "#adb5bd"))
+  // Beside each paste, as beside the microphone: the last copies, to paste one of them.
+  controls.push(control("texts", "texts", "▾ ", "#adb5bd"))
   controls.push(control("image", "image", " 🖼️ ", "#adb5bd"))
+  controls.push(control("copied", "copied", "▾ ", "#adb5bd"))
   controls.push(control("images", "images", " 👁️ ", "#74c0fc"))
   // At the left of 🗑️: the hourglass while a capture is waited for.
   controls.push(control("shot", "shot", input.shooting ? " ⏳ " : " 📸 ", "#adb5bd"))

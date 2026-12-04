@@ -1,0 +1,86 @@
+import { describe, expect, test } from "bun:test"
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+
+const python = Bun.which("python3") ?? Bun.which("python")
+const script = join(import.meta.dir, "..", "engine", "clipboard.py")
+
+type History = {
+  next: number
+  texts: Array<{ id: number; text: string; at: string }>
+  images: Array<{ id: number; file: string; width: number; height: number; thumb: { width: number; height: number; pixels: string[] } }>
+}
+
+/** Runs clipboard.py with its arguments and stdin; what it says. */
+async function run(args: string[], input: Uint8Array | string): Promise<string> {
+  const child = Bun.spawn([python ?? "python", script, ...args], { stdin: "pipe", stdout: "pipe", stderr: "pipe" })
+  child.stdin.write(input)
+  child.stdin.end()
+  const out = await new Response(child.stdout).text()
+  await child.exited
+  return out.trim()
+}
+
+const history = (folder: string): History => JSON.parse(readFileSync(join(folder, "history.json"), "utf8"))
+
+/** A width x height image, its left half one color and its right half another, as RGB bytes. */
+function halves(width: number, height: number, left: number[], right: number[]) {
+  const pixels = new Uint8Array(width * height * 3)
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) pixels.set(x < width / 2 ? left : right, (y * width + x) * 3)
+  return pixels
+}
+
+describe.skipIf(!python)("the clipboard's history", () => {
+  test("keeps texts newest first, once each, 15 at most, and no blank one", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "speedy-clipboard-"))
+    try {
+      expect(await run(["add-text", folder], "uno á ñ")).toBe("kept")
+      expect(await run(["add-text", folder], "dos\nlíneas")).toBe("kept")
+      expect(await run(["add-text", folder], "   \n")).toBe("none")
+      // The same text again goes back to the top.
+      expect(await run(["add-text", folder], "uno á ñ")).toBe("kept")
+      expect(history(folder).texts.map((one) => one.text)).toEqual(["uno á ñ", "dos\nlíneas"])
+      for (let i = 1; i <= 16; i++) await run(["add-text", folder], `texto ${i}`)
+      const texts = history(folder).texts
+      expect(texts.length).toBe(15)
+      expect(texts[0]?.text).toBe("texto 16")
+      expect(texts[14]?.text).toBe("texto 2")
+      expect(texts[0]?.at).toMatch(/^\d{4}-\d\d-\d\d \d\d:\d\d$/)
+    } finally {
+      rmSync(folder, { recursive: true, force: true })
+    }
+  }, 60000)
+
+  test("keeps images as PNG files with a thumb, once each, and lets the 16th oldest go from the disk", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "speedy-clipboard-"))
+    try {
+      expect(await run(["add-image", folder, "40", "20"], halves(40, 20, [255, 0, 0], [0, 0, 255]))).toBe("kept")
+      const [first] = history(folder).images
+      expect(first).toMatchObject({ width: 40, height: 20, file: "images/1.png" })
+      // A wide image: its thumb is 16 pixels wide, as tall as its shape says, in an even number of rows.
+      expect(first?.thumb).toMatchObject({ width: 16, height: 8 })
+      expect(first?.thumb.pixels.length).toBe(16 * 8)
+      expect(first?.thumb.pixels[0]).toBe("ff0000")
+      expect(first?.thumb.pixels[15]).toBe("0000ff")
+      const png = readFileSync(join(folder, "images", "1.png"))
+      expect([...png.subarray(1, 4)].map((c) => String.fromCharCode(c)).join("")).toBe("PNG")
+      expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([40, 20])
+      // A tall one keeps its shape too.
+      await run(["add-image", folder, "10", "40"], halves(10, 40, [0, 255, 0], [0, 255, 0]))
+      expect(history(folder).images[0]?.thumb).toMatchObject({ width: 4, height: 16 })
+      // The first again goes back to the top, with its file and number.
+      await run(["add-image", folder, "40", "20"], halves(40, 20, [255, 0, 0], [0, 0, 255]))
+      expect(history(folder).images.map((one) => one.id)).toEqual([1, 2])
+      for (let i = 0; i < 15; i++) await run(["add-image", folder, "4", "2"], halves(4, 2, [i, i, i], [9, 9, 9]))
+      const images = history(folder).images
+      expect(images.length).toBe(15)
+      expect(images.some((one) => one.id === 1 || one.id === 2)).toBe(false)
+      expect(readdirSync(join(folder, "images")).length).toBe(15)
+      expect(existsSync(join(folder, "images", "1.png"))).toBe(false)
+    } finally {
+      rmSync(folder, { recursive: true, force: true })
+    }
+  }, 120000)
+})

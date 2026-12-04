@@ -100,7 +100,7 @@ describe("footerFit", () => {
   })
 
   test("sheds the same groups in the same order regardless of input order", () => {
-    const shed = ["voice", "compact", "shot", "clear", "image", "copy", "polish"].map((name) => ({ name, width: 4 }))
+    const shed = ["voice", "compact", "shot", "clear", "image", "copied", "copy", "polish"].map((name) => ({ name, width: 4 }))
     const forward = footerFit([{ name: "model", width: 4 }, ...shed], 4)
     const backward = footerFit([...shed].reverse().concat({ name: "model", width: 4 }), 4)
 
@@ -109,7 +109,7 @@ describe("footerFit", () => {
   })
 
   test("pins the shed order constant", () => {
-    expect(FOOTER_SHED).toEqual(["voice", "compact", "shot", "clear", "image", "copy", "polish"])
+    expect(FOOTER_SHED).toEqual(["voice", "compact", "shot", "clear", "image", "copied", "copy", "polish"])
   })
 
   test("reserves the more button width", () => {
@@ -155,7 +155,9 @@ describe("footerControls", () => {
     expect(controls.map((control) => control.name)).toEqual([
       "copy",
       "paste",
+      "texts",
       "image",
+      "copied",
       "images",
       "shot",
       "clear",
@@ -187,7 +189,9 @@ describe("footerControls", () => {
       divider: undefined,
       copy: "copiar",
       paste: "pegar",
+      texts: "textos copiados",
       image: "pegar imagen",
+      copied: "imágenes copiadas",
       images: "ver imágenes",
       clear: "borrar el prompt",
       bar: undefined,
@@ -230,7 +234,9 @@ describe("footerControls", () => {
     expect(footerControls(base).map((control) => control.name)).toEqual([
       "copy",
       "paste",
+      "texts",
       "image",
+      "copied",
       "images",
       "shot",
       "clear",
@@ -331,7 +337,7 @@ describe("the footer as it is drawn", () => {
 
   test("joins the shown controls in order", () => {
     const text = footerText(controls, footerFit(controls, 200))
-    expect(text.startsWith(" 📋  📥  🖼️  👁️  📸  🗑️ │ claude-sonnet-4-5 ▾  🗣")).toBe(true)
+    expect(text.startsWith(" 📋  📥 ▾  🖼️ ▾  👁️  📸  🗑️ │ claude-sonnet-4-5 ▾  🗣")).toBe(true)
   })
 
   test("uses the short form the fit chose", () => {

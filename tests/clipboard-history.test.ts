@@ -1,0 +1,54 @@
+import { describe, expect, test } from "bun:test"
+import { join } from "node:path"
+
+import { clipboardDir, copiesOf, lineCount, textLine, thumbRows } from "../src/clipboard-history"
+
+/** A history as clipboard.py writes it: two texts and two images, newest first. */
+const HISTORY = JSON.stringify({
+  next: 9,
+  texts: [
+    { id: 8, text: "git status\ngit log", at: "2026-12-04 10:31" },
+    { id: 6, text: "Hola, ¿qué tal?", at: "2026-12-04 09:05" },
+  ],
+  images: [
+    { id: 7, file: "images/7.png", at: "2026-12-04 10:20", width: 40, height: 20, hash: "a", thumb: { width: 2, height: 2, pixels: ["ff0000", "0000ff", "00ff00", "ffffff"] } },
+    { id: 5, file: "images/5.png", at: "2026-12-04 08:00", width: 10, height: 10, hash: "b", thumb: { width: 3, height: 2, pixels: ["000000", "000000", "ffffff", "111111", "111111", "111111"] } },
+  ],
+})
+
+describe("the clipboard's history", () => {
+  test("lives where Claude Code's mod keeps it, on each system", () => {
+    expect(clipboardDir("win32", "C:/Users/ana", "C:/Users/ana/AppData/Local")).toBe(join("C:/Users/ana/AppData/Local", "speedy-code", "clipboard"))
+    expect(clipboardDir("win32", "C:/Users/ana")).toBe(join("C:/Users/ana", "AppData", "Local", "speedy-code", "clipboard"))
+    expect(clipboardDir("darwin", "/Users/ana")).toBe(join("/Users/ana", "Library", "Application Support", "speedy-code", "clipboard"))
+  })
+
+  test("copiesOf reads clipboard.py's file, newest first, the images with their whole path", () => {
+    const copies = copiesOf(HISTORY, "/data")
+    expect(copies.texts.map((one) => one.id)).toEqual([8, 6])
+    expect(copies.images.map((one) => one.path)).toEqual([join("/data", "images/7.png"), join("/data", "images/5.png")])
+    expect(copiesOf("not json", "/data")).toEqual({ texts: [], images: [] })
+    expect(copiesOf(JSON.stringify({ texts: [{ id: "x" }], images: [{ id: 1 }] }), "/data")).toEqual({ texts: [], images: [] })
+  })
+
+  test("textLine puts a text in one line, lineCount says how many it has", () => {
+    expect(textLine("  uno\r\ndos\t\ttres  ", 40)).toBe("uno ⏎ dos tres")
+    expect(textLine("una línea muy larga que no entra", 10)).toBe("una línea…")
+    expect(lineCount("git status\ngit log")).toBe(2)
+  })
+
+  test("thumbRows: two pixels a cell, the top one over the bottom one, a stretch for each pair of colors", () => {
+    expect(thumbRows({ width: 2, height: 2, pixels: ["ff0000", "0000ff", "00ff00", "ffffff"] })).toEqual([
+      [
+        { cells: 1, top: "#ff0000", bottom: "#00ff00" },
+        { cells: 1, top: "#0000ff", bottom: "#ffffff" },
+      ],
+    ])
+    expect(thumbRows({ width: 3, height: 2, pixels: ["000000", "000000", "ffffff", "111111", "111111", "111111"] })).toEqual([
+      [
+        { cells: 2, top: "#000000", bottom: "#111111" },
+        { cells: 1, top: "#ffffff", bottom: "#111111" },
+      ],
+    ])
+  })
+})
