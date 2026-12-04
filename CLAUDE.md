@@ -39,6 +39,7 @@ other test framework in the project.
 | Path | What it is |
 | --- | --- |
 | `src/index.ts` | The server part of the plugin (`speedy-code.server`) |
+| `src/hidden-console.ts` | Windows: gives the console-less service a hidden console, so the programs it starts (git) flash no window |
 | `src/tui.tsx` | The terminal part (`speedy-code.tui`): state, engine, actions, slots |
 | `src/menus.tsx` | The framed menus: voices, audios, microphone, settings, more |
 | `src/voices.ts` | Pure voice list: names, countries, the edge-tts listing, microphones |
