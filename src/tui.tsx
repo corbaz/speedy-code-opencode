@@ -2104,14 +2104,20 @@ export default Plugin.define({
     watchClipboard()
     // While a ▾ menu of copies is open, what is copied meanwhile shows in it. On macOS no watcher keeps it:
     // clipboard.js does, once, when the clipboard's change count moved.
+    // One look at a time: a slow osascript never has a second one start over it.
+    let isFollowing = false
     const copiesWatch = setInterval(() => {
       if (menus.open !== "texts" && menus.open !== "copied") return
+      if (isFollowing) return
+      isFollowing = true
       void (async () => {
         if (process.platform === "darwin") {
           await run(["osascript", "-l", "JavaScript", join(PLUGIN_ROOT, "engine", "clipboard.js"), "follow", copiesDir]).catch(() => undefined)
         }
         await refreshCopies()
-      })()
+      })().finally(() => {
+        isFollowing = false
+      })
     }, 1500)
 
     let ticks = 0

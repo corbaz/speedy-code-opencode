@@ -136,22 +136,26 @@ function keep (folder) {
   return rep.isNil() ? 'none' : keepImage(folder, rep)
 }
 
-/** The clipboard's change count, noted in DIR/board.count: what follow compares with. */
-function note (folder) {
-  $(String(Number($.NSPasteboard.generalPasteboard.changeCount))).writeToFileAtomicallyEncodingError(`${folder}/board.count`, true, $.NSUTF8StringEncoding, null)
+/** The clipboard's change count: it moves each time something is copied. */
+function changeCount () {
+  return String(Number($.NSPasteboard.generalPasteboard.changeCount))
 }
 
-/** What the clipboard holds, kept, and its change count noted. */
+/**
+ * What the clipboard holds, kept, and its change count noted in DIR/board.count, what follow compares with:
+ * the count read before the copy is, so a copy made while it is kept is still taken as new next time.
+ */
 function keepNoted (folder) {
+  const count = changeCount()
   const said = keep(folder)
-  note(folder)
+  $(count).writeToFileAtomicallyEncodingError(`${folder}/board.count`, true, $.NSUTF8StringEncoding, null)
   return said
 }
 
 /** Kept only when the clipboard changed since it was last noted: a copy is kept once, not each second. */
 function follow (folder) {
   const seen = $.NSString.stringWithContentsOfFileEncodingError(`${folder}/board.count`, $.NSUTF8StringEncoding, null)
-  if (!seen.isNil() && seen.js === String(Number($.NSPasteboard.generalPasteboard.changeCount))) return 'same'
+  if (!seen.isNil() && seen.js === changeCount()) return 'same'
   return keepNoted(folder)
 }
 
@@ -195,7 +199,7 @@ function run (argv) {
   const [command, folder, kind, id] = argv
   if (command === 'keep' && folder) return keepNoted(folder)
   if (command === 'follow' && folder) return follow(folder)
-  if (command === 'put' && folder) return put(folder)
+  if (command === 'put' && folder) return put(folder) // put's argument is the image file, not a folder
   if (command === 'clear' && folder && (kind === 'texts' || kind === 'images')) return clear(folder, kind)
   if (command === 'forget' && folder && (kind === 'texts' || kind === 'images') && /^\d+$/.test(id || '')) return forget(folder, kind, Number(id))
   return 'usage: clipboard.js keep DIR | follow DIR | put FILE | clear DIR texts|images | forget DIR texts|images ID'

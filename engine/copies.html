@@ -132,7 +132,13 @@
     api.shown()
     // Every second: the history holding other images (one pasted, a capture of 📸) is shown at once.
     // What is copied while it is up comes in: clipboard.js keeps it (macOS has no watcher), then the cards follow.
-    setInterval(async () => { await api.follow(); const now = await api.mark(); if (now !== null && now !== mark) refresh() }, 1000)
+    // One look at a time: a slow osascript never has a second one start over it.
+    let isLooking = false
+    setInterval(async () => {
+      if (isLooking) return
+      isLooking = true
+      try { await api.follow(); const now = await api.mark(); if (now !== null && now !== mark) refresh() } finally { isLooking = false }
+    }, 1000)
   }
 
   document.addEventListener('keydown', event => { if (event.key === 'Escape') api.close() })
