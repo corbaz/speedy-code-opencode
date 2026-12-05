@@ -154,8 +154,8 @@ class Api:
         return [int(one) for one in os.environ.get('SPEEDY_CHECKED', '').split(',') if one.isdigit()]
 
     def sign(self):
-        """The signature's name, as the wake file left SPEEDY_PLACE and SPEEDY_BRANCH."""
-        return popup.sign_name()
+        """The signature, each part in its color, as the wake file left SPEEDY_PLACE and SPEEDY_BRANCH."""
+        return popup.sign_html()
 
     def unpaste(self, image_id):
         popup.say(f'unpaste {int(image_id)}')

@@ -50,6 +50,21 @@ def sign_name():
     return ' - '.join(part for part in (os.environ.get('SPEEDY_APP', ''), where, terminal_name()) if part)
 
 
+def sign_html():
+    """The signature as sign_name says it, each part in its color (popup.css): the program, the folder and the
+    branch as the footer has them, the terminal's name as the rest; escaped."""
+    app, place, branch = (os.environ.get(name, '') for name in ('SPEEDY_APP', 'SPEEDY_PLACE', 'SPEEDY_BRANCH'))
+    parts = []
+    if app:
+        parts.append(f'<span class="sign-app">{html.escape(app)}</span>')
+    if place:
+        where = f'<span class="sign-place">{html.escape(place)}</span>'
+        parts.append(where + (f'<span class="sign-branch"> ⎇ {html.escape(branch)}</span>' if branch else ''))
+    if terminal_name():
+        parts.append(html.escape(terminal_name()))
+    return ' - '.join(parts)
+
+
 def sign_width():
     """The room the signature takes on the bottom line, with a gap at each side: near enough, at 7 points a
     letter, the dash and the time counted in."""
@@ -72,7 +87,7 @@ def page(name):
         text = file.read()
     with open(os.path.join(HERE, 'popup.css'), encoding='utf-8') as file:
         style = file.read()
-    marks = MARKS + SIGN.replace('{name}', html.escape(sign_name()))
+    marks = MARKS + SIGN.replace('{name}', sign_html())
     return text.replace('/*popup.css*/', style).replace('<!--marks-->', marks)
 
 

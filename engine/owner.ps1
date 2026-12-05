@@ -78,14 +78,30 @@ if ($terminalWindow -ne [IntPtr]::Zero) {
 # A popup's signature, at the right of its bottom line: the program it belongs to (Claude Code, OpenCode:
 # $env:SPEEDY_APP), the session's folder with its git branch after the branch mark, as the footer has them
 # ($env:SPEEDY_PLACE, $env:SPEEDY_BRANCH), the terminal's name and the time, hours and minutes. What is not
-# known is left out. [char] keeps the file ASCII.
+# known is left out. Its runs, each with its color: the program in orange, the folder and the branch in the
+# footer's colors, the rest in grey. [char] keeps the file ASCII.
+$popupSignColors = @{ App = '#ffa94d'; Place = '#5fd7ff'; Branch = '#d787ff'; Rest = '#868e96' }
+function Get-PopupSignRuns {
+  $run = { param($text, $color) [pscustomobject]@{ Text = [string]$text; Color = $popupSignColors[$color] } }
+  $parts = New-Object System.Collections.Generic.List[object]
+  if ($env:SPEEDY_APP) { $parts.Add(@(& $run $env:SPEEDY_APP 'App')) }
+  if ($env:SPEEDY_PLACE) {
+    $place = @(& $run $env:SPEEDY_PLACE 'Place')
+    if ($env:SPEEDY_BRANCH) { $place += & $run " $([char]0x2387) $($env:SPEEDY_BRANCH)" 'Branch' }
+    $parts.Add($place)
+  }
+  if ($terminalName) { $parts.Add(@(& $run $terminalName 'Rest')) }
+  $parts.Add(@(& $run (Get-Date).ToString('HH:mm') 'Rest'))
+  & $run ' ' 'Rest'
+  for ($at = 0; $at -lt $parts.Count; $at++) {
+    if ($at -gt 0) { & $run ' - ' 'Rest' }
+    $parts[$at]
+  }
+  & $run ' ' 'Rest'
+}
+
 function Get-PopupSignText {
-  $parts = @()
-  if ($env:SPEEDY_APP) { $parts += [string]$env:SPEEDY_APP }
-  if ($env:SPEEDY_PLACE) { $parts += $(if ($env:SPEEDY_BRANCH) { "$($env:SPEEDY_PLACE) $([char]0x2387) $($env:SPEEDY_BRANCH)" } else { [string]$env:SPEEDY_PLACE }) }
-  if ($terminalName) { $parts += $terminalName }
-  $parts += (Get-Date).ToString('HH:mm')
-  " $($parts -join ' - ') "
+  -join @(Get-PopupSignRuns | ForEach-Object { $_.Text })
 }
 
 # The signature's font, made once: measured with and drawn with.
@@ -110,6 +126,21 @@ function Set-PopupSign($form, $sign, [int]$reserve = 0) {
   $sign.Location = New-Object System.Drawing.Point(($form.ClientSize.Width - $at.Contour - $at.Inset - $reserve - $sign.PreferredWidth), ($middle - [int]($sign.PreferredHeight / 2)))
 }
 
+# Draws the signature's runs on its label, one after another, each in its color, the whole in its middle.
+function Show-PopupSignRuns($label, $graphics) {
+  $flags = [System.Windows.Forms.TextFormatFlags]'NoPadding, NoPrefix, SingleLine, VerticalCenter, PreserveGraphicsClipping'
+  $runs = @(Get-PopupSignRuns)
+  $font = Get-PopupSignFont
+  $tall = New-Object System.Drawing.Size([int]::MaxValue, $label.Height)
+  $widths = @($runs | ForEach-Object { [System.Windows.Forms.TextRenderer]::MeasureText($graphics, $_.Text, $font, $tall, $flags).Width })
+  $x = [int][Math]::Max(0, ($label.Width - ($widths | Measure-Object -Sum).Sum) / 2)
+  for ($at = 0; $at -lt $runs.Count; $at++) {
+    $room = New-Object System.Drawing.Rectangle($x, 0, ($widths[$at] + 2), $label.Height)
+    [System.Windows.Forms.TextRenderer]::DrawText($graphics, $runs[$at].Text, $font, $room, [System.Drawing.ColorTranslator]::FromHtml($runs[$at].Color), $flags)
+    $x += $widths[$at]
+  }
+}
+
 # The signature on a popup's bottom line, on black, cutting it as the title cuts the top one. `contour` and
 # `line` are the frame's widths, `inset` the gap kept from the corner. Its time follows the clock, and its
 # place the popup's size: one sized after this, or by hand, keeps it on its line.
@@ -119,8 +150,10 @@ function Add-PopupSign($form, [int]$contour, [int]$line, [int]$inset = 12) {
   $sign.AutoSize = $true
   $sign.Name = 'speedy-sign'
   $sign.Font = Get-PopupSignFont
-  $sign.ForeColor = [System.Drawing.ColorTranslator]::FromHtml('#868e96')
+  # The label's own text goes unseen, black on black: it sizes the label, and its runs are drawn over it.
+  $sign.ForeColor = [System.Drawing.Color]::Black
   $sign.BackColor = [System.Drawing.Color]::Black
+  $sign.Add_Paint({ param($label, $e) Show-PopupSignRuns $label $e.Graphics })
   $sign.Tag = @{ Contour = $contour; Line = $line; Inset = $inset; Reserve = 0; Form = $form }
   $form.Controls.Add($sign)
   $sign.BringToFront()

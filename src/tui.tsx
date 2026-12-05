@@ -2561,7 +2561,9 @@ export default Plugin.define({
       toggleFolder: (path) => void explorer.toggleFolder(path),
       pressFile: (path) => explorer.pressFile(path),
       tool: (kind, path) => {
-        if (kind === "copy") void explorer.copyFile(path)
+        // 📂 opens the file in the viewer, as a double click on its name does.
+        if (kind === "open") explorer.pressFile(path)
+        else if (kind === "copy") void explorer.copyFile(path)
         else if (kind === "path") void explorer.copyPath(path)
         else if (kind === "rename") void explorer.rename(path)
         else if (kind === "paste") void explorer.paste(path)

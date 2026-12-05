@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test"
 import { join } from "node:path"
 
+import { POWERSHELL } from "../src/powershell"
+
 const python = Bun.which("python3") ?? Bun.which("python")
 const engine = join(import.meta.dir, "..", "engine")
 
@@ -21,18 +23,56 @@ describe("the popups belong to the terminal they were opened from", () => {
       [
         python ?? "python",
         "-c",
-        "import sys; sys.path.insert(0, sys.argv[1]); import popup; popup.terminal_name = lambda: ''; print(popup.sign_name()); popup.terminal_name = lambda: 'iTerm2 <x>'; print(popup.sign_name()); text = popup.page('dialog.html'); print(text.count('<span id=\"popup-sign-name\">OpenCode - ~/proyectos ⎇ main - iTerm2 &lt;x&gt;</span>'), text.count('id=\"popup-sign-time\"'), 'terminal-name' in text); import os; del os.environ['SPEEDY_BRANCH']; print(popup.sign_name())",
+        "import sys; sys.path.insert(0, sys.argv[1]); import popup; popup.terminal_name = lambda: ''; print(popup.sign_name()); popup.terminal_name = lambda: 'iTerm2 <x>'; print(popup.sign_name()); text = popup.page('dialog.html'); print(text.count('<span id=\"popup-sign-name\"><span class=\"sign-app\">OpenCode</span> - <span class=\"sign-place\">~/proyectos</span><span class=\"sign-branch\"> ⎇ main</span> - iTerm2 &lt;x&gt;</span>'), text.count('id=\"popup-sign-time\"'), 'terminal-name' in text); import os; del os.environ['SPEEDY_BRANCH']; print(popup.sign_name()); print(popup.sign_html())",
         engine,
       ],
       // The program, the session's folder and its branch after the branch mark, as the footer has them.
       { env: { ...process.env, PYTHONIOENCODING: "utf-8", SPEEDY_APP: "OpenCode", SPEEDY_PLACE: "~/proyectos", SPEEDY_BRANCH: "main" } },
     )
-    expect(said.stdout.toString().trim().split(/\r?\n/)).toEqual(["OpenCode - ~/proyectos ⎇ main", "OpenCode - ~/proyectos ⎇ main - iTerm2 <x>", "1 1 False", "OpenCode - ~/proyectos - iTerm2 <x>"])
+    expect(said.stdout.toString().trim().split(/\r?\n/)).toEqual([
+      "OpenCode - ~/proyectos ⎇ main",
+      "OpenCode - ~/proyectos ⎇ main - iTerm2 <x>",
+      "1 1 False",
+      "OpenCode - ~/proyectos - iTerm2 <x>",
+      '<span class="sign-app">OpenCode</span> - <span class="sign-place">~/proyectos</span> - iTerm2 &lt;x&gt;',
+    ])
+    // Each part in its color: the program in orange, the folder and the branch as the footer has them.
+    const style = await Bun.file(join(engine, "popup.css")).text()
+    expect(style).toContain("#popup-sign .sign-app { color: #ffa94d; }")
+    expect(style).toContain("#popup-sign .sign-place { color: #5fd7ff; }")
+    expect(style).toContain("#popup-sign .sign-branch { color: #d787ff; }")
     // owner.ps1 reads the window of the mod's console, and lets go of that console at once.
     const owner = await Bun.file(join(engine, "owner.ps1")).text()
     expect(owner).toContain("AttachConsole($id)")
     expect(owner).toContain("GetAncestor($console, 3)")
     expect(owner).toContain("SetWindowLongPtrW")
+  })
+
+  test.skipIf(process.platform !== "win32")("a Windows popup's signature is drawn in parts, each in its color, as the footer has them", () => {
+    const said = Bun.spawnSync(
+      [
+        POWERSHELL,
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        `[Console]::OutputEncoding = [Text.Encoding]::UTF8; . '${join(engine, "owner.ps1")}'; $terminalName = 'Windows Terminal'; @(Get-PopupSignRuns) | ForEach-Object { $_.Text + '|' + $_.Color }; '=' + (Get-PopupSignText)`,
+      ],
+      { env: { ...process.env, SPEEDY_APP: "OpenCode", SPEEDY_PLACE: "~\\proyectos", SPEEDY_BRANCH: "main" } },
+    )
+    const lines = said.stdout.toString().replace(/\d\d:\d\d/g, "HH:mm").split(/\r?\n/).filter(Boolean)
+    expect(lines).toEqual([
+      " |#868e96",
+      "OpenCode|#ffa94d",
+      " - |#868e96",
+      "~\\proyectos|#5fd7ff",
+      " \u2387 main|#d787ff",
+      " - |#868e96",
+      "Windows Terminal|#868e96",
+      " - |#868e96",
+      "HH:mm|#868e96",
+      " |#868e96",
+      "= OpenCode - ~\\proyectos \u2387 main - Windows Terminal - HH:mm ",
+    ])
   })
 
   test("on macOS a popup with no terminal found (no AppKit here, over ssh, under tmux) shows whatever is in front, as before", () => {

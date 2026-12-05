@@ -208,13 +208,15 @@ describe("explorer helpers", () => {
     // What 📋 took lights 📥, which says what it pastes.
     expect(toolMenu({ isFolder: true }, { kind: "dir" }, "emoji").items[2]).toEqual({ kind: "paste", icon: "📥", text: "Pegar carpeta".padEnd(dir.width), color: "#ffa94d" })
     expect(toolMenu({ isFolder: true }, { kind: "file" }, "emoji").items[2]?.text.trimEnd()).toBe("Pegar archivo")
-    // A file's menu has the four that are a file's: no 📁, no 📥, no 📍.
-    expect(toolMenu({ isFolder: false }, { kind: "file" }, "emoji").items.map((item) => [item.kind, item.text.trimEnd()])).toEqual([
-      ["copy", "Copiar archivo"],
-      ["path", "Copiar path"],
-      ["rename", "Renombrar archivo"],
-      ["trash", "Borrar archivo"],
+    // A file's menu has the five that are a file's: 📂 opens it, as a double click does; no 📁, no 📥, no 📍.
+    expect(toolMenu({ isFolder: false }, { kind: "file" }, "emoji").items.map((item) => [item.kind, item.icon.trimEnd(), item.text.trimEnd()])).toEqual([
+      ["open", "📂", "Abrir archivo"],
+      ["copy", "📋", "Copiar archivo"],
+      ["path", "🔗", "Copiar path"],
+      ["rename", "✏", "Renombrar archivo"],
+      ["trash", "🗑", "Borrar archivo"],
     ])
+    expect(toolMenu({ isFolder: false }, undefined, "nerd").items[0]?.icon).toBe(" ")
     // A disk's root has a folder's, to paste into it and to copy its path: 📋, ✏ and 🗑 are grey there, and say why.
     const disk = toolMenu({ isFolder: true, isDisk: true }, { kind: "file" }, "nerd")
     expect(disk.items.filter((item) => item.isIdle).map((item) => item.text.trimEnd())).toEqual(["Copiar: no se hace con un disco", "Renombrar: no se hace con un disco", "Borrar: no se hace con un disco"])

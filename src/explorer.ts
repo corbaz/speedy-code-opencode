@@ -440,7 +440,7 @@ export function badFileName(name: string): string {
 }
 
 /** What each file's tool does. */
-export type FileToolKind = "mkdir" | "copy" | "path" | "rename" | "trash" | "paste" | "work"
+export type FileToolKind = "open" | "mkdir" | "copy" | "path" | "rename" | "trash" | "paste" | "work"
 
 /**
  * Each row's tools, in its menu: what a press does, its emoji, its Nerd Fonts glyph and its color. 📁, the
@@ -448,6 +448,7 @@ export type FileToolKind = "mkdir" | "copy" | "path" | "rename" | "trash" | "pas
  * this machine's folders alone.
  */
 export const FILE_TOOLS: ReadonlyArray<readonly [FileToolKind, string, string, string]> = [
+  ["open", "📂", "", "#ffd43b"],
   ["mkdir", "📁", "\uea80", "#ffd43b"],
   ["copy", "📋", "", "#74c0fc"],
   ["paste", "📥", "\uf0ea", "#ffa94d"],
@@ -465,6 +466,8 @@ export function toolTip(kind: FileToolKind, isFolder: boolean, isDisk = false, c
   const what = isFolder ? "carpeta" : "archivo"
   if (isDisk && DISK_IDLE_TOOLS.includes(kind)) return "no se hace con un disco"
   switch (kind) {
+    case "open":
+      return `Abrir ${what}`
     case "mkdir":
       return "Crear carpeta"
     case "copy":
@@ -492,7 +495,7 @@ export interface ToolItem {
 }
 
 /**
- * The menu of a row's tools, one under the other, each with what it does: a file's four; a folder's seven, 📍
+ * The menu of a row's tools, one under the other, each with what it does: a file's five (📂 opens it, as a double click does); a folder's seven, 📍
  * on this machine alone (`isFar`: a folder of another one); a disk's root as a folder's, 📋, ✏ and 🗑 grey there.
  * 📥 is grey until 📋 took a file or a folder (`clip`, and which of the two). A grey one says why at its right.
  * `width` is the cells of the longest text, which all are filled to, so the menu's lines are one width.
@@ -504,6 +507,8 @@ export function toolMenu(
 ): { width: number; items: ToolItem[] } {
   const items = FILE_TOOLS.flatMap(([kind, emoji, glyph, color]): ToolItem[] => {
     if (!row.isFolder && (kind === "mkdir" || kind === "paste" || kind === "work")) return []
+    // 📂 opens a file in the viewer, as a double click on its name does; a folder opens with its ▸.
+    if (row.isFolder && kind === "open") return []
     if (kind === "work" && row.isFar) return []
     const isOff = row.isDisk === true && DISK_IDLE_TOOLS.includes(kind)
     const isEmpty = kind === "paste" && !clip

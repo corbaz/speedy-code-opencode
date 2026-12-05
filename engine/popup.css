@@ -17,3 +17,7 @@ body { font: 14.67px 'Segoe UI', -apple-system, 'Helvetica Neue', sans-serif; co
 #move svg { width: 15px; height: 15px; fill: currentColor; }
 /* Whose popup it is and the time, at the right of the bottom line, cutting it as the title cuts the top one. */
 #popup-sign { top: auto; bottom: calc(var(--contour) + 1px); transform: translateY(50%); right: calc(var(--contour) + 12px); padding: 0 .3em; color: #868e96; font-weight: normal; font-size: 12px; }
+/* The program in orange, the folder and the branch as the footer has them; the terminal and the time in grey. */
+#popup-sign .sign-app { color: #ffa94d; }
+#popup-sign .sign-place { color: #5fd7ff; }
+#popup-sign .sign-branch { color: #d787ff; }
