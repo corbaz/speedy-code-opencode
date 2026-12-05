@@ -497,7 +497,7 @@ function TextsMenu(props: { api: MenuApi }) {
         when={api.state.copiedTexts.length > 0}
         fallback={
           <Label
-            text={api.systemName === "macOS" ? "  Todavía no pegaste ningún texto: en macOS se guardan los que pegás con 📥." : "  Todavía no copiaste ningún texto."}
+            text={api.systemName === "macOS" ? "  Todavía no hay textos copiados: copiá uno con este menú abierto y aparece acá." : "  Todavía no copiaste ningún texto."}
             dim
           />
         }
@@ -557,7 +557,7 @@ function CopiedMenu(props: { api: MenuApi }) {
         when={api.state.copiedImages.length > 0}
         fallback={
           <Label
-            text={api.systemName === "macOS" ? "  Todavía no pegaste ninguna imagen: en macOS se guardan las que pegás con 🖼️." : "  Todavía no copiaste ninguna imagen."}
+            text={api.systemName === "macOS" ? "  Todavía no hay imágenes copiadas: copiá una con este menú abierto y aparece acá." : "  Todavía no copiaste ninguna imagen."}
             dim
           />
         }
@@ -821,6 +821,9 @@ function SocialsMenu(props: { api: MenuApi }) {
 }
 
 /** The settings menu: the installer and its checks, the status line, and the networks. */
+/** What the icons' settings row says when the Nerd glyphs show as squares. */
+const NERD_HINT = "(¿cuadrados? falta una Nerd Font)"
+
 function SettingsMenu(props: { api: MenuApi }) {
   const api = props.api
   const inside = () => Math.max(20, api.width() - 4)
@@ -875,7 +878,8 @@ function SettingsMenu(props: { api: MenuApi }) {
   // when they do not fit: a large font or a panel beside the chat leave few cells, and nothing spills past
   // the border. With too little room left, they go under the name, as narrow puts them.
   const actionsRoom = () => inside() - NAME_WIDTH - STATE_WIDTH
-  const stacked = () => narrow() || actionsRoom() < 24
+  // Under the widest single button (' Usar barra speedy-code '), they go under the name.
+  const stacked = () => narrow() || actionsRoom() < cells(" Usar barra speedy-code ")
   const Setting = (props: { name: string; color: string; state: string; on: boolean; last?: boolean; children: unknown }) => (
     <box flexDirection={stacked() ? "column" : "row"} marginBottom={stacked() || props.last ? 1 : 0}>
       <box flexDirection="row" flexWrap="wrap" flexShrink={0} width={stacked() ? inside() : undefined}>
@@ -926,8 +930,8 @@ function SettingsMenu(props: { api: MenuApi }) {
         {/* The glyphs themselves, whatever the set: they tell whether the terminal's font has them. */}
         <text wrapMode="none" selectable={false} fg="#b197fc">{"  prueba: \uf0c5 \uf0ea \uf03e \uf130 \uf013 "}</text>
         {/* Only where it fits in one line: cut in two it reads as two notes. */}
-        <Show when={!narrow() && actionsRoom() >= 34}>
-          <Label text="(¿cuadrados? falta una Nerd Font)" dim />
+        <Show when={!narrow() && actionsRoom() > cells(NERD_HINT)}>
+          <Label text={NERD_HINT} dim />
         </Show>
       </Setting>
       <Setting name=" ⓘ  Ver labels " color={LABEL_FILL} state={api.labels() ? "● al pasar el mouse" : "○ ocultas"} on={api.labels()}>

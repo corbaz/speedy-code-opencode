@@ -53,6 +53,19 @@ describe.skipIf(!python)("the clipboard's history", () => {
     }
   }, 60000)
 
+  test("copies kept at the same time are all kept: each waits its turn at the history, none undoes another", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "speedy-clipboard-"))
+    try {
+      const said = await Promise.all(Array.from({ length: 12 }, (_, i) => run(["add-text", folder], `junto ${i}`)))
+      expect(said).toEqual(Array.from({ length: 12 }, () => "kept"))
+      expect(history(folder).texts.map((one) => one.text).sort()).toEqual(Array.from({ length: 12 }, (_, i) => `junto ${i}`).sort())
+      // The hold is let go: nothing of it stays in the folder.
+      expect(existsSync(join(folder, "history.lock"))).toBe(false)
+    } finally {
+      rmSync(folder, { recursive: true, force: true })
+    }
+  }, 60000)
+
   test("keeps images as PNG files with a thumb, once each, and lets the 13th oldest go from the disk", async () => {
     const folder = mkdtempSync(join(tmpdir(), "speedy-clipboard-"))
     try {

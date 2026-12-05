@@ -52,7 +52,7 @@
   function empty () {
     const none = document.createElement('div')
     none.className = 'empty'
-    none.textContent = 'Todavía no pegaste ninguna imagen: en macOS se guardan las que pegás con 🖼️.'
+    none.textContent = 'Todavía no hay imágenes copiadas: copiá una con esta ventana abierta y aparece acá.'
     $('list').replaceChildren(none)
     $('list').classList.add('none')
     $('clear').hidden = true

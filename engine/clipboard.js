@@ -48,6 +48,32 @@ function save (folder, data) {
   $(JSON.stringify(data)).writeToFileAtomicallyEncodingError(`${folder}/history.json`, true, $.NSUTF8StringEncoding, null)
 }
 
+/**
+ * The history held while a command reads and writes it again: the same hold clipboard.py takes, the folder
+ * DIR/history.lock, made at once or not at all. One left by a program that died goes after 10 seconds; the wait
+ * ends after five seconds anyway.
+ */
+function holding (folder, work) {
+  const lock = `${folder}/history.lock`
+  files.createDirectoryAtPathWithIntermediateDirectoriesAttributesError(folder, true, $(), null)
+  let isHeld = false
+  for (let tries = 0; tries < 100 && !isHeld; tries++) {
+    isHeld = files.createDirectoryAtPathWithIntermediateDirectoriesAttributesError(lock, false, $(), null)
+    if (isHeld) break
+    const about = files.attributesOfItemAtPathError(lock, null)
+    if (!about.isNil() && (Date.now() - about.fileModificationDate.timeIntervalSince1970 * 1000) > 10000) {
+      remove(lock)
+      continue
+    }
+    delay(0.05)
+  }
+  try {
+    return work()
+  } finally {
+    if (isHeld) remove(lock)
+  }
+}
+
 function remove (path) {
   files.removeItemAtPathError(path, null)
 }
@@ -197,10 +223,10 @@ function forget (folder, kind, id) {
 
 function run (argv) {
   const [command, folder, kind, id] = argv
-  if (command === 'keep' && folder) return keepNoted(folder)
-  if (command === 'follow' && folder) return follow(folder)
+  if (command === 'keep' && folder) return holding(folder, () => keepNoted(folder))
+  if (command === 'follow' && folder) return holding(folder, () => follow(folder))
   if (command === 'put' && folder) return put(folder) // put's argument is the image file, not a folder
-  if (command === 'clear' && folder && (kind === 'texts' || kind === 'images')) return clear(folder, kind)
-  if (command === 'forget' && folder && (kind === 'texts' || kind === 'images') && /^\d+$/.test(id || '')) return forget(folder, kind, Number(id))
+  if (command === 'clear' && folder && (kind === 'texts' || kind === 'images')) return holding(folder, () => clear(folder, kind))
+  if (command === 'forget' && folder && (kind === 'texts' || kind === 'images') && /^\d+$/.test(id || '')) return holding(folder, () => forget(folder, kind, Number(id)))
   return 'usage: clipboard.js keep DIR | follow DIR | put FILE | clear DIR texts|images | forget DIR texts|images ID'
 }

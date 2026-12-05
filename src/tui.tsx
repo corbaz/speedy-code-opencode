@@ -1619,8 +1619,9 @@ export default Plugin.define({
       toast(shotTold(taken.size, await attachClipboardImage()), "success")
       // On macOS, where no watcher sees it, the capture goes to the history of images copied.
       await keepPasted()
-      // Its preview, after the paste: the popup takes the keys as it comes up.
-      viewFile(file, "view.ps1", "no pude mostrar la captura", "", undefined, name)
+      // Its preview, after the paste: the popup takes the keys as it comes up. With the popup of images copied
+      // up, none: the capture comes into it as the newest card, and a second window over it would hide it.
+      if (!copiesPopup) viewFile(file, "view.ps1", "no pude mostrar la captura", "", undefined, name)
     }
 
     /** Whether macOS has the popups (pywebview in the engine's Python): asked once. */

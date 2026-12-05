@@ -26,6 +26,7 @@ with the file it was saved to is), nor what a
 password manager marks as not for the history. What the watcher could not keep, and why, goes to
 DIR/watch.log (the kinds the clipboard held, never what it held).
 """
+import contextlib
 import hashlib
 import json
 import os
@@ -47,7 +48,10 @@ TICK = 0.4
 WAIT = 2.0
 # The watcher's version, written in DIR/watch.owner: one newer takes the folder from an older one. A watcher
 # from before versions wrote none, which counts as 0. Raise it with every change to the watcher.
-VERSION = 3
+VERSION = 4
+
+# A hold on history.json older than this many seconds was left by a program that died.
+STALE = 10
 
 
 def now_stamp():
@@ -84,16 +88,51 @@ def save(folder, data):
             time.sleep(0.05)
 
 
+@contextlib.contextmanager
+def editing(folder):
+    """The history held while it is read and written again: the watcher keeping a copy and a 🗑 pressed meanwhile
+    take turns, so neither write undoes the other. The hold is the folder DIR/history.lock, made at once or not at
+    all, the same one clipboard.js takes on macOS; one left by a program that died goes after STALE seconds, and
+    the wait ends after five seconds anyway."""
+    os.makedirs(folder, exist_ok=True)
+    lock = os.path.join(folder, 'history.lock')
+    held = False
+    for _ in range(100):
+        try:
+            os.mkdir(lock)
+            held = True
+            break
+        except FileExistsError:
+            try:
+                if time.time() - os.path.getmtime(lock) > STALE:
+                    os.rmdir(lock)
+                    continue
+            except OSError:
+                pass
+            time.sleep(0.05)
+        except OSError:
+            break
+    try:
+        yield
+    finally:
+        if held:
+            try:
+                os.rmdir(lock)
+            except OSError:
+                pass
+
+
 def add_text(folder, text):
     """Keeps a text copied: at the top, once. Says whether it was kept."""
     if not text.strip() or len(text) > TEXT_LIMIT:
         return False
-    data = load(folder)
-    data['texts'] = [one for one in data['texts'] if one['text'] != text]
-    data['texts'].insert(0, {'id': data['next'], 'text': text, 'at': now_stamp()})
-    data['next'] += 1
-    del data['texts'][LIMIT:]
-    save(folder, data)
+    with editing(folder):
+        data = load(folder)
+        data['texts'] = [one for one in data['texts'] if one['text'] != text]
+        data['texts'].insert(0, {'id': data['next'], 'text': text, 'at': now_stamp()})
+        data['next'] += 1
+        del data['texts'][LIMIT:]
+        save(folder, data)
     return True
 
 
@@ -102,23 +141,27 @@ def add_image(folder, width, height, rgb, png=None):
     if width <= 0 or height <= 0 or len(rgb) < width * height * 3:
         return False
     digest = hashlib.sha1(struct.pack('>II', width, height) + bytes(rgb[:width * height * 3])).hexdigest()
-    data = load(folder)
-    images = os.path.join(folder, 'images')
-    os.makedirs(images, exist_ok=True)
-    same = [one for one in data['images'] if one.get('hash') == digest and os.path.isfile(os.path.join(folder, one['file']))]
-    if same:
-        kept = dict(same[0], at=now_stamp())
-    else:
-        name = 'images/%d.png' % data['next']
-        with open(os.path.join(folder, name), 'wb') as file:
-            file.write(png if png is not None else encode_png(width, height, rgb))
-        kept = {'id': data['next'], 'file': name, 'at': now_stamp(), 'width': width, 'height': height,
-                'hash': digest, 'thumb': thumb_of(width, height, rgb)}
-        data['next'] += 1
-    data['images'] = [kept] + [one for one in data['images'] if one.get('hash') != digest]
-    gone = data['images'][IMAGE_LIMIT:]
-    del data['images'][IMAGE_LIMIT:]
-    save(folder, data)
+    # The file and the thumb are made before the history is held: they take a while for a large image.
+    made = png if png is not None else encode_png(width, height, rgb)
+    thumb = thumb_of(width, height, rgb)
+    with editing(folder):
+        data = load(folder)
+        images = os.path.join(folder, 'images')
+        os.makedirs(images, exist_ok=True)
+        same = [one for one in data['images'] if one.get('hash') == digest and os.path.isfile(os.path.join(folder, one['file']))]
+        if same:
+            kept = dict(same[0], at=now_stamp())
+        else:
+            name = 'images/%d.png' % data['next']
+            with open(os.path.join(folder, name), 'wb') as file:
+                file.write(made)
+            kept = {'id': data['next'], 'file': name, 'at': now_stamp(), 'width': width, 'height': height,
+                    'hash': digest, 'thumb': thumb}
+            data['next'] += 1
+        data['images'] = [kept] + [one for one in data['images'] if one.get('hash') != digest]
+        gone = data['images'][IMAGE_LIMIT:]
+        del data['images'][IMAGE_LIMIT:]
+        save(folder, data)
     for one in gone:
         try:
             os.remove(os.path.join(folder, one['file']))
@@ -129,10 +172,11 @@ def add_image(folder, width, height, rgb, png=None):
 
 def clear(folder, kind):
     """Forgets every copy of a kind (`texts` or `images`) and the images' files."""
-    data = load(folder)
-    gone = data[kind]
-    data[kind] = []
-    save(folder, data)
+    with editing(folder):
+        data = load(folder)
+        gone = data[kind]
+        data[kind] = []
+        save(folder, data)
     for one in gone if kind == 'images' else []:
         try:
             os.remove(os.path.join(folder, one['file']))
@@ -142,12 +186,13 @@ def clear(folder, kind):
 
 def forget(folder, kind, copy_id):
     """Forgets one copy of a kind by its id, an image's file too. Says whether there was one."""
-    data = load(folder)
-    gone = [one for one in data[kind] if one.get('id') == copy_id]
-    if not gone:
-        return False
-    data[kind] = [one for one in data[kind] if one.get('id') != copy_id]
-    save(folder, data)
+    with editing(folder):
+        data = load(folder)
+        gone = [one for one in data[kind] if one.get('id') == copy_id]
+        if not gone:
+            return False
+        data[kind] = [one for one in data[kind] if one.get('id') != copy_id]
+        save(folder, data)
     for one in gone if kind == 'images' else []:
         try:
             os.remove(os.path.join(folder, one['file']))
@@ -306,18 +351,21 @@ class Windows:
                 if text.strip():
                     return ('text', text.replace('\r\n', '\n'))
                 # A blank text beside an image (some programs put one): the image is what was copied.
-            if available(self.CF_DIB):
-                dib = self._bytes(self.CF_DIB)
-                if dib is None:
-                    return ('busy', 'image not given yet')
-                image = dib_pixels(dib)
-                if image:
-                    return ('image', image)
-                head = struct.unpack('<IiiHHI', dib[:20]) if len(dib) >= 20 else ()
-                return ('skip', 'an image of a kind not read (header %s) [%s]' % (head, self.kinds()))
-            return ('skip', 'nothing kept [%s]' % self.kinds())
+            if not available(self.CF_DIB):
+                return ('skip', 'nothing kept [%s]' % self.kinds())
+            dib = self._bytes(self.CF_DIB)
+            if dib is None:
+                return ('busy', 'image not given yet')
+            kinds = self.kinds()
         finally:
             self.user32.CloseClipboard()
+        # The image's bytes are copied out: they are turned into pixels with the clipboard let go, so the
+        # programs that copy and paste meanwhile never wait for a large one.
+        image = dib_pixels(dib)
+        if image:
+            return ('image', image)
+        head = struct.unpack('<IiiHHI', dib[:20]) if len(dib) >= 20 else ()
+        return ('skip', 'an image of a kind not read (header %s) [%s]' % (head, kinds))
 
 
 def dib_pixels(dib):

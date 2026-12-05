@@ -54,11 +54,22 @@ $yellow = [System.Drawing.ColorTranslator]::FromHtml('#ffd43b')
 
 # The copies kept, newest first; their pictures read into memory, so clearing the history can delete them.
 $folder = $env:SPEEDY_COPIES
+$historyPath = Join-Path $folder 'history.json'
+
+# history.json's images: only that part of it is read, the last one (clipboard.py and clipboard.js write
+# next, texts, images, in that order). Texts as long as a megabyte would otherwise hold the popup still while
+# the whole of it is read. A quote inside a text is written \", so '"images":' is found only as the key.
+function Read-HistoryImages {
+  $all = [System.IO.File]::ReadAllText($historyPath, [System.Text.Encoding]::UTF8)
+  $at = $all.LastIndexOf('"images":', [System.StringComparison]::Ordinal)
+  if ($at -lt 0) { return @() }
+  @(('{' + $all.Substring($at)) | ConvertFrom-Json).images
+}
+
 function Read-Images {
   $found = New-Object System.Collections.ArrayList
   try {
-    $data = [System.IO.File]::ReadAllText((Join-Path $folder 'history.json'), [System.Text.Encoding]::UTF8) | ConvertFrom-Json
-    foreach ($one in @($data.images)) {
+    foreach ($one in @(Read-HistoryImages)) {
       if ($found.Count -ge $columns * $rows) { break }
       $path = Join-Path $folder $one.file
       if (-not (Test-Path -LiteralPath $path)) { continue }
@@ -71,11 +82,9 @@ function Read-Images {
 
 # What history.json says of its images: their ids, newest first ($null while it cannot be read). The popup
 # follows a change of it: a text copied writes the file too, but leaves this as it was.
-$historyPath = Join-Path $folder 'history.json'
 function Get-ImageMark {
   try {
-    $data = [System.IO.File]::ReadAllText($historyPath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
-    (@($data.images) | Select-Object -First ($columns * $rows) | ForEach-Object { $_.id }) -join ','
+    (@(Read-HistoryImages) | Select-Object -First ($columns * $rows) | ForEach-Object { $_.id }) -join ','
   } catch { $null }
 }
 function Get-Written {
@@ -269,6 +278,9 @@ function Add-Cards {
         Say "unpaste $id"
         return
       }
+      # No terminal found to give the keys back to: Alt+V would land on the popup itself, so it is pasted as a
+      # card pressed is, the popup gone first.
+      if ($terminalWindow -eq [IntPtr]::Zero) { $state.Picked = $this.Tag; $form.Close(); return }
       $state.Checked[$id] = $true
       $this.Text = $checkedMark
       $this.Refresh()
