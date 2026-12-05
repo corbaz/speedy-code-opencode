@@ -219,7 +219,8 @@ function Add-Cards {
     $info.Font = New-Object System.Drawing.Font('Segoe UI', 9.5)
     $info.ForeColor = $dim
     $info.BackColor = $cardColor
-    $info.TextAlign = 'MiddleLeft'
+    # The time and the size in the middle, between the number and the 🗑.
+    $info.TextAlign = 'MiddleCenter'
     $clock = if ($one.At.Length -ge 16) { $one.At.Substring(11, 5) } else { $one.At }
     $info.Text = "$clock  $dot  $($one.Picture.Width) $times $($one.Picture.Height)"
     # The image's number, in its own color: the one to tell the images apart by.

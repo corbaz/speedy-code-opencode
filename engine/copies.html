@@ -18,7 +18,8 @@
   .picture { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
   .picture img { display: block; max-width: 100%; max-height: 100%; -webkit-user-drag: none; }
   .caption { color: var(--dim); font-size: 12.5px; line-height: 30px; display: flex; align-items: center; gap: 8px; }
-  .caption .info { flex: 1; }
+  /* The time and the size in the middle, between the number and the 🗑. */
+  .caption .info { flex: 1; text-align: center; }
   /* The image's number, in its own color: the one to tell the images apart by. */
   .caption .number { color: #ffd43b; font-weight: bold; font-size: 15px; }
   /* The box that pastes the image and keeps the popup up, and the 🗑 that forgets it: large enough to hit. */
@@ -130,7 +131,8 @@
     show(await api.asked())
     api.shown()
     // Every second: the history holding other images (one pasted, a capture of 📸) is shown at once.
-    setInterval(async () => { const now = await api.mark(); if (now !== null && now !== mark) refresh() }, 1000)
+    // What is copied while it is up comes in: clipboard.js keeps it (macOS has no watcher), then the cards follow.
+    setInterval(async () => { await api.follow(); const now = await api.mark(); if (now !== null && now !== mark) refresh() }, 1000)
   }
 
   document.addEventListener('keydown', event => { if (event.key === 'Escape') api.close() })

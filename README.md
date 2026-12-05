@@ -169,8 +169,11 @@ Palette commands mirror the main ones: `speedy-code: configuración`, `voces`,
     it at once from an older one. A copy the program that made it still holds
     is tried again for five seconds; what could not be kept, and why, goes to `watch.log` there (the kinds the
     clipboard held, never what it held). What is copied with no session open is not seen.
-  - On macOS nothing watches the clipboard (endpoint security, CrowdStrike Falcon on a company Mac, ends a program
-    that does): the history holds what 📥 and 🖼️ paste, kept by `engine/clipboard.js` once each is pasted.
+  - On macOS no watcher runs all the time (endpoint security, CrowdStrike Falcon on a company Mac, ends one):
+    `engine/clipboard.js` keeps what 📥 and 🖼️ paste, a capture of 📸, what the clipboard holds as a ▼ opens or ⟳
+    is pressed, and, while a ▼ menu or the popup of images is open, each copy made meanwhile (once, when the
+    clipboard's change count moved). An image pasted from the history goes on the clipboard marked
+    `org.nspasteboard.TransientType`, so it is not kept again.
 - 📸, at the left of 🗑️, takes a capture of the screen with the system's own tool: Windows' snipping bar
   (`engine/shot.ps1`), macOS' `screencapture`. You go to the screen you want and mark what to take; Escape
   takes nothing. The image is left on the clipboard, pasted in the prompt as 🖼️ pastes one, and shown in the image popup, where **Guardar** saves it as

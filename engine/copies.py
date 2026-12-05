@@ -94,11 +94,18 @@ class Api:
     def mark(self):
         return image_mark(self._folder)
 
+    def follow(self):
+        """While the popup is up, a copy made meanwhile kept by clipboard.js, once: macOS has no watcher."""
+        self._clipboard('follow')
+
     def keep(self):
         """What the clipboard holds now, kept by clipboard.js beside this script: the refresh mark's last copy."""
+        self._clipboard('keep')
+
+    def _clipboard(self, command):
         script = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'clipboard.js')
         try:
-            subprocess.run(['osascript', '-l', 'JavaScript', script, 'keep', self._folder], capture_output=True, timeout=10)
+            subprocess.run(['osascript', '-l', 'JavaScript', script, command, self._folder], capture_output=True, timeout=10)
         except Exception:
             pass
 

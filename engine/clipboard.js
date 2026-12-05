@@ -1,14 +1,18 @@
 // The clipboard's history on macOS, run by osascript -l JavaScript:
 //
 //     clipboard.js keep DIR          keeps what the clipboard holds now: run after 📥 or 🖼️ pastes it
+//     clipboard.js follow DIR        keeps it only when the clipboard changed since the last keep: run each
+//                                    second or so while a ▾ menu or the popup of images is open
+//     clipboard.js put FILE          puts an image file on the clipboard, marked as not for histories, so
+//                                    pasting one from the history does not keep it again
 //     clipboard.js clear DIR KIND    forgets every copy of a kind: texts or images
 //     clipboard.js forget DIR KIND ID   forgets one copy of a kind, by its id (an image's file too)
 //
-// macOS has no watcher (its endpoint security ends a program that watches the clipboard), so the history
-// there holds what is pasted with the mod's buttons. DIR/history.json is the file clipboard.py keeps on
+// macOS has no watcher running all the time (its endpoint security ends one), so the history there holds
+// what the mod's buttons touch and what is copied while a menu of copies is open. DIR/history.json is the file clipboard.py keeps on
 // Windows, by the same rules: newest first, 15 texts and 12 images at most, a copy equal to one kept goes back
 // to the top, a copy that holds text is kept as text, files and what a password manager marks are not kept.
-// Says `text`, `image`, `skip`, `none`, `cleared` or `forgot`.
+// Says `text`, `image`, `skip`, `none`, `same`, `set`, `cleared` or `forgot`.
 ObjC.import('AppKit')
 
 const LIMIT = 15
@@ -132,6 +136,42 @@ function keep (folder) {
   return rep.isNil() ? 'none' : keepImage(folder, rep)
 }
 
+/** The clipboard's change count, noted in DIR/board.count: what follow compares with. */
+function note (folder) {
+  $(String(Number($.NSPasteboard.generalPasteboard.changeCount))).writeToFileAtomicallyEncodingError(`${folder}/board.count`, true, $.NSUTF8StringEncoding, null)
+}
+
+/** What the clipboard holds, kept, and its change count noted. */
+function keepNoted (folder) {
+  const said = keep(folder)
+  note(folder)
+  return said
+}
+
+/** Kept only when the clipboard changed since it was last noted: a copy is kept once, not each second. */
+function follow (folder) {
+  const seen = $.NSString.stringWithContentsOfFileEncodingError(`${folder}/board.count`, $.NSUTF8StringEncoding, null)
+  if (!seen.isNil() && seen.js === String(Number($.NSPasteboard.generalPasteboard.changeCount))) return 'same'
+  return keepNoted(folder)
+}
+
+/**
+ * An image file on the clipboard as PNG and TIFF, with the type password managers and clipboard histories
+ * agree means "do not keep this" (nspasteboard.org): keep passes over it.
+ */
+function put (file) {
+  const data = $.NSData.dataWithContentsOfFile(file)
+  if (data.isNil()) return 'none'
+  const rep = $.NSBitmapImageRep.imageRepWithData(data)
+  if (rep.isNil()) return 'none'
+  const board = $.NSPasteboard.generalPasteboard
+  board.clearContents
+  board.setDataForType(rep.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $()), 'public.png')
+  board.setDataForType(rep.TIFFRepresentation, 'public.tiff')
+  board.setDataForType($.NSData.data, 'org.nspasteboard.TransientType')
+  return 'set'
+}
+
 function clear (folder, kind) {
   const data = load(folder)
   const gone = data[kind]
@@ -153,8 +193,10 @@ function forget (folder, kind, id) {
 
 function run (argv) {
   const [command, folder, kind, id] = argv
-  if (command === 'keep' && folder) return keep(folder)
+  if (command === 'keep' && folder) return keepNoted(folder)
+  if (command === 'follow' && folder) return follow(folder)
+  if (command === 'put' && folder) return put(folder)
   if (command === 'clear' && folder && (kind === 'texts' || kind === 'images')) return clear(folder, kind)
   if (command === 'forget' && folder && (kind === 'texts' || kind === 'images') && /^\d+$/.test(id || '')) return forget(folder, kind, Number(id))
-  return 'usage: clipboard.js keep DIR | clear DIR texts|images | forget DIR texts|images ID'
+  return 'usage: clipboard.js keep DIR | follow DIR | put FILE | clear DIR texts|images | forget DIR texts|images ID'
 }

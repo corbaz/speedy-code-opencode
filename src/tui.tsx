@@ -1669,11 +1669,8 @@ export default Plugin.define({
               // history is not kept in it again, so the history and its popup stay as they were.
               "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $image = [Drawing.Image]::FromFile($env:SPEEDY_IMAGE); $data = New-Object Windows.Forms.DataObject; $data.SetImage($image); $data.SetData('ExcludeClipboardContentFromMonitorProcessing', (New-Object IO.MemoryStream(, [byte[]](0, 0, 0, 0)))); [Windows.Forms.Clipboard]::SetDataObject($data, $true); $image.Dispose(); 'set'",
             ]
-          : [
-              "/bin/sh",
-              "-c",
-              "osascript -e 'set the clipboard to (read (POSIX file (system attribute \"SPEEDY_IMAGE\")) as «class PNGf»)' >/dev/null 2>&1 && echo set",
-            ]
+          : // clipboard.js puts it marked as not for histories: an image pasted from the history is not kept again.
+            ["osascript", "-l", "JavaScript", join(PLUGIN_ROOT, "engine", "clipboard.js"), "put", image.path]
       if ((await run(argv, { SPEEDY_IMAGE: image.path })).stdout.trim() !== "set") {
         toast("no pude pegar la imagen", "error")
         return
@@ -2105,8 +2102,16 @@ export default Plugin.define({
 
     // The clipboard watched from the start; what is copied while a ▾ menu of copies is open shows in it.
     watchClipboard()
+    // While a ▾ menu of copies is open, what is copied meanwhile shows in it. On macOS no watcher keeps it:
+    // clipboard.js does, once, when the clipboard's change count moved.
     const copiesWatch = setInterval(() => {
-      if (menus.open === "texts" || menus.open === "copied") void refreshCopies()
+      if (menus.open !== "texts" && menus.open !== "copied") return
+      void (async () => {
+        if (process.platform === "darwin") {
+          await run(["osascript", "-l", "JavaScript", join(PLUGIN_ROOT, "engine", "clipboard.js"), "follow", copiesDir]).catch(() => undefined)
+        }
+        await refreshCopies()
+      })()
     }, 1500)
 
     let ticks = 0
