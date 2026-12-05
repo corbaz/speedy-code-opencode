@@ -223,6 +223,8 @@ describe("footerControls", () => {
       "corrigiendo…",
       "copiar",
     ])
+    // None over 📸 while the capture is marked: the capture would take it in.
+    expect(tips({ ...base, shooting: true }).shot).toBeUndefined()
   })
 
   test("the kept audios stay lit with the narrator off: off only keeps the replies from being read on their own", () => {

@@ -392,7 +392,8 @@ function tipOf(name: string, input: FooterInput): string | undefined {
   if (name === "play") return input.speech === "playing" ? "pausar" : "leer de nuevo"
   if (name === "mic") return input.listening === "off" ? "dictar" : "dejar de dictar"
   if (name === "polish") return input.polishing ? "corrigiendo…" : "corregir el texto"
-  if (name === "shot") return input.shooting ? "capturando…" : "captura de pantalla"
+  // None while the capture is marked: the pointer stays on 📸 and its name would be taken in the capture.
+  if (name === "shot") return input.shooting ? undefined : "captura de pantalla"
   return TIPS[name]
 }
 
