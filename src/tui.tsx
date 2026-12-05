@@ -681,7 +681,24 @@ export default Plugin.define({
       return false
     }
 
+    /** The text selected on the screen, when it holds words: a click leaves a glyph or two selected behind. */
+    const selectedWords = () => {
+      const selected =
+        (context.renderer as unknown as { getSelection?: () => { getSelectedText?: () => string } | null })
+          .getSelection?.()
+          ?.getSelectedText?.()
+          ?.trim() ?? ""
+      return /\p{L}{3,}/u.test(selected) ? selected : ""
+    }
+
+    /** The copy button: the text selected on the screen, as Ctrl+C copies it; with none, the last reply. */
     const copyReply = async () => {
+      const selected = selectedWords()
+      if (selected) {
+        await copyText(selected, "texto seleccionado")
+        await keepPasted()
+        return
+      }
       const text = plain(reply.text).trim()
       if (!text) {
         toast("no hay respuesta para copiar")
@@ -1123,14 +1140,9 @@ export default Plugin.define({
         }
       }
       if (which === "history") {
-        const selected =
-          (context.renderer as unknown as { getSelection?: () => { getSelectedText?: () => string } | null })
-            .getSelection?.()
-            ?.getSelectedText?.()
-            ?.trim() ?? ""
-        // A click leaves a selection of a glyph or two behind: only one that holds words counts. The
-        // clipboard is read after the menu is open: PowerShell takes seconds to start on a busy machine.
-        pendingSelection = /\p{L}{3,}/u.test(selected) ? selected : ""
+        // Only a selection that holds words counts. The clipboard is read after the menu is open:
+        // PowerShell takes seconds to start on a busy machine.
+        pendingSelection = selectedWords()
         // The selection the history was cleared with is passed over, as the clipboard's text is.
         if (clearedSelection !== undefined && pendingSelection !== clearedSelection) clearedSelection = undefined
         takenSelection = clearedSelection === undefined ? pendingSelection : ""

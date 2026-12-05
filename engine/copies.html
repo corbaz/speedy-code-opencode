@@ -17,11 +17,13 @@
   .card:hover { background: #3a3a3a; border-color: var(--line); }
   .picture { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
   .picture img { display: block; max-width: 100%; max-height: 100%; -webkit-user-drag: none; }
-  .caption { color: var(--dim); font-size: 12.5px; line-height: 22px; display: flex; align-items: center; gap: 6px; }
+  .caption { color: var(--dim); font-size: 12.5px; line-height: 30px; display: flex; align-items: center; gap: 8px; }
   .caption .info { flex: 1; }
-  /* The box that pastes the image and keeps the popup up, and the 🗑 that forgets it. */
-  .caption .check { color: var(--line); font-size: 16px; cursor: pointer; }
-  .caption .bin { color: var(--red); cursor: pointer; }
+  /* The image's number, in its own color: the one to tell the images apart by. */
+  .caption .number { color: #ffd43b; font-weight: bold; font-size: 15px; }
+  /* The box that pastes the image and keeps the popup up, and the 🗑 that forgets it: large enough to hit. */
+  .caption .check { color: var(--line); font-size: 26px; line-height: 30px; cursor: pointer; }
+  .caption .bin { color: var(--red); font-size: 20px; cursor: pointer; }
   .empty { color: var(--dim); padding: 8px 4px; }
   /* 🗑 Borrar historial and the refresh mark: at the left of the top line, as the marks are at its right. */
   #tools { left: calc(var(--contour) + 12px); display: flex; align-items: center; }
@@ -89,7 +91,10 @@
       }
       const info = document.createElement('span')
       info.className = 'info'
-      info.textContent = `${one.number}  ·  ${one.at}  ·  ${one.width} × ${one.height}`
+      const number = document.createElement('span')
+      number.className = 'number'
+      number.textContent = one.number
+      info.textContent = `${one.at}  ·  ${one.width} × ${one.height}`
       const bin = document.createElement('span')
       bin.className = 'bin'
       bin.title = 'Borrar esta imagen'
@@ -103,7 +108,7 @@
         show(shownImages)
         api.fit(shownImages.length)
       }
-      caption.append(check, info, bin)
+      caption.append(check, number, info, bin)
       card.append(picture, caption)
       card.onclick = () => api.pick(one.id)
       $('list').append(card)

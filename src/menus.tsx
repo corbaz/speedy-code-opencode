@@ -837,11 +837,13 @@ function SettingsMenu(props: { api: MenuApi }) {
               <box width={4} flexShrink={0}>
                 <Label text={` ${mark[check().state][0]}`} color={mark[check().state][1]} bold />
               </box>
-              <box width={narrow() ? inside() - 4 : 46} flexShrink={0}>
+              {/* The longest step's name and a space after it: no name runs into its state. */}
+              <box width={narrow() ? inside() - 4 : 47} flexShrink={0}>
                 <Label text={label} color={check().state === "fail" ? mark.fail[1] : "#74c0fc"} bold />
               </box>
+              {/* What it found, cut with … to the room left: a long version never pushes the row past the border. */}
               <Show when={!narrow()}>
-                <Label text={check().detail} color={mark[check().state][1]} dim={check().state === ""} />
+                <Label text={fit(check().detail, inside() - 51).trimEnd()} color={mark[check().state][1]} dim={check().state === ""} />
               </Show>
             </box>
           )
@@ -869,17 +871,29 @@ function SettingsMenu(props: { api: MenuApi }) {
   // The settings above the tables are a table too: a name, what is in use, and what changes it.
   const NAME_WIDTH = 28
   const STATE_WIDTH = 27
+  // What changes a setting takes the room the name and the state leave, its buttons going on to a next line
+  // when they do not fit: a large font or a panel beside the chat leave few cells, and nothing spills past
+  // the border. With too little room left, they go under the name, as narrow puts them.
+  const actionsRoom = () => inside() - NAME_WIDTH - STATE_WIDTH
+  const stacked = () => narrow() || actionsRoom() < 24
   const Setting = (props: { name: string; color: string; state: string; on: boolean; last?: boolean; children: unknown }) => (
-    <box flexDirection={narrow() ? "column" : "row"} marginBottom={narrow() || props.last ? 1 : 0}>
-      <box flexDirection="row" flexShrink={0}>
-        <box width={NAME_WIDTH} flexShrink={0}>
+    <box flexDirection={stacked() ? "column" : "row"} marginBottom={stacked() || props.last ? 1 : 0}>
+      <box flexDirection="row" flexWrap="wrap" flexShrink={0} width={stacked() ? inside() : undefined}>
+        {/* Stacked, the name takes its own width: a column of 28 and the state after it run past a narrow frame. */}
+        <box width={stacked() ? undefined : NAME_WIDTH} flexShrink={0} marginRight={stacked() ? 2 : 0}>
           <Label text={props.name} color={props.color} bold />
         </box>
-        <box width={narrow() ? undefined : STATE_WIDTH} flexShrink={0}>
+        <box width={stacked() ? undefined : STATE_WIDTH} flexShrink={0}>
           <Label text={props.state} color={props.on ? "#51cf66" : "#868e96"} bold />
         </box>
       </box>
-      <box flexDirection="row" flexShrink={0} paddingLeft={narrow() ? 1 : 0}>
+      <box
+        flexDirection="row"
+        flexWrap="wrap"
+        flexShrink={0}
+        width={stacked() ? inside() - 1 : actionsRoom()}
+        paddingLeft={stacked() ? 1 : 0}
+      >
         {props.children as never}
       </box>
     </box>
@@ -911,7 +925,8 @@ function SettingsMenu(props: { api: MenuApi }) {
         />
         {/* The glyphs themselves, whatever the set: they tell whether the terminal's font has them. */}
         <text wrapMode="none" selectable={false} fg="#b197fc">{"  prueba: \uf0c5 \uf0ea \uf03e \uf130 \uf013 "}</text>
-        <Show when={!narrow()}>
+        {/* Only where it fits in one line: cut in two it reads as two notes. */}
+        <Show when={!narrow() && actionsRoom() >= 34}>
           <Label text="(¿cuadrados? falta una Nerd Font)" dim />
         </Show>
       </Setting>
@@ -1171,6 +1186,8 @@ export function MenuFrame(props: { api: MenuApi }) {
         border
         borderStyle="single"
         borderColor={heading().color}
+        // The screen's own background: a blank cell of the menu covers what is drawn under it.
+        backgroundColor={api.background()}
         title={` ${heading().title} `}
         titleAlignment="center"
         paddingLeft={1}

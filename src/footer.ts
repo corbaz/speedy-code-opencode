@@ -418,9 +418,10 @@ export function footerControls(input: FooterInput): FooterControl[] {
   controls.push(control("copy", "copy", " 📋 ", "#adb5bd"))
   controls.push(control("paste", "paste", " 📥 ", "#adb5bd"))
   // Beside each paste, as beside the microphone: the last copies, to paste one of them.
-  controls.push(control("texts", "texts", "▾ ", "#adb5bd"))
+  // A ▾ of its own is a glyph a cell wide: ▼, larger, with a cell each side, is a target the pointer finds.
+  controls.push(control("texts", "texts", " ▼ ", "#adb5bd"))
   controls.push(control("image", "image", " 🖼️ ", "#adb5bd"))
-  controls.push(control("copied", "copied", "▾ ", "#adb5bd"))
+  controls.push(control("copied", "copied", " ▼ ", "#adb5bd"))
   // At the left of 🗑️: the hourglass while a capture is waited for.
   controls.push(control("shot", "shot", input.shooting ? " ⏳ " : " 📸 ", "#adb5bd"))
   controls.push(control("clear", "clear", " 🗑️ ", "#adb5bd"))
@@ -455,7 +456,7 @@ export function footerControls(input: FooterInput): FooterControl[] {
   controls.push(control("history", "history", " 📎 ", "#ffd43b"))
 
   controls.push(control("mic", "mic", ` ${mic.glyph} `, mic.color))
-  controls.push(control("mics", "mics", "▾ ", MIC_GLYPHS.off.color))
+  controls.push(control("mics", "mics", " ▼ ", MIC_GLYPHS.off.color))
   controls.push(control("polish", "polish", input.polishing ? " ⏳ " : " 🖋️ ", "#da77f2"))
   controls.push(control("send", "send", " ⏎ ", "#51cf66"))
   controls.push(control("new", "new", " + ", "#51cf66"))

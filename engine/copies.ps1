@@ -38,7 +38,7 @@ $columns = 3
 $rows = 4
 $cardWidth = 300
 $pictureHeight = 150
-$captionHeight = 40
+$captionHeight = 48
 $gap = 10
 
 # The scroll bar dark, as the rest: Windows' own dark theme for a window's scroll bars.
@@ -50,6 +50,7 @@ $cardColor = [System.Drawing.ColorTranslator]::FromHtml('#2b2b2b')
 $cardHover = [System.Drawing.ColorTranslator]::FromHtml('#3a3a3a')
 $dim = [System.Drawing.ColorTranslator]::FromHtml('#adb5bd')
 $red = [System.Drawing.ColorTranslator]::FromHtml('#ff6b6b')
+$yellow = [System.Drawing.ColorTranslator]::FromHtml('#ffd43b')
 
 # The copies kept, newest first; their pictures read into memory, so clearing the history can delete them.
 $folder = $env:SPEEDY_COPIES
@@ -201,13 +202,14 @@ function Add-Cards {
     # Under the picture: the box that pastes it and keeps the popup up, its number, time and size, and its 🗑.
     $caption = New-Object System.Windows.Forms.Panel
     $caption.Dock = 'Bottom'
-    $caption.Height = 22
+    $caption.Height = 30
     $caption.BackColor = $cardColor
+    # The box large enough to hit at once.
     $check = New-Object System.Windows.Forms.Label
     $check.Dock = 'Left'
     $check.AutoSize = $false
-    $check.Width = 24
-    $check.Font = New-Object System.Drawing.Font('Segoe UI Symbol', 12)
+    $check.Width = 34
+    $check.Font = New-Object System.Drawing.Font('Segoe UI Symbol', 18)
     $check.ForeColor = $purple
     $check.BackColor = $cardColor
     $check.TextAlign = 'MiddleLeft'
@@ -219,17 +221,28 @@ function Add-Cards {
     $info.BackColor = $cardColor
     $info.TextAlign = 'MiddleLeft'
     $clock = if ($one.At.Length -ge 16) { $one.At.Substring(11, 5) } else { $one.At }
-    $info.Text = ('{0:D2}' -f $index) + "  $dot  $clock  $dot  $($one.Picture.Width) $times $($one.Picture.Height)"
+    $info.Text = "$clock  $dot  $($one.Picture.Width) $times $($one.Picture.Height)"
+    # The image's number, in its own color: the one to tell the images apart by.
+    $number = New-Object System.Windows.Forms.Label
+    $number.Dock = 'Left'
+    $number.AutoSize = $false
+    $number.Width = 34
+    $number.Font = New-Object System.Drawing.Font('Segoe UI', 12, [System.Drawing.FontStyle]::Bold)
+    $number.ForeColor = $yellow
+    $number.BackColor = $cardColor
+    $number.TextAlign = 'MiddleLeft'
+    $number.Text = '{0:D2}' -f $index
     $trash = New-Object System.Windows.Forms.Label
     $trash.Dock = 'Right'
     $trash.AutoSize = $false
-    $trash.Width = 26
-    $trash.Font = New-Object System.Drawing.Font('Segoe UI Symbol', 11)
+    $trash.Width = 34
+    $trash.Font = New-Object System.Drawing.Font('Segoe UI Symbol', 16)
     $trash.ForeColor = $red
     $trash.BackColor = $cardColor
     $trash.TextAlign = 'MiddleRight'
     $trash.Text = $bin
     $caption.Controls.Add($info)
+    $caption.Controls.Add($number)
     $caption.Controls.Add($check)
     $caption.Controls.Add($trash)
     $tips.SetToolTip($check, 'Pegar sin cerrar')
@@ -237,13 +250,13 @@ function Add-Cards {
     $card.Controls.Add($box)
     $card.Controls.Add($caption)
     $edge.Controls.Add($card)
-    foreach ($part in @($edge, $card, $box, $caption, $info, $check, $trash)) {
+    foreach ($part in @($edge, $card, $box, $caption, $info, $number, $check, $trash)) {
       $part.Tag = $one.Id
       $part.Cursor = [System.Windows.Forms.Cursors]::Hand
       $part.Add_MouseEnter({ Set-Hover $this.Tag $true })
       $part.Add_MouseLeave({ Set-Hover $this.Tag $false })
     }
-    foreach ($part in @($edge, $card, $box, $caption, $info)) {
+    foreach ($part in @($edge, $card, $box, $caption, $info, $number)) {
       $part.Add_Click({ $state.Picked = $this.Tag; $form.Close() })
     }
     # Checked: pasted at once, the popup up. Unchecked: taken out of the prompt again.
