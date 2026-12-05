@@ -49,7 +49,17 @@ import {
   type MenuState,
   type SetupCheck,
 } from "./menus"
-import { clipboardDir, copiesCommand, copiesOf, copiesSaid, type CopiedImage, type CopiedText } from "./clipboard-history"
+import {
+  clipboardDir,
+  copiesCommand,
+  copiesOf,
+  copiesSaid,
+  takeOutMark,
+  virtualMarks,
+  type CopiedImage,
+  type CopiedText,
+  type MarkedField,
+} from "./clipboard-history"
 import { Narration, SPEED, historyName, plain } from "./narration"
 import { createPolisher } from "./polish"
 import {
@@ -1279,6 +1289,44 @@ export default Plugin.define({
     /** An image copied, pasted as 🖼️ pastes the clipboard's: it goes on the clipboard and the host pastes it. */
     const pasteCopiedImage = (one: CopiedImage) => pasteImage({ path: one.path, stamp: one.at })
     /**
+     * The images of the history pasted from its popup, by their id there: the field's mark each became and its
+     * chip. A box unchecked takes that one out of the prompt again, and the popup opens with the boxes of those
+     * still in the prompt checked.
+     */
+    const pastedCopies = new Map<number, { mark: number; chip?: KeptImage }>()
+    /** An image of the history pasted, and the mark the field made of it noted (looked for up to two seconds). */
+    const pasteCopy = async (one: CopiedImage) => {
+      const before = virtualMarks(editor() as Partial<MarkedField> | undefined)
+      await pasteCopiedImage(one)
+      const chip = menus.draftImages.at(-1)
+      for (let look = 0; look < 20; look++) {
+        const fresh = [...virtualMarks(editor() as Partial<MarkedField> | undefined)].find((mark) => !before.has(mark))
+        if (fresh !== undefined) {
+          pastedCopies.set(one.id, { mark: fresh, chip })
+          return
+        }
+        await new Promise((resolve) => setTimeout(resolve, 100))
+      }
+    }
+    /** A box unchecked in the popup: that image out of the prompt, and its chip with it. */
+    const unpasteCopy = (id: number) => {
+      const pasted = pastedCopies.get(id)
+      pastedCopies.delete(id)
+      const field = editor() as Partial<MarkedField> | undefined
+      if (!pasted || !field?.extmarks || !field.deleteCharBackward) return
+      takeOutMark(field as MarkedField, pasted.mark)
+      if (pasted.chip) {
+        setMenus((draft) => {
+          draft.draftImages = draft.draftImages.filter((image) => image !== pasted.chip)
+        })
+      }
+    }
+    /** The ids of the history's images pasted from the popup that the prompt still holds. */
+    const copiesInPrompt = () => {
+      const marks = virtualMarks(editor() as Partial<MarkedField> | undefined)
+      return [...pastedCopies].filter(([, pasted]) => marks.has(pasted.mark)).map(([id]) => id)
+    }
+    /**
      * ▾ beside 🖼️: the images copied in a popup, as Windows + V shows them, each the picture itself on a card
      * (copies.ps1 on Windows, copies.py on macOS). A card pressed says `pick <id>` once the popup is gone, and
      * that image is pasted as 🖼️ pastes; "Borrar historial" says `clear`. Where the popup does not come up
@@ -1316,7 +1364,7 @@ export default Plugin.define({
       }
       try {
         const child = spawn(argv[0] as string, argv.slice(1), {
-          env: { ...process.env, ...env },
+          env: { ...process.env, ...env, SPEEDY_CHECKED: copiesInPrompt().join(",") },
           stdio: ["ignore", "pipe", "ignore"],
           windowsHide: true,
         })
@@ -1331,6 +1379,10 @@ export default Plugin.define({
             if (said?.kind === "shown") isShown = true
             else if (said?.kind === "clear") void clearCopies("images")
             else if (said?.kind === "delete") void forgetCopy("images", said.id)
+            else if (said?.kind === "unpaste") {
+              const id = said.id
+              pastes = pastes.then(() => unpasteCopy(id)).catch(() => undefined)
+            }
             else if (said?.kind === "pick" || said?.kind === "paste") {
               // `pick`: a card pressed, the popup gone. `paste`: a card checked, the popup still up. Each is
               // pasted in turn, as 🖼️ pastes: one goes on the clipboard only once the one before is in.
@@ -1338,7 +1390,7 @@ export default Plugin.define({
               pastes = pastes.then(async () => {
                 await refreshCopies()
                 const picked = menus.copiedImages.find((one) => one.id === id)
-                if (picked) await pasteCopiedImage(picked)
+                if (picked) await pasteCopy(picked)
               }).catch(() => undefined)
             }
           }
@@ -1586,7 +1638,9 @@ export default Plugin.define({
               "-NonInteractive",
               "-STA",
               "-Command",
-              "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $image = [Drawing.Image]::FromFile($env:SPEEDY_IMAGE); [Windows.Forms.Clipboard]::SetImage($image); $image.Dispose(); 'set'",
+              // Not for monitors (ExcludeClipboardContentFromMonitorProcessing): an image pasted again from the
+              // history is not kept in it again, so the history and its popup stay as they were.
+              "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $image = [Drawing.Image]::FromFile($env:SPEEDY_IMAGE); $data = New-Object Windows.Forms.DataObject; $data.SetImage($image); $data.SetData('ExcludeClipboardContentFromMonitorProcessing', (New-Object IO.MemoryStream(, [byte[]](0, 0, 0, 0)))); [Windows.Forms.Clipboard]::SetDataObject($data, $true); $image.Dispose(); 'set'",
             ]
           : [
               "/bin/sh",

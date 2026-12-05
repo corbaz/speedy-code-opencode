@@ -79,10 +79,10 @@
       check.className = 'check'
       check.title = 'Pegar sin cerrar'
       check.textContent = checked.has(one.id) ? '☑' : '☐'
-      // Checked: pasted at once, the popup up. Unchecked: only the mark goes (what was pasted stays pasted).
+      // Checked: pasted at once, the popup up. Unchecked: taken out of the prompt again.
       check.onclick = event => {
         event.stopPropagation()
-        if (checked.has(one.id)) { checked.delete(one.id); check.textContent = '☐'; return }
+        if (checked.has(one.id)) { checked.delete(one.id); check.textContent = '☐'; api.unpaste(one.id); return }
         checked.add(one.id)
         check.textContent = '☑'
         api.paste(one.id)
@@ -114,6 +114,8 @@
   async function start () {
     api = window.pywebview.api
     $('close').onclick = () => api.close()
+    // The images already in the prompt: their boxes open checked.
+    for (const id of await api.checked()) checked.add(id)
     // The history read again: an image copied while the popup is up comes in, the popup as tall as its rows.
     let mark = await api.mark()
     const refresh = async () => { mark = await api.mark(); const images = await api.asked(); show(images); api.fit(images.length) }

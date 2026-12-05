@@ -8,7 +8,9 @@
 # time.
 # A card pressed says "pick <id>" and the popup closes: the mod pastes that image as 🖼️ pastes. A card's box
 # checked gives the keys back to the terminal and says "paste <id>": the mod pastes it, the popup stays up, and
-# each box checked pastes one more. A card's 🗑 says "delete <id>" and the card goes. "Borrar
+# each box checked pastes one more; unchecked, it says "unpaste <id>" and the mod takes that image out of the
+# prompt. $env:SPEEDY_CHECKED names the ids already in the prompt: their boxes open checked. A card's 🗑 says
+# "delete <id>" and the card goes. "Borrar
 # historial" says "clear" and the list empties. The refresh mark reads the history again, and so does the popup
 # by itself once the history holds other images, so an image copied (or a capture of 📸) while it is up comes
 # in. The close mark or Esc closes it. It says "shown" once it is up, then "." every tenth of a second, so the
@@ -82,6 +84,7 @@ function Get-Written {
 # What a press picked, the images shown (the refresh mark, or a change of the history, puts others in their
 # place), what the history said of them and when it was written.
 $state = @{ Picked = $null; Written = (Get-Written); Mark = (Get-ImageMark); Images = (Read-Images); Ticks = 0; Checked = @{} }
+foreach ($id in "$env:SPEEDY_CHECKED".Split(',')) { if ($id -match '^\d+$') { $state.Checked[$id] = $true } }
 
 # The keys back to the terminal, the popup still up over it: what is pasted goes to its prompt.
 function Send-KeysBack {
@@ -243,12 +246,13 @@ function Add-Cards {
     foreach ($part in @($edge, $card, $box, $caption, $info)) {
       $part.Add_Click({ $state.Picked = $this.Tag; $form.Close() })
     }
-    # Checked: pasted at once, the popup up. Unchecked: only the mark goes (what was pasted stays pasted).
+    # Checked: pasted at once, the popup up. Unchecked: taken out of the prompt again.
     $check.Add_Click({
       $id = [string]$this.Tag
       if ($state.Checked.ContainsKey($id)) {
         $state.Checked.Remove($id)
         $this.Text = $unchecked
+        Say "unpaste $id"
         return
       }
       $state.Checked[$id] = $true

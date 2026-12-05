@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { join } from "node:path"
 
-import { clipboardDir, copiedMeta, copiedNumber, copiesCommand, copiesOf, copiesSaid, lineCount, textLine, thumbRows } from "../src/clipboard-history"
+import { clipboardDir, copiedMeta, copiedNumber, copiesCommand, copiesOf, copiesSaid, lineCount, takeOutMark, textLine, thumbRows, virtualMarks } from "../src/clipboard-history"
 import { cells } from "../src/footer"
 
 /** A history as clipboard.py writes it: two texts and two images, newest first. */
@@ -83,5 +83,48 @@ describe("the clipboard's history", () => {
     // A card checked, the popup still up; a card's 🗑️.
     expect(copiesSaid("paste 7\r")).toEqual({ kind: "paste", id: 7 })
     expect(copiesSaid("delete 3")).toEqual({ kind: "delete", id: 3 })
+    expect(copiesSaid("unpaste 5")).toEqual({ kind: "unpaste", id: 5 })
+  })
+
+  /** A field as the prompt's: its text, the cursor, and marks; a backspace right after a virtual mark takes it whole. */
+  function field(text: string, marks: Array<{ id: number; start: number; end: number; virtual: boolean }>) {
+    const shape = {
+      text,
+      cursorOffset: text.length,
+      marks,
+      deleteCharBackward() {
+        const at = shape.cursorOffset
+        const whole = shape.marks.find((mark) => mark.virtual && mark.end === at)
+        const from = whole ? whole.start : at - 1
+        if (from < 0) return false
+        shape.text = shape.text.slice(0, from) + shape.text.slice(at)
+        const gone = at - from
+        shape.marks = shape.marks
+          .filter((mark) => mark !== whole && !(mark.start >= from && mark.end <= at))
+          .map((mark) => (mark.start >= at ? { ...mark, start: mark.start - gone, end: mark.end - gone } : mark))
+        shape.cursorOffset = from
+        return true
+      },
+      extmarks: {
+        get: (id: number) => shape.marks.find((mark) => mark.id === id) ?? null,
+        getVirtual: () => shape.marks.filter((mark) => mark.virtual),
+      },
+    }
+    return shape
+  }
+
+  test("takeOutMark takes one image out of the prompt and leaves the rest of it", () => {
+    const prompt = field("Mirá [Image 1] y [Image 2] esto", [
+      { id: 4, start: 5, end: 14, virtual: true },
+      { id: 6, start: 17, end: 26, virtual: true },
+    ])
+    expect(virtualMarks(prompt)).toEqual(new Set([4, 6]))
+    expect(takeOutMark(prompt, 4)).toBe(true)
+    expect(prompt.text).toBe("Mirá  y [Image 2] esto")
+    expect(virtualMarks(prompt)).toEqual(new Set([6]))
+    // One no longer there: nothing else is touched.
+    expect(takeOutMark(prompt, 4)).toBe(false)
+    expect(prompt.text).toBe("Mirá  y [Image 2] esto")
+    expect(virtualMarks(undefined)).toEqual(new Set())
   })
 })

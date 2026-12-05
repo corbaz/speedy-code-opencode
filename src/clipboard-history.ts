@@ -159,14 +159,47 @@ export function copiesCommand(
 
 /**
  * What a line of the popup of copies says: up; an image picked, the popup gone (`pick`), or checked, the popup
- * still up (`paste`), each pasted as 🖼️ pastes; one image forgotten (`delete`); or its history cleared.
+ * still up (`paste`), each pasted as 🖼️ pastes; unchecked, taken out of the prompt again (`unpaste`); one image
+ * forgotten (`delete`); or its history cleared.
  */
 export function copiesSaid(
   line: string,
-): { kind: "shown" } | { kind: "clear" } | { kind: "pick" | "paste" | "delete"; id: number } | undefined {
+): { kind: "shown" } | { kind: "clear" } | { kind: "pick" | "paste" | "unpaste" | "delete"; id: number } | undefined {
   const said = line.trim()
   if (said === "shown") return { kind: "shown" }
   if (said === "clear") return { kind: "clear" }
-  const told = /^(pick|paste|delete) (\d+)$/.exec(said)
-  return told ? { kind: told[1] as "pick" | "paste" | "delete", id: Number(told[2]) } : undefined
+  const told = /^(pick|paste|unpaste|delete) (\d+)$/.exec(said)
+  return told ? { kind: told[1] as "pick" | "paste" | "unpaste" | "delete", id: Number(told[2]) } : undefined
+}
+
+/**
+ * What of the prompt's field taking an image out of it needs: its marks (an image pasted is a virtual one, its
+ * `[Image N]` drawn by the field), the cursor and a backspace.
+ */
+export interface MarkedField {
+  cursorOffset: number
+  deleteCharBackward: () => boolean
+  readonly extmarks: {
+    get(id: number): { readonly start: number; readonly end: number } | null
+    getVirtual(): ReadonlyArray<{ readonly id: number }>
+  }
+}
+
+/** The ids of the field's virtual marks: the images it holds. */
+export function virtualMarks(field: Partial<MarkedField> | undefined): Set<number> {
+  return new Set((field?.extmarks?.getVirtual() ?? []).map((mark) => mark.id))
+}
+
+/**
+ * Takes the mark `id` out of the field, as a backspace right after it does: a virtual mark goes whole; a plain
+ * one a character at a time, never past its start. Says whether it is gone.
+ */
+export function takeOutMark(field: MarkedField, id: number): boolean {
+  const mark = field.extmarks.get(id)
+  if (!mark) return false
+  field.cursorOffset = mark.end
+  for (let step = 0; step <= mark.end - mark.start && field.extmarks.get(id) && field.cursorOffset > mark.start; step++) {
+    field.deleteCharBackward()
+  }
+  return field.extmarks.get(id) === null
 }

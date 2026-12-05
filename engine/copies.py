@@ -4,7 +4,9 @@ was copied and its size under it. SPEEDY_COPIES is the history's folder (history
 
 A card pressed hides the popup, hands the keys back to the terminal and says `pick <id>`: the mod pastes that
 image as 🖼️ pastes. A card's box checked hands the keys back and says `paste <id>`: the mod pastes it, the popup
-stays up, and each box checked pastes one more. A card's 🗑️ says `delete <id>` and the card goes.
+stays up, and each box checked pastes one more; unchecked, it says `unpaste <id>` and the mod takes that image out
+of the prompt. SPEEDY_CHECKED names the ids already in the prompt: their boxes open checked. A card's 🗑️ says
+`delete <id>` and the card goes.
 "🗑️ Borrar historial" says `clear` and the list empties; the refresh mark (⟳) beside it reads
 the history again, and so does the popup by itself once the history holds other images, so an image kept while
 it is up (one pasted, a capture of 📸) comes in. The close mark or Esc closes it. It
@@ -124,6 +126,12 @@ class Api:
             popup.say(f'paste {int(image_id)}')
 
         threading.Thread(target=later, daemon=True).start()
+
+    def checked(self):
+        return [int(one) for one in os.environ.get('SPEEDY_CHECKED', '').split(',') if one.isdigit()]
+
+    def unpaste(self, image_id):
+        popup.say(f'unpaste {int(image_id)}')
 
     def forget(self, image_id):
         popup.say(f'delete {int(image_id)}')
