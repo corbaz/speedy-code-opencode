@@ -1263,7 +1263,11 @@ export default Plugin.define({
         draft.copiedImages = images
       })
     }
-    /** On macOS, what 📥 or 🖼️ just pasted goes to the history: clipboard.js keeps it as clipboard.py would. */
+    /**
+     * On macOS, what the clipboard holds goes to the history: clipboard.js keeps it as clipboard.py would. There
+     * no watcher may run, so it is kept as the plugin's buttons touch the clipboard: 📥 or 🖼️ pasting it, 📸
+     * putting a capture on it, and a ▾ opening, so the last thing copied is in the history it shows.
+     */
     const keepPasted = async () => {
       if (process.platform !== "darwin") return
       await run(["osascript", "-l", "JavaScript", join(PLUGIN_ROOT, "engine", "clipboard.js"), "keep", copiesDir]).catch(() => undefined)
@@ -1592,6 +1596,8 @@ export default Plugin.define({
       if (taken.kind === "none") return toast("no se tomó ninguna captura")
       if (taken.kind === "error") return toast(`no pude tomar la captura${taken.why ? `: ${taken.why}` : ""}`, "error")
       toast(shotTold(taken.size, await attachClipboardImage()), "success")
+      // On macOS, where no watcher sees it, the capture goes to the history of images copied.
+      await keepPasted()
       // Its preview, after the paste: the popup takes the keys as it comes up.
       viewFile(file, "view.ps1", "no pude mostrar la captura", "", undefined, name)
     }
@@ -1854,9 +1860,9 @@ export default Plugin.define({
         case "socials":
           return openMenu("socials")
         case "texts":
-          return openMenu("texts")
+          return keepPasted().then(() => openMenu("texts"))
         case "copied":
-          return openCopies()
+          return keepPasted().then(() => openCopies())
         case "clear":
           setMenus((draft) => {
             draft.draftImages = []

@@ -119,7 +119,8 @@
     // The history read again: an image copied while the popup is up comes in, the popup as tall as its rows.
     let mark = await api.mark()
     const refresh = async () => { mark = await api.mark(); const images = await api.asked(); show(images); api.fit(images.length) }
-    $('refresh').onclick = refresh
+    // ⟳ keeps what the clipboard holds first: on macOS no watcher did.
+    $('refresh').onclick = async () => { await api.keep(); refresh() }
     $('clear').onclick = () => { api.clear(); empty(); mark = ''; checked.clear() }
     show(await api.asked())
     api.shown()

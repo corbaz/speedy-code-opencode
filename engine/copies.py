@@ -18,6 +18,7 @@ Exits 3 with nothing printed when pywebview is missing: the mod then shows the m
 import base64
 import json
 import os
+import subprocess
 import sys
 import threading
 import time
@@ -92,6 +93,14 @@ class Api:
 
     def mark(self):
         return image_mark(self._folder)
+
+    def keep(self):
+        """What the clipboard holds now, kept by clipboard.js beside this script: the refresh mark's last copy."""
+        script = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'clipboard.js')
+        try:
+            subprocess.run(['osascript', '-l', 'JavaScript', script, 'keep', self._folder], capture_output=True, timeout=10)
+        except Exception:
+            pass
 
     def fit(self, count):
         """The popup made as tall as `count` cards fill, after the refresh mark read the history again."""
