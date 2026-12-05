@@ -419,15 +419,16 @@ def cover(window, on):
     AppHelper.callAfter(apply)
 
 
-def open_window(webview, title, name, api, width, height, screen=None, url=None):
+def open_window(webview, title, name, api, width, height, screen=None, url=None, hidden=False):
     """The page `name` (or the page at `url`) in a window of that size, in the middle of `screen`, above its
-    terminal's. An `api` that keeps a `_window` gets the window. Runs until it ends."""
+    terminal's. An `api` that keeps a `_window` gets the window. `hidden`: made unseen, until the api shows it.
+    Runs until it ends."""
     remember_front()
     no_dock_icon()
     source = {'url': url} if url else {'html': page(name)}
     window = webview.create_window(
         title, js_api=api, width=int(width), height=int(height), screen=screen,
-        frameless=True, easy_drag=False, resizable=False, on_top=True, background_color='#000000', **source)
+        frameless=True, easy_drag=False, resizable=False, on_top=True, background_color='#000000', hidden=hidden, **source)
     if hasattr(api, '_window'):
         api._window = window
     # The application's loop, stopped, would wait for one more event: the popup ends at once instead.

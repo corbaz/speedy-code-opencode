@@ -31,6 +31,7 @@ export const NERD_ICONS: Readonly<Record<string, string>> = {
   "⏳": "\uf252", // fa-hourglass_half
   "🔄": "\uf021", // fa-refresh
   "⚙": "\uf013", // fa-gear
+  "🧹": "\uede4", // fa-broom
   "×": "\uea76", // cod-close: thin, and no wider than its cell
   // Signs a terminal may draw as emojis, in a color and a width of their own.
   "✔": "\uf00c", // fa-check
@@ -84,6 +85,7 @@ export const NERD_COLORS: Readonly<Record<string, string>> = {
   clear: "#ff8787",
   reload: "#4dabf7",
   settings: "#ced4da",
+  closeall: "#ffa94d",
 }
 
 /**

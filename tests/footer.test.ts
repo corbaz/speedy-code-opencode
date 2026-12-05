@@ -176,6 +176,7 @@ describe("footerControls", () => {
       "sessions",
       "reload",
       "settings",
+      "closeall",
       "exit",
     ])
   })
@@ -209,6 +210,7 @@ describe("footerControls", () => {
       sessions: "conversaciones",
       reload: "recargar",
       settings: "configuración",
+      closeall: "cerrar ventanas",
       shot: "captura de pantalla",
       exit: "salir",
       place: undefined,
@@ -251,6 +253,7 @@ describe("footerControls", () => {
       "sessions",
       "reload",
       "settings",
+      "closeall",
       "exit",
     ])
   })

@@ -140,6 +140,9 @@ Palette commands mirror the main ones: `speedy-code: configuración`, `voces`,
 - A reply in another language is translated before it is read, and a long
   one is told in a few sentences, with the voice chosen.
 - An image pasted from the footer is kept: a chip over the prompt shows it.
+- 🧹, left of ×, closes every popup and panel at once (the menus above the prompt, the popup of images copied,
+  the previews of 📸, the narrator's window), all but the explorer. In the ⋯ panel as **🧹 cerrar ventanas** when
+  the footer is narrow.
 - Paste, clear, send, new conversation, compact, reload, exit, the model and
   the effort run the host's own commands.
 - Preferences survive a restart in one durable store entry.
@@ -158,7 +161,7 @@ Palette commands mirror the main ones: `speedy-code: configuración`, `voces`,
   4 rows, a card each with the picture itself, its number, when and its size. A press pastes the one picked as 📥 and 🖼️ paste; **🗑️
   borrar historial** under the texts, and **🗑️ Borrar historial** on the popup's top line, forget them all; **⟳** beside it reads the history again; the popup does so by itself too, once the history holds other images, so an image copied (or a capture of 📸) while it is up comes in. Each card has a box and a 🗑️ under its picture: a box checked pastes that image at once and leaves the popup up, so each box checked adds one more image to the prompt; unchecked, it takes that image out of the prompt again, and the rest of the prompt stays as it was. The popup opens with the boxes of the images still in the prompt checked. An image pasted from the history is not kept in it again: the popup does not reorder or redraw its cards. 🗑️ forgets that one image and its file. Where the
   popup cannot come up (macOS with no pywebview), the images show above the prompt as small previews drawn in
-  the terminal's cells.
+  the terminal's cells. The popup is started ahead, unseen, as the session opens: ▾ only wakes it, so it comes up in about a fifth of a second instead of two, and another starts to stand by for the next time. A second ▾ while it is coming up does nothing.
   They live in `%LOCALAPPDATA%\speedy-code\clipboard` (`~/Library/Application Support/speedy-code/clipboard` on
   macOS), shared by every session of OpenCode and Claude Code with speedy-code. A copy equal to one kept goes back
   to the top; one with text and an image is kept as text; files copied and what a password manager marks as not

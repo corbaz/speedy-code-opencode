@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { join } from "node:path"
 
-import { clipboardDir, copiedMeta, copiedNumber, copiesCommand, copiesOf, copiesSaid, lineCount, takeOutMark, textLine, thumbRows, virtualMarks } from "../src/clipboard-history"
+import { clipboardDir, copiedMeta, copiedNumber, copiesCommand, copiesOf, copiesSaid, lineCount, takeOutMark, textLine, thumbRows, virtualMarks, wakeText } from "../src/clipboard-history"
 import { cells } from "../src/footer"
 
 /** A history as clipboard.py writes it: two texts and two images, newest first. */
@@ -72,6 +72,14 @@ describe("the clipboard's history", () => {
     const mac = copiesCommand("darwin", "/plugin", "/py", "", "/data/clipboard")
     expect(mac.argv.map((arg) => arg.replace(/\\/g, "/"))).toEqual(["/py", "/plugin/engine/copies.py"])
     expect(mac.env.SPEEDY_COPIES).toBe("/data/clipboard")
+    // Standing by: it waits, unseen, for its wake file.
+    expect(copiesCommand("win32", "C:/plugin", "C:/py.exe", "C:/ps.exe", "C:/data/clipboard", "C:/tmp/a.wake").env.SPEEDY_STANDBY).toBe("C:/tmp/a.wake")
+    expect(mac.env.SPEEDY_STANDBY).toBeUndefined()
+  })
+
+  test("a wake file says the ids already in the prompt and the popup's signature, a line each", () => {
+    expect(wakeText([7, 5], "~/proyectos", "main")).toBe("checked 7,5\nplace ~/proyectos\nbranch main\n")
+    expect(wakeText([], "", "")).toBe("checked \nplace \nbranch \n")
   })
 
   test("the popup of copies says it is up, the image picked, or that its history was cleared", () => {

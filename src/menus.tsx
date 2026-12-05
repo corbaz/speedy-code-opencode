@@ -462,7 +462,7 @@ function HistoryMenu(props: { api: MenuApi }) {
         </For>
       </Show>
       <box marginTop={1} flexDirection="row">
-        <Btn label=" 🗑️ limpiar historial " color="#ff6b6b" bold onPress={() => api.clearClips()} />
+        <Btn label=" 🗑️ borrar historial " color="#ff6b6b" bold onPress={() => api.clearClips()} />
       </box>
     </box>
   )

@@ -54,6 +54,7 @@ import {
   copiesCommand,
   copiesOf,
   copiesSaid,
+  wakeText,
   takeOutMark,
   virtualMarks,
   type CopiedImage,
@@ -142,6 +143,9 @@ export const PLUGIN_ROOT = resolve(import.meta.dir, "..")
 export const DATA_ROOT = join(homedir(), ".config", "opencode", "speedy-code")
 /** The program this plugin runs in, as its popups sign themselves on their bottom line: every process it starts is told. */
 export const APP_NAME = "OpenCode"
+
+/** Where the popup of images standing by is kept for the whole process, so a plugin loaded again finds it. */
+const COPIES_STANDBY = Symbol.for("speedy-code.copies-standby")
 process.env.SPEEDY_APP = APP_NAME
 
 /** Where the Claude Code plugin keeps the same environment: used when this one was never installed. */
@@ -1352,12 +1356,19 @@ export default Plugin.define({
       return [...pastedCopies].filter(([, pasted]) => marks.has(pasted.mark)).map(([id]) => id)
     }
     /**
-     * ▾ beside 🖼️: the images copied in a popup, as Windows + V shows them, each the picture itself on a card
-     * (copies.ps1 on Windows, copies.py on macOS). A card pressed says `pick <id>` once the popup is gone, and
-     * that image is pasted as 🖼️ pastes; "Borrar historial" says `clear`. Where the popup does not come up
-     * (macOS with no pywebview), the menu above the prompt shows them instead. A second ▾ opens it anew.
+     * A popup of the images copied (copies.ps1 on Windows, copies.py on macOS), started: it gets ready unseen and
+     * comes up once its wake file is written (SPEEDY_STANDBY), at once when that is written before it starts.
+     * `up` says whether it came up; `end` closes it.
      */
-    let copiesPopup: ReturnType<typeof spawn> | undefined
+    type CopiesRun = { wake: string; isAlive: boolean; isEnded: boolean; up: Promise<boolean>; end: () => void }
+    /** The popup of the images copied, while it is up: a second ▾ closes it and opens it again. */
+    let copiesPopup: CopiesRun | undefined
+    /** The popup standing by for the next ▾: started ahead, so it comes up at once instead of in two seconds. */
+    let copiesStandby: CopiesRun | undefined
+    /** A ▾ is bringing the popup up: a second press meanwhile does nothing (it would close it and start over). */
+    let isOpeningCopies = false
+    /** The popup never came up when woken (macOS with no pywebview): none stands by. */
+    let isCopiesMissing = false
     /** The images the popup asked to paste, one after another. */
     let pastes: Promise<void> = Promise.resolve()
     /** 🗑️ on a card of the popup of copies: that one copy forgotten, an image's file too. */
@@ -1370,30 +1381,40 @@ export default Plugin.define({
       if (said !== "forgot" && said !== "none") toast("no pude borrar la imagen")
       await refreshCopies()
     }
-    const openCopies = () => {
-      closeMenu()
-      const before = copiesPopup
-      copiesPopup = undefined
-      before?.kill()
-      tellPlace()
-      const { argv, env } = copiesCommand(process.platform, PLUGIN_ROOT, pythonPath(), POWERSHELL, copiesDir)
-      let isShown = false
-      let pending = ""
-      let isOver = false
-      const fallBack = (child: ReturnType<typeof spawn> | undefined) => {
-        // An error and an exit can both come: the first one counts.
-        if (isOver) return
-        isOver = true
-        if (copiesPopup === child) copiesPopup = undefined
-        if (!isShown && (child === undefined || child.signalCode === null)) void refreshCopies().then(() => openMenu("copied"))
+    /**
+     * Starts the popup of the images copied, standing by on a wake file of its own. A card pressed says
+     * `pick <id>` once the popup is gone, and that image is pasted as 🖼️ pastes; a box checked says `paste <id>`,
+     * unchecked `unpaste <id>`; a card's 🗑 says `delete <id>`, "Borrar historial" says `clear`.
+     */
+    const startCopies = (wake = join(DATA_ROOT, "control", `copies-${crypto.randomUUID()}.wake`)): CopiesRun => {
+      let tell: (isShown: boolean) => void = () => {}
+      let child: ReturnType<typeof spawn> | undefined
+      const run: CopiesRun = {
+        wake,
+        isAlive: true,
+        isEnded: false,
+        up: new Promise<boolean>((resolve) => {
+          tell = resolve
+        }),
+        end: () => {
+          run.isEnded = true
+          child?.kill()
+        },
       }
+      const over = () => {
+        run.isAlive = false
+        if (copiesPopup === run) copiesPopup = undefined
+        if (copiesStandby === run) copiesStandby = undefined
+        tell(false)
+      }
+      const { argv, env } = copiesCommand(process.platform, PLUGIN_ROOT, pythonPath(), POWERSHELL, copiesDir, wake)
+      let pending = ""
       try {
-        const child = spawn(argv[0] as string, argv.slice(1), {
-          env: { ...process.env, ...env, SPEEDY_CHECKED: copiesInPrompt().join(",") },
+        child = spawn(argv[0] as string, argv.slice(1), {
+          env: { ...process.env, ...env },
           stdio: ["ignore", "pipe", "ignore"],
           windowsHide: true,
         })
-        copiesPopup = child
         child.stdout?.setEncoding("utf8")
         child.stdout?.on("data", (chunk: string) => {
           pending += chunk
@@ -1401,7 +1422,7 @@ export default Plugin.define({
           pending = lines.pop() ?? ""
           for (const line of lines) {
             const said = copiesSaid(line)
-            if (said?.kind === "shown") isShown = true
+            if (said?.kind === "shown") tell(true)
             else if (said?.kind === "clear") void clearCopies("images")
             else if (said?.kind === "delete") void forgetCopy("images", said.id)
             else if (said?.kind === "unpaste") {
@@ -1420,10 +1441,67 @@ export default Plugin.define({
             }
           }
         })
-        child.on("error", () => fallBack(child))
-        child.on("exit", () => fallBack(child))
+        child.on("error", over)
+        child.on("exit", over)
       } catch {
-        fallBack(undefined)
+        over()
+      }
+      return run
+    }
+    /** A popup started ahead to stand by for the next ▾, unless one does already. */
+    const readyCopies = () => {
+      if (isCopiesMissing || copiesStandby?.isAlive) return
+      // One stands by per OpenCode: the plugin loaded again (an update) ends the one the plugin before started.
+      const shared = globalThis as unknown as Record<symbol, CopiesRun | undefined>
+      const before = shared[COPIES_STANDBY]
+      // The one woken now is up, not standing by: it stays.
+      if (before !== undefined && before !== copiesStandby && before !== copiesPopup) before.end()
+      copiesStandby = startCopies()
+      shared[COPIES_STANDBY] = copiesStandby
+    }
+    /**
+     * ▾ beside 🖼️: the images copied in a popup, as Windows + V shows them, each the picture itself on a card. The
+     * popup standing by is woken, and another starts to stand by for the next time; with none, one starts woken
+     * already. Where the popup does not come up (macOS with no pywebview), the menu above the prompt shows them
+     * instead. On macOS the popup keeps what the clipboard holds itself, once up.
+     */
+    const openCopies = async () => {
+      if (isOpeningCopies) return
+      isOpeningCopies = true
+      try {
+        closeMenu()
+        copiesPopup?.end()
+        copiesPopup = undefined
+        tellPlace()
+        const standing = copiesStandby?.isAlive ? copiesStandby : undefined
+        copiesStandby = undefined
+        const said = wakeText(copiesInPrompt(), process.env.SPEEDY_PLACE ?? "", process.env.SPEEDY_BRANCH ?? "")
+        // A second try reads the same wake file, so none that the first never read is left behind.
+        let isShown = false
+        let last: CopiesRun | undefined
+        for (let attempt = 0; attempt < 2 && !isShown; attempt++) {
+          const popup = attempt === 0 && standing ? standing : startCopies(last?.wake)
+          last = popup
+          await mkdir(dirname(popup.wake), { recursive: true })
+          await writeFile(popup.wake, said)
+          copiesPopup = popup
+          if (attempt === 0) readyCopies()
+          isShown = await popup.up
+          // Closed meanwhile, by a second ▾ or 🧹: nothing more.
+          if (popup.isEnded) return
+          // One woken from standing by that had ended meanwhile gets a second try, started now.
+          if (!isShown && popup !== standing) break
+        }
+        if (!isShown) {
+          // One that never came up may not have read it.
+          if (last) await rm(last.wake, { force: true }).catch(() => undefined)
+          isCopiesMissing = true
+          await keepPasted()
+          await refreshCopies()
+          openMenu("copied")
+        }
+      } finally {
+        isOpeningCopies = false
       }
     }
 
@@ -1577,6 +1655,35 @@ export default Plugin.define({
         else viewers[kind] = child
       } catch {
         toast(failure, "error")
+      }
+    }
+
+    /**
+     * 🧹, left of the footer's ×: every popup and panel the mod has open goes, the explorer alone stays (with
+     * the dialogs it asks in). The menu above the prompt closes; the popups of files, narrations, captures and
+     * images copied end.
+     */
+    const closeAll = (): void => {
+      closeMenu()
+      popup.end()
+      closeViewer()
+      const previews = [...capturePreviews]
+      capturePreviews.clear()
+      for (const child of previews) endProcess(child)
+      // As a second ▾ ends it: ended by hand, it is not taken for a popup that never came up.
+      const copies = copiesPopup
+      copiesPopup = undefined
+      copies?.end()
+    }
+
+    /** A popup's process ended, with the ones it started: on Windows by taskkill, as closeViewer does. */
+    const endProcess = (child: ReturnType<typeof spawn>): void => {
+      try {
+        if (process.platform === "win32" && typeof child.pid === "number") {
+          spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true })
+        } else child.kill()
+      } catch {
+        // Already gone.
       }
     }
 
@@ -1881,7 +1988,7 @@ export default Plugin.define({
         case "texts":
           return keepPasted().then(() => openMenu("texts"))
         case "copied":
-          return keepPasted().then(() => openCopies())
+          return openCopies()
         case "clear":
           setMenus((draft) => {
             draft.draftImages = []
@@ -1907,6 +2014,8 @@ export default Plugin.define({
         case "reload":
           if (behind() > 0) return updateAndReload()
           return context.keymap.dispatch("location.reload")
+        case "closeall":
+          return closeAll()
         case "exit":
           return context.keymap.dispatch("app.exit")
         case "place":
@@ -2103,6 +2212,8 @@ export default Plugin.define({
 
     // The clipboard watched from the start; what is copied while a ▾ menu of copies is open shows in it.
     watchClipboard()
+    // The popup of the images copied, ready ahead and unseen: ▾ brings it up at once.
+    readyCopies()
     // While a ▾ menu of copies is open, what is copied meanwhile shows in it. On macOS no watcher keeps it:
     // clipboard.js does, once, when the clipboard's change count moved.
     // One look at a time: a slow osascript never has a second one start over it.
@@ -2567,6 +2678,9 @@ export default Plugin.define({
       clearInterval(ticking)
       clearInterval(copiesWatch)
       clipboardWatcher?.kill()
+      // The popup of images, up or standing by, goes with the plugin.
+      copiesStandby?.end()
+      copiesPopup?.end()
       explorer.clearFilter()
       closeViewer()
       void dictation.stop()

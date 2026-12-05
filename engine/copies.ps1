@@ -15,6 +15,10 @@
 # by itself once the history holds other images, so an image copied (or a capture of 📸) while it is up comes
 # in. The close mark or Esc closes it. It says "shown" once it is up, then "." every tenth of a second, so the
 # mod wakes to end it; with no one reading, the write fails and it closes.
+# With $env:SPEEDY_STANDBY (a file's path) it gets everything ready and waits, unseen, until the mod writes
+# that file: its lines `checked <ids>`, `place <folder>` and `branch <branch>` stand for SPEEDY_CHECKED,
+# SPEEDY_PLACE and SPEEDY_BRANCH. It then deletes the file and comes up at once, the history read again if it
+# changed meanwhile. While it waits it says "." once a second, so it ends with the mod.
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 
@@ -93,8 +97,12 @@ function Get-Written {
 
 # What a press picked, the images shown (the refresh mark, or a change of the history, puts others in their
 # place), what the history said of them and when it was written.
-$state = @{ Picked = $null; Written = (Get-Written); Mark = (Get-ImageMark); Images = (Read-Images); Ticks = 0; Checked = @{} }
-foreach ($id in "$env:SPEEDY_CHECKED".Split(',')) { if ($id -match '^\d+$') { $state.Checked[$id] = $true } }
+$state = @{ Picked = $null; Written = (Get-Written); Mark = (Get-ImageMark); Images = (Read-Images); Ticks = 0; Checked = @{}; CheckMarks = @{} }
+function Set-Checked([string]$ids) {
+  $state.Checked = @{}
+  foreach ($id in $ids.Split(',')) { if ($id -match '^\d+$') { $state.Checked[$id] = $true } }
+}
+Set-Checked "$env:SPEEDY_CHECKED"
 
 # The keys back to the terminal, the popup still up over it: what is pasted goes to its prompt.
 function Send-KeysBack {
@@ -183,6 +191,7 @@ function Get-PopupHeight([int]$count) {
 
 function Add-Cards {
   $images = $state.Images
+  $state.CheckMarks = @{}
   $filled = [int][Math]::Ceiling($images.Count / $columns)
   $index = 0
   foreach ($one in $images) {
@@ -223,6 +232,7 @@ function Add-Cards {
     $check.BackColor = $cardColor
     $check.TextAlign = 'MiddleLeft'
     $check.Text = if ($state.Checked.ContainsKey([string]$one.Id)) { $checkedMark } else { $unchecked }
+    $state.CheckMarks[[string]$one.Id] = $check
     $info = New-Object System.Windows.Forms.Label
     $info.Dock = 'Fill'
     $info.Font = New-Object System.Drawing.Font('Segoe UI', 9.5)
@@ -430,8 +440,45 @@ $timer.Add_Tick({
   $state.Ticks += 1
   if ($state.Ticks % 5 -eq 0) { Test-History }
 })
+# In the middle of the screen the terminal is on now.
+function Set-PopupPlace {
+  $now = Get-PopupArea
+  $form.Location = New-Object System.Drawing.Point(([int]($now.X + ($now.Width - $form.Width) / 2)), ([int]($now.Y + ($now.Height - $form.Height) / 2)))
+}
+
+# Standing by: ready and unseen until the mod writes $env:SPEEDY_STANDBY, then as SPEEDY_CHECKED, SPEEDY_PLACE
+# and SPEEDY_BRANCH would have it at the start. With no one reading, the "." fails and it ends.
+function Wait-Wake([string]$wake) {
+  $looks = 0
+  while (-not [System.IO.File]::Exists($wake)) {
+    Start-Sleep -Milliseconds 40
+    $looks += 1
+    if ($looks % 25 -eq 0) {
+      try { Say '.' } catch { exit 0 }
+      Test-History
+    }
+  }
+  # Read once the mod is through writing it.
+  $said = $null
+  for ($try = 0; $try -lt 20 -and $null -eq $said; $try++) {
+    try { $said = [System.IO.File]::ReadAllText($wake, [System.Text.Encoding]::UTF8) } catch { Start-Sleep -Milliseconds 20 }
+  }
+  try { [System.IO.File]::Delete($wake) } catch { }
+  foreach ($row in "$said" -split '\r?\n') {
+    if ($row.StartsWith('checked ')) { Set-Checked $row.Substring(8) }
+    elseif ($row.StartsWith('place ')) { $env:SPEEDY_PLACE = $row.Substring(6) }
+    elseif ($row.StartsWith('branch ')) { $env:SPEEDY_BRANCH = $row.Substring(7) }
+  }
+  Test-History
+  foreach ($id in @($state.CheckMarks.Keys)) { $state.CheckMarks[$id].Text = if ($state.Checked.ContainsKey($id)) { $checkedMark } else { $unchecked } }
+  foreach ($one in $form.Controls) { if ($one.Name -eq 'speedy-sign') { $one.Text = Get-PopupSignText; Set-PopupSign $form $one $one.Tag.Reserve } }
+  Set-PopupPlace
+}
+
 # The list takes the focus, so the wheel scrolls it at once.
 $form.Add_Shown({ $form.Activate(); $list.Focus(); Say 'shown'; $timer.Start() })
+
+if ($env:SPEEDY_STANDBY) { Wait-Wake $env:SPEEDY_STANDBY }
 
 try {
   [System.Windows.Forms.Application]::Run($form)

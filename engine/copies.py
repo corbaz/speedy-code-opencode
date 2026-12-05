@@ -13,6 +13,11 @@ it is up (one pasted, a capture of 📸) comes in. The close mark or Esc closes 
 says `shown` once it is up, then `.` every tenth of a second, so the mod wakes to end it; with no one
 reading, the write fails and it closes.
 
+With SPEEDY_STANDBY (a file's path) it gets ready unseen, its page loaded, and waits until the mod writes that
+file: its lines `checked <ids>`, `place <folder>` and `branch <branch>` stand for SPEEDY_CHECKED, SPEEDY_PLACE and
+SPEEDY_BRANCH. It then deletes the file and comes up at once, the history read again. While it waits it says `.`
+once a second, so it ends with the mod. Once up it keeps what the clipboard holds, by clipboard.js.
+
 Exits 3 with nothing printed when pywebview is missing: the mod then shows the menu above the prompt.
 """
 import base64
@@ -83,10 +88,12 @@ def popup_size(count, area_width, area_height):
 class Api:
     """What copies.html asks and says."""
 
-    def __init__(self, folder, area=(1440.0, 900.0)):
+    def __init__(self, folder, area=(1440.0, 900.0), wake=''):
         self._folder = folder
         self._area = area
         self._window = None
+        # The wake file it stands by on, until the mod writes it; empty once woken, or with none.
+        self._wake = wake
 
     def asked(self):
         return copies(self._folder)
@@ -146,6 +153,10 @@ class Api:
     def checked(self):
         return [int(one) for one in os.environ.get('SPEEDY_CHECKED', '').split(',') if one.isdigit()]
 
+    def sign(self):
+        """The signature's name, as the wake file left SPEEDY_PLACE and SPEEDY_BRANCH."""
+        return popup.sign_name()
+
     def unpaste(self, image_id):
         popup.say(f'unpaste {int(image_id)}')
 
@@ -153,6 +164,46 @@ class Api:
         popup.say(f'delete {int(image_id)}')
 
     def shown(self):
+        """The page is drawn. Standing by, it waits unseen for the wake file; else it is up: True."""
+        if self._wake:
+            threading.Thread(target=self._stand_by, daemon=True).start()
+            return False
+        self._up()
+        return True
+
+    def _stand_by(self):
+        """Waits for the wake file, saying `.` once a second; then takes what it says and wakes the page."""
+        looks = 0
+        while not os.path.exists(self._wake):
+            time.sleep(0.04)
+            looks += 1
+            if looks % 25 == 0:
+                popup.say('.')
+        said = ''
+        for _ in range(20):
+            try:
+                with open(self._wake, encoding='utf-8') as file:
+                    said = file.read()
+                break
+            except OSError:
+                time.sleep(0.02)
+        take_wake(self._wake)
+        self._wake = ''
+        for row in said.splitlines():
+            for key, name in (('checked ', 'SPEEDY_CHECKED'), ('place ', 'SPEEDY_PLACE'), ('branch ', 'SPEEDY_BRANCH')):
+                if row.startswith(key):
+                    os.environ[name] = row[len(key):]
+        popup.remember_front()
+        if self._window is not None:
+            self._window.evaluate_js('setTimeout(wake, 0)')
+
+    def woke(self):
+        """The page took the wake: the popup shows, at the size its cards ask."""
+        if self._window is not None:
+            self._window.show()
+        self._up()
+
+    def _up(self):
         popup.front()
         popup.say('shown')
         threading.Thread(target=self._dots, daemon=True).start()
@@ -166,15 +217,28 @@ class Api:
         os._exit(0)
 
 
+def take_wake(path):
+    """The wake file gone, once read: none is left behind."""
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
 def main():
+    wake = os.environ.get('SPEEDY_STANDBY', '')
     try:
         import webview
     except ImportError:
+        # The mod writes the wake file before it knows: it goes, as when it is read.
+        if wake:
+            take_wake(wake)
         return popup.MISSING
     folder = os.environ.get('SPEEDY_COPIES', '')
     screen, area_width, area_height = popup.popup_screen(webview)
     width, height = popup_size(len(copies(folder)), area_width, area_height)
-    popup.open_window(webview, 'Imágenes copiadas', 'copies.html', Api(folder, (area_width, area_height)), width, height, screen)
+    popup.open_window(webview, 'Imágenes copiadas', 'copies.html', Api(folder, (area_width, area_height), wake), width, height, screen,
+                      hidden=bool(wake))
     return 0
 
 

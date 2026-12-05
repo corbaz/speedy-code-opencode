@@ -146,8 +146,10 @@ export function copiesCommand(
   python: string,
   powershell: string,
   folder: string,
+  wake = "",
 ): { argv: string[]; env: Record<string, string> } {
-  const env = { SPEEDY_COPIES: folder, PYTHONIOENCODING: "utf-8" }
+  // With a wake file it gets ready unseen and comes up once that file is written (SPEEDY_STANDBY).
+  const env: Record<string, string> = { SPEEDY_COPIES: folder, PYTHONIOENCODING: "utf-8", ...(wake ? { SPEEDY_STANDBY: wake } : {}) }
   if (platform === "win32") {
     return {
       argv: [powershell, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", join(root, "engine", "copies.ps1")],
@@ -162,6 +164,11 @@ export function copiesCommand(
  * still up (`paste`), each pasted as 🖼️ pastes; unchecked, taken out of the prompt again (`unpaste`); one image
  * forgotten (`delete`); or its history cleared.
  */
+/** What a wake file says to the popup standing by: the ids already in the prompt and its signature, a line each. */
+export function wakeText(checked: readonly number[], folder: string, branch: string): string {
+  return `checked ${checked.join(",")}\nplace ${folder}\nbranch ${branch}\n`
+}
+
 export function copiesSaid(
   line: string,
 ): { kind: "shown" } | { kind: "clear" } | { kind: "pick" | "paste" | "unpaste" | "delete"; id: number } | undefined {

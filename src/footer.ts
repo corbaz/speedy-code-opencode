@@ -53,6 +53,7 @@ export const FOOTER_RANKS: Readonly<Record<string, number>> = {
   divider: 0,
   agent: 1,
   settings: 1,
+  closeall: 1,
   reload: 2,
   history: 3,
   mic: 3,
@@ -333,6 +334,9 @@ export function modelFamily(model: string): string {
   return parts.length > 1 ? (parts[1] as string) : model
 }
 
+/** 🧹's color, with Nerd Fonts glyphs and with emojis. */
+export const CLOSE_ALL_COLOR = "#ffa94d"
+
 /** What each control is called in the more menu. */
 export const PANEL_LABELS: Readonly<Record<string, string>> = {
   copy: " 📋 copiar ",
@@ -353,6 +357,7 @@ export const PANEL_LABELS: Readonly<Record<string, string>> = {
   new: " + conversación nueva ",
   reload: " 🔄 recargar ",
   settings: " ⚙️ configuración ",
+  closeall: " 🧹 cerrar ventanas ",
   socials: " Redes sociales ",
 }
 
@@ -377,6 +382,7 @@ const TIPS: Readonly<Record<string, string>> = {
   sessions: "conversaciones",
   reload: "recargar",
   settings: "configuración",
+  closeall: "cerrar ventanas",
   exit: "salir",
 }
 
@@ -463,6 +469,8 @@ export function footerControls(input: FooterInput): FooterControl[] {
   controls.push(control("sessions", "sessions", " ☰ ", SESSIONS_COLOR))
   controls.push(control("reload", "reload", " 🔄 ", "#adb5bd"))
   controls.push(control("settings", "settings", " ⚙️ ", "#adb5bd"))
+  // 🧹 closes every popup and panel the mod has open but the explorer: right before ×, as in Claude Code.
+  controls.push(control("closeall", "closeall", " 🧹 ", CLOSE_ALL_COLOR))
   // `×` is in every font, in one color and one cell: `✕` came from a fallback font.
   controls.push(control("exit", "exit", " × ", "#ff6b6b"))
   if (input.folder) {

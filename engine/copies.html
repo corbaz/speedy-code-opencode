@@ -129,13 +129,28 @@
     $('refresh').onclick = async () => { await api.keep(); refresh() }
     $('clear').onclick = () => { api.clear(); empty(); mark = ''; checked.clear() }
     show(await api.asked())
-    api.shown()
-    // Every second: the history holding other images (one pasted, a capture of 📸) is shown at once.
+    // Once up: what the clipboard holds is kept (macOS has no watcher), and the cards follow if it was new.
+    const keepNow = async () => { await api.keep(); const now = await api.mark(); if (now !== null && now !== mark) refresh() }
+    // Standing by, the popup is unseen until the mod wakes it: then the boxes and the signature as it says,
+    // the history read again, and up.
+    let isUp = await api.shown()
+    window.wake = async () => {
+      checked.clear()
+      for (const id of await api.checked()) checked.add(id)
+      const name = document.getElementById('popup-sign-name')
+      if (name) name.textContent = await api.sign()
+      await refresh()
+      await api.woke()
+      isUp = true
+      keepNow()
+    }
+    if (isUp) keepNow()
+    // Every second while up: the history holding other images (one pasted, a capture of 📸) is shown at once.
     // What is copied while it is up comes in: clipboard.js keeps it (macOS has no watcher), then the cards follow.
     // One look at a time: a slow osascript never has a second one start over it.
     let isLooking = false
     setInterval(async () => {
-      if (isLooking) return
+      if (isLooking || !isUp) return
       isLooking = true
       try { await api.follow(); const now = await api.mark(); if (now !== null && now !== mark) refresh() } finally { isLooking = false }
     }, 1000)
