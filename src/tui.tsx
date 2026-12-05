@@ -681,8 +681,8 @@ export default Plugin.define({
       return false
     }
 
-    /** The text selected on the screen, when it holds words: a click leaves a glyph or two selected behind. */
-    const selectedWords = () => {
+    /** The text selected on the screen now, when it holds words: a click leaves a glyph or two selected behind. */
+    const selectionNow = () => {
       const selected =
         (context.renderer as unknown as { getSelection?: () => { getSelectedText?: () => string } | null })
           .getSelection?.()
@@ -690,6 +690,15 @@ export default Plugin.define({
           ?.trim() ?? ""
       return /\p{L}{3,}/u.test(selected) ? selected : ""
     }
+    /**
+     * The selection as a footer control was pressed down: the renderer clears it on that press, before the
+     * control's release runs, so 📋 and 📎 read it from here.
+     */
+    let pressedSelection = ""
+    const takePressedSelection = () => {
+      pressedSelection = selectionNow()
+    }
+    const selectedWords = () => selectionNow() || pressedSelection
 
     /** The copy button: the text selected on the screen, as Ctrl+C copies it; with none, the last reply. */
     const copyReply = async () => {
@@ -2231,6 +2240,7 @@ export default Plugin.define({
           {view().shown.map((control) => (
             <box
               flexShrink={0}
+              onMouseDown={takePressedSelection}
               onMouseUp={control.id === undefined ? undefined : () => void runControl(control.id as string)}
               onMouseOver={() => setTipped(control.name)}
               onMouseOut={() => setTipped((now) => (now === control.name ? "" : now))}
@@ -2256,7 +2266,7 @@ export default Plugin.define({
             </box>
           ))}
           {view().hidden.length > 0 ? (
-            <box flexShrink={0} onMouseUp={() => void runControl("more")}>
+            <box flexShrink={0} onMouseDown={takePressedSelection} onMouseUp={() => void runControl("more")}>
               <Tinted fg="#adb5bd" bold>
                 {iconText(" ⋯ ", settings.icons)}
               </Tinted>

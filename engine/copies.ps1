@@ -327,9 +327,12 @@ function Remove-Cards {
 # The marks at the left of the top line: "Borrar historial" while there is something to clear, the refresh mark
 # beside it (in its place when it is hidden).
 function Set-LeftMarks {
-  $clear.Visible = $state.Images.Count -gt 0
+  # Read from the history, not from $clear.Visible: before the form is up every control says it is hidden,
+  # and ⟳ went over Borrar historial.
+  $hasImages = $state.Images.Count -gt 0
+  $clear.Visible = $hasImages
   $lineMiddle = $contour + [int]($line / 2)
-  $left = if ($clear.Visible) { $clear.Location.X + $clear.PreferredWidth + 2 } else { $contour + 12 }
+  $left = if ($hasImages) { $clear.Location.X + $clear.PreferredWidth + 2 } else { $contour + 12 }
   $refresh.Location = New-Object System.Drawing.Point($left, ($lineMiddle - [int]($refresh.PreferredHeight / 2)))
 }
 
