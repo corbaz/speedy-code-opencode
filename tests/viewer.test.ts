@@ -139,5 +139,7 @@ describe("the kind of popup a file opens in", () => {
   test("a narration, a sound and a video sound; anything else shows: one popup of each kind at a time", () => {
     expect([popupKind("C:/a/tema.MP3"), popupKind("C:\\a\\clip.mkv"), popupKind("/Users/ana/notas.json"), popupKind("C:/a/foto.png"), popupKind("C:/a/sin_extension")]).toEqual(["sound", "sound", "page", "page", "page"])
     expect(popupKind("C:/a/resumen.txt", "C:/control.txt")).toBe("sound")
+    // A TypeScript declaration is code, though `.mts` is a video's.
+    expect([popupKind("C:/a/index.d.mts"), popupKind("C:/a/boda.MTS")]).toEqual(["page", "sound"])
   })
 })

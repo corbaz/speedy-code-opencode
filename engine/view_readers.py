@@ -142,18 +142,27 @@ def read_text(data):
 
 
 MEDIA_KINDS = ('image', 'audio', 'video')
+# A TypeScript declaration, `.d.mts`, is code though its extension is a video's.
+CODE_NOT_VIDEO = '.d.mts'
+
+
+def kind_by_name(name):
+    """The kind a file's name says, by its extension; None for one the viewer has none for."""
+    if name.lower().endswith(CODE_NOT_VIDEO):
+        return 'text'
+    return KINDS.get(os.path.splitext(name)[1].lower())
 
 
 def siblings(path):
     """The pictures, sounds and videos of `path`'s folder, all together, by name as the explorer lists them:
     numbers by their value, whatever the case. Hidden ones (a name that starts with a dot) are left out; for a
     file that is none of those, none."""
-    if KINDS.get(os.path.splitext(path)[1].lower()) not in MEDIA_KINDS:
+    if kind_by_name(path) not in MEDIA_KINDS:
         return []
     folder = os.path.dirname(os.path.abspath(path))
     try:
         names = [name for name in os.listdir(folder)
-                 if not name.startswith('.') and KINDS.get(os.path.splitext(name)[1].lower()) in MEDIA_KINDS and os.path.isfile(os.path.join(folder, name))]
+                 if not name.startswith('.') and kind_by_name(name) in MEDIA_KINDS and os.path.isfile(os.path.join(folder, name))]
     except OSError:
         return []
     by_name = lambda name: re.sub(r'\d+', lambda number: number.group().zfill(20), name).casefold()
@@ -165,7 +174,7 @@ def kind_of(path, head):
     extension = os.path.splitext(path)[1].lower()
     if not extension and os.path.basename(path).lower() == '.ds_store':
         extension = '.ds_store'
-    kind = KINDS.get(extension, 'text')
+    kind = 'text' if os.path.basename(path).lower().endswith(CODE_NOT_VIDEO) else KINDS.get(extension, 'text')
     if kind in ('text', 'binary', 'sqlite'):
         is_sqlite = head[:16] == SQLITE_MAGIC
         if is_sqlite:

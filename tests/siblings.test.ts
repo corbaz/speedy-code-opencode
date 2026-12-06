@@ -23,7 +23,7 @@ describe.skipIf(!python)("the popup's arrows on macOS", () => {
   test("a picture, a sound or a video goes through the pictures, sounds and videos of its folder, all together, by name as the explorer lists them", async () => {
     const root = mkdtempSync(join(tmpdir(), "speedy-siblings-"))
     try {
-      for (const name of ["img10.PNG", "img2.png", "img1.png", ".oculta.png", "foto.jpg", "a.wav", "b.mp3", "notas.txt", "v.mp4"]) {
+      for (const name of ["img10.PNG", "img2.png", "img1.png", ".oculta.png", "foto.jpg", "a.wav", "b.mp3", "notas.txt", "v.mp4", "index.d.mts"]) {
         writeFileSync(join(root, name), "")
       }
       // Numbers by their value, whatever the case; a hidden one is left out; pictures, sounds and videos together.
@@ -31,8 +31,9 @@ describe.skipIf(!python)("the popup's arrows on macOS", () => {
       expect(await siblings(root, "img2.png")).toEqual(all)
       expect(await siblings(root, "a.wav")).toEqual(all)
       expect(await siblings(root, "v.mp4")).toEqual(all)
-      // A file of any other kind has none.
+      // A file of any other kind has none; a TypeScript declaration is code, though `.mts` is a video's.
       expect(await siblings(root, "notas.txt")).toEqual([])
+      expect(await siblings(root, "index.d.mts")).toEqual([])
     } finally {
       rmSync(root, { recursive: true, force: true })
     }

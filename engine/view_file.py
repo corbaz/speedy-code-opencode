@@ -716,7 +716,7 @@ class Popup:
         if len(self._siblings) < 2 or self._handing:
             return None
         self._at = (self._at + int(step)) % len(self._siblings)
-        if readers.KINDS.get(os.path.splitext(self._siblings[self._at])[1].lower()) != self._doc['kind']:
+        if readers.kind_by_name(self._siblings[self._at]) != self._doc['kind']:
             self._handing = True
             popup.say('next ' + base64.b64encode(self._siblings[self._at].encode('utf-8')).decode('ascii'))
             return None

@@ -31,7 +31,9 @@ const PLAYED_EXTENSIONS = new Set([
 export function popupKind(path: string, control = ""): "sound" | "page" {
   const name = path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1)
   const dot = name.lastIndexOf(".")
-  return control || (dot > 0 && PLAYED_EXTENSIONS.has(name.slice(dot + 1).toLowerCase())) ? "sound" : "page"
+  // A TypeScript declaration, `.d.mts`, is code though its extension is a video's.
+  const isPlayed = dot > 0 && PLAYED_EXTENSIONS.has(name.slice(dot + 1).toLowerCase()) && !name.toLowerCase().endsWith(".d.mts")
+  return control || isPlayed ? "sound" : "page"
 }
 
 /**

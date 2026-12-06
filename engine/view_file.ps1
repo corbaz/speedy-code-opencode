@@ -927,7 +927,14 @@ $kinds = @{
 foreach ($type in $imageTypes) { $kinds[$type] = 'image' }
 foreach ($type in $audioTypes) { $kinds[$type] = 'audio' }
 foreach ($type in $videoTypes) { $kinds[$type] = 'video' }
-$kind = if ($kinds.ContainsKey($extension)) { $kinds[$extension] } else { 'text' }
+# The kind a file's name says, by its extension; a TypeScript declaration (.d.mts) is code though its
+# extension is a video's. None for one there is no kind for.
+function Get-KindOf([string]$name) {
+  if ($name.ToLowerInvariant().EndsWith('.d.mts')) { return 'text' }
+  $kinds[[IO.Path]::GetExtension($name).ToLowerInvariant()]
+}
+$kind = Get-KindOf $fileName
+if (-not $kind) { $kind = 'text' }
 
 # ---- The folder's others ---------------------------------------------------------------------------------
 # A picture, a sound or a video opened from the explorer (SPEEDY_SIBLINGS is 1) has the pictures, sounds and
@@ -946,7 +953,7 @@ if ($env:SPEEDY_SIBLINGS -eq '1' -and $kind -in $mediaKinds) {
   try {
     $byName = { [regex]::Replace($_.Name, '\d+', { param($number) $number.Value.PadLeft(20, '0') }) }
     $siblings = @(Get-ChildItem -LiteralPath ([IO.Path]::GetDirectoryName($path)) -File -ErrorAction Stop |
-      Where-Object { -not $_.Name.StartsWith('.') -and $kinds[$_.Extension.ToLowerInvariant()] -in $mediaKinds } | Sort-Object $byName | ForEach-Object { $_.FullName })
+      Where-Object { -not $_.Name.StartsWith('.') -and (Get-KindOf $_.Name) -in $mediaKinds } | Sort-Object $byName | ForEach-Object { $_.FullName })
     for ($i = 0; $i -lt $siblings.Count; $i++) { if ($siblings[$i] -eq $path) { $siblingAt = $i; break } }
   } catch { $siblings = @() }
 }
@@ -3337,7 +3344,7 @@ function Show-Sibling([int]$step) {
   $script:siblingAt = ($siblingAt + $step + $siblings.Count) % $siblings.Count
   $file = $siblings[$siblingAt]
   # One of another kind: a popup of that kind shows it, and closes this one once it is up.
-  if ($kinds[[IO.Path]::GetExtension($file).ToLowerInvariant()] -ne $kind) {
+  if ((Get-KindOf $file) -ne $kind) {
     $script:isHanding = $true
     try { Say ('next ' + [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($file))) } catch { }
     return
