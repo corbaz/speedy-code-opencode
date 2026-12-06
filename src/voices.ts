@@ -163,20 +163,47 @@ export const NARRATION_SYSTEM =
   "You turn an assistant reply into text a speech synthesizer reads aloud. Plain sentences only: no markdown, lists, emojis or code; no URLs, file paths or hashes spelled out. Answer with the text alone."
 
 /**
- * What to ask a model so `text` can be narrated in `lang`: nothing when it is
- * short and already in that language, a translation when it is in another, and
- * a few sentences telling it when it is long.
+ * How a text is narrated: an answer as it always was (read as it is when short, told in a few sentences when
+ * long); a text a 📎 row reads, whole (`whole`); or told in a few sentences, whatever its length (`summary`).
  */
-export function narrationRequest(text: string, lang: string, target: string): { system: string; text: string } | undefined {
+export type NarrationMode = "answer" | "whole" | "summary"
+
+/**
+ * The most a 📎 row reads whole, in characters: the voice engine is handed the text in one environment
+ * variable, and a model translates it in one answer. Past it the text is cut at the sentence end before.
+ */
+export const WHOLE_READ = 8000
+
+/** `text` cut to `limit` at the last sentence end before it, or at the limit when it has none in its second half. */
+export function cutWhole(text: string, limit = WHOLE_READ): string {
+  if (text.length <= limit) return text
+  const head = text.slice(0, limit)
+  const end = Math.max(...[". ", ".\n", "? ", "?\n", "! ", "!\n"].map((mark) => head.lastIndexOf(mark)))
+  return (end > limit / 2 ? head.slice(0, end + 1) : head).trim()
+}
+
+/**
+ * What to ask a model so `text` can be narrated in `lang`, as `mode` tells, or nothing when it is read as it
+ * is: an answer short and in that language, or whose language cannot be told (a phrase of few words: asked to
+ * translate that, a model answers about it instead of reading it); a whole text in that language, whatever its
+ * length. A whole text in another is translated whole; a summary is always asked for.
+ */
+export function narrationRequest(
+  text: string,
+  lang: string,
+  target: string,
+  mode: NarrationMode = "answer",
+): { system: string; text: string } | undefined {
   if (!text.trim()) return undefined
-  // A short text is read as it is in the language narrated in, and when its language cannot be told (a
-  // phrase of few words): asked to translate that, a model answers about it instead of reading it.
   const guessed = guessLanguage(text)
-  if (text.length <= SHORT_ANSWER && (guessed === lang || guessed === "")) return undefined
+  const isOwn = guessed === lang || guessed === ""
+  const isShort = text.length <= SHORT_ANSWER
+  if (mode === "whole" && isOwn) return undefined
+  if (mode === "answer" && isShort && isOwn) return undefined
   const ask =
-    text.length <= SHORT_ANSWER
-      ? `Translate this reply into ${target}, faithfully and completely. If it is already in ${target}, answer with it unchanged:\n\n${text}`
-      : `Say what this reply tells, in ${target}, in two to four short sentences, in first person, speaking to the reader:\n\n${text}`
+    mode === "summary" || (mode === "answer" && !isShort)
+      ? `Say what this reply tells, in ${target}, in two to four short sentences, in first person, speaking to the reader:\n\n${text}`
+      : `Translate this reply into ${target}, faithfully and completely. If it is already in ${target}, answer with it unchanged:\n\n${text}`
   return { system: NARRATION_SYSTEM, text: ask }
 }
 

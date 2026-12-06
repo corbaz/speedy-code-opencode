@@ -64,12 +64,16 @@ Palette commands mirror the main ones: `speedy-code: configuración`, `voces`,
   `~/.config/opencode/speedy-code/audio` from the moment it starts, whole even when it is stopped halfway,
   and the same text read again is kept once. A short text whose language cannot be told is read as it is,
   never sent to be translated.
-- **leer selección** in the audio menu reads the newer of the text selected with the mouse and the
-  clipboard's, as they are when it is pressed, so a text copied by any means while the menu is open is read.
+- The audio menu has three rows that read. **leer selección** reads whole the text selected with the mouse
+  when the menu opened, else the clipboard's; **leer portapapeles** reads whole what was last copied, by any
+  means, as the clipboard holds it when pressed; **✦ resumir selección** tells what was selected (else the
+  clipboard) in two to four sentences. Read whole means not told short: a text in the narrator's language is
+  read as it is, one in another is translated whole, and past 8000 characters it is cut at the sentence end
+  before. With ⚙ → Ver labels on, the pointer on a row shows what it does.
   Where there is the viewer's popup it is made whole first and plays there, with its bar, its speeds and
   Resumen, as an answer does.
   What it reads is in the history at once, and that row is the one playing (⏸ while it sounds, ⏵ paused);
-  the selection's own row stays ready for the next text. A row's text takes the press as its ▶ does: the whole row plays, pauses and goes on. Clearing the history blanks it too, and passes over
+  the rows that read stay ready for the next text. A row's text takes the press as its ▶ does: the whole row plays, pauses and goes on. Clearing the history blanks them too, and passes over
   the text the clipboard and the selection held then.
 - The narrator off (🔇) only keeps the replies from being read on their own: reading again, the selection
   and the kept audios work all the same.

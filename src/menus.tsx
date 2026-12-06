@@ -8,7 +8,7 @@
 
 import { For, Show, createSignal } from "solid-js"
 
-import { AGENT_COLOR, DISABLED_COLOR, LABEL_FILL, SESSIONS_COLOR, cells, fit, type FooterControl, type SpeechState } from "./footer"
+import { AGENT_COLOR, DISABLED_COLOR, LABEL_FILL, LABEL_TEXT, SESSIONS_COLOR, cells, fit, type FooterControl, type SpeechState } from "./footer"
 import { sessionStamp, type SessionRow } from "./sessions"
 import type { AgentRow } from "./agents"
 import { clipParts, type HistoryClip } from "./history"
@@ -73,8 +73,12 @@ export interface MenuState {
   newFolder: string
 }
 
-/** The row that reads the selection: it plays as a kept narration does. */
-export const SELECTION_CLIP = "selection"
+/**
+ * The rows of the 📎 menu that read a text, and what `clipNow` holds while each is being made: its row plays as
+ * a kept narration does. `selection` reads whole what was selected (else the clipboard), `clipboard` reads whole
+ * what was last copied, `summary` tells what was selected (else the clipboard) in a few sentences.
+ */
+export type ReadRow = "selection" | "clipboard" | "summary"
 
 export const INITIAL_MENU: MenuState = {
   open: "",
@@ -177,7 +181,7 @@ export interface MenuApi {
   readonly sampleVoice: (voice: Voice) => void
   /** The voice whose sample sounds now; empty while none does. */
   readonly sampling: () => string
-  readonly readSelection: () => void
+  readonly readSelection: (row: ReadRow) => void
   readonly pressClip: (clip: HistoryClip) => void
   readonly clearClips: () => void
   readonly pickMic: (name: string) => void
@@ -438,27 +442,35 @@ function VoiceMenu(props: { api: MenuApi }) {
 function HistoryMenu(props: { api: MenuApi }) {
   const api = props.api
   const descriptionWidth = () => Math.max(10, api.width() - 12 - 18)
-  const glyphOf = (path: string) => {
+  const glyphOf = (path: string, idle = "▶") => {
     const now = api.speech()
-    if (api.state.clipNow !== path) return { glyph: "▶", color: "#63e6be" }
-    if (path === SELECTION_CLIP) {
-      const glyph = ({ idle: "▶", thinking: "⧗", playing: "⏸︎", paused: "⏵" } as const)[now]
+    if (api.state.clipNow !== path) return { glyph: idle, color: "#63e6be" }
+    if (path === "selection" || path === "clipboard" || path === "summary") {
+      const glyph = ({ idle, thinking: "⧗", playing: "⏸︎", paused: "⏵" } as const)[now]
       return { glyph, color: now === "playing" ? "#ffd43b" : "#63e6be" }
     }
     if (now === "playing") return { glyph: "⏸︎", color: "#ffd43b" }
     return { glyph: now === "paused" ? "⏵" : "▶", color: "#63e6be" }
   }
+  // A row that reads: ▶ (✦ to tell it short), ⧗ while the model writes, then ⏸ and ⏵. With ⚙ → Ver labels on,
+  // the pointer on it shows what it does after its name.
+  const [tipped, setTipped] = createSignal("")
+  const readRow = (row: ReadRow, idle: string, name: string, tip: string) => (
+    <box flexDirection="row" onMouseOver={() => setTipped(row)} onMouseOut={() => setTipped((now) => (now === row ? "" : now))}>
+      <Btn label={` ${glyphOf(row, idle).glyph} `} color={glyphOf(row, idle).color} bold onPress={() => api.readSelection(row)} />
+      <Btn label={` ${name}`} color="#ffd43b" bold onPress={() => api.readSelection(row)} />
+      <Show when={api.labels() && tipped() === row}>
+        <box flexShrink={0} marginLeft={2}>
+          <Label text={` ${tip} `} color={LABEL_TEXT} bg={LABEL_FILL} bold />
+        </box>
+      </Show>
+    </box>
+  )
   return (
     <box flexDirection="column">
-      <box flexDirection="row">
-        <Btn
-          label={` ${glyphOf(SELECTION_CLIP).glyph} `}
-          color={glyphOf(SELECTION_CLIP).color}
-          bold
-          onPress={() => api.readSelection()}
-        />
-        <Btn label=" leer selección" color="#ffd43b" bold onPress={() => api.readSelection()} />
-      </box>
+      {readRow("selection", "▶", "leer selección", "lee todo lo marcado")}
+      {readRow("clipboard", "▶", "leer portapapeles", "lee todo lo último copiado")}
+      {readRow("summary", "✦", "resumir selección", "lo resume en pocas oraciones")}
       <Show
         when={api.state.clips.length > 0}
         fallback={

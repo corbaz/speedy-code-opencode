@@ -8,6 +8,8 @@ import {
   guessLanguage,
   micName,
   narrationRequest,
+  cutWhole,
+  WHOLE_READ,
   nameOf,
   parseMics,
   parseVoices,
@@ -101,6 +103,32 @@ describe("guessLanguage", () => {
     expect(guessLanguage("el perro que está en la casa de los vecinos")).toBe("es")
     expect(guessLanguage("the dog is in the house and it is with you")).toBe("en")
     expect(guessLanguage("ok")).toBe("")
+  })
+})
+
+describe("cutWhole", () => {
+  test("a text longer than a 📎 row reads is cut at the sentence end before the limit", () => {
+    expect(cutWhole("Corto.")).toBe("Corto.")
+    expect(WHOLE_READ).toBe(8000)
+    const cut = cutWhole("Esta es una oración del texto largo. ".repeat(300))
+    expect(cut.length).toBeLessThanOrEqual(WHOLE_READ)
+    expect(cut.endsWith("largo.")).toBe(true)
+    // With no sentence end in its second half, at the limit.
+    expect(cutWhole("a".repeat(9000)).length).toBe(WHOLE_READ)
+  })
+})
+
+describe("narrationRequest by mode", () => {
+  const spanish = "Este es el texto que quiero escuchar, con las palabras de siempre para que se sepa que es español. "
+  const english = "This is the text that I want to hear, with the words of the language so that it is known it is English. "
+  test("a whole text in the language narrated in is read as it is, however long; in another it is translated whole", () => {
+    expect(narrationRequest(spanish.repeat(40), "es", "Spanish")?.text).toContain("two to four short sentences")
+    expect(narrationRequest(spanish.repeat(40), "es", "Spanish", "whole")).toBeUndefined()
+    expect(narrationRequest(english.repeat(40), "es", "Spanish", "whole")?.text).toContain("Translate this reply into Spanish, faithfully and completely")
+  })
+  test("a summary is always asked for, even of a short text", () => {
+    expect(narrationRequest(spanish, "es", "Spanish")).toBeUndefined()
+    expect(narrationRequest(spanish, "es", "Spanish", "summary")?.text).toContain("two to four short sentences")
   })
 })
 

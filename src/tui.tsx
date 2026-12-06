@@ -35,14 +35,14 @@ import { EMPTY_EXPLORER, createExplorer, type ExplorerIO, type ExplorerState } f
 import { remoteAnswer, remoteCommand, withRemotes } from "./remote"
 import { EXPLORER_PANEL, ExplorerPanel, type ExplorerPanelApi } from "./explorer-panel"
 import { behindOrigin, takeUpdate, type Git } from "./update"
-import { ClipPlayer, listClips, readSource, withStarted, type HistoryClip, type LastRead } from "./history"
+import { ClipPlayer, listClips, withStarted, type HistoryClip } from "./history"
 import {
   DraftImages,
   INITIAL_MENU,
   folderName,
   MenuFrame,
   setMenuIcons,
-  SELECTION_CLIP,
+  type ReadRow,
   type KeptImage,
   type MenuApi,
   type MenuName,
@@ -85,7 +85,7 @@ import { sessionRowsOf } from "./sessions"
 import { agentRowsOf } from "./agents"
 import { FONT_FAMILIES } from "./settings"
 import { statusLine, type Run, type StatusLimit } from "./statusline"
-import { nameOf, narrationRequest, parseMics, parseVoices, voiceSample, voicesDir, type Voice } from "./voices"
+import { cutWhole, nameOf, narrationRequest, parseMics, parseVoices, voiceSample, voicesDir, type NarrationMode, type Voice } from "./voices"
 
 /** What the status line reads of a session, a message and a model: the host types do not resolve locally. */
 interface SessionShape {
@@ -380,8 +380,8 @@ export default Plugin.define({
       }
     }
 
-    // The answer last narrated, its language and the file it is kept in once it has played.
-    let kept = { answer: "", lang: "", file: "" }
+    // The answer last narrated, its language, how it was told and the file it is kept in once it has played.
+    let kept = { answer: "", lang: "", mode: "answer" as NarrationMode, file: "" }
     // The narrations started and listed before their file is written.
     const startedClips = new Set<string>()
     // Whether the narration being started is a selection read: it goes to the history as it starts.
@@ -484,7 +484,7 @@ export default Plugin.define({
      * language or long, as the original does. `inPopup`, for an answer: where there is the viewer's popup
      * the narration is made first, whole, and then played in the popup, with its bar to seek and its speeds.
      */
-    const narrate = async (answer: string, inPopup = false) => {
+    const narrate = async (answer: string, inPopup = false, mode: NarrationMode = "answer") => {
       const voice = voiceForCode(settings.picks.active)
       const lang = settings.picks.active || "es"
       const wantsPopup = inPopup && (await hasPopup())
@@ -492,15 +492,17 @@ export default Plugin.define({
       const isSelection = isSelectionRead
       const shownFrom = (file: string) => (isSelection ? file : "")
       // Said again where there is the popup: the file it was kept in plays there.
-      if (wantsPopup && kept.answer === answer && kept.lang === lang && (await playInViewer(kept.file, shownFrom(kept.file)))) {
+      const isSame = kept.answer === answer && kept.lang === lang && kept.mode === mode
+      if (wantsPopup && isSame && (await playInViewer(kept.file, shownFrom(kept.file)))) {
         isSelectionRead = false
         return
       }
       const mine = ++narrating
       // The same answer in the same language keeps the file it was kept in: it is not kept again.
-      if (kept.answer !== answer || kept.lang !== lang) kept = { answer, lang, file: "" }
-      let text = answer
-      const request = narrationRequest(answer, lang, LANGUAGES.find(([code]) => code === lang)?.[2] ?? "Spanish")
+      if (!isSame) kept = { answer, lang, mode, file: "" }
+      // A whole text a 📎 row reads is cut where the voice engine and a model can take it.
+      let text = mode === "whole" ? cutWhole(answer) : answer
+      const request = narrationRequest(text, lang, LANGUAGES.find(([code]) => code === lang)?.[2] ?? "Spanish", mode)
       if (request) {
         await stopClips()
         await narration.stop()
@@ -1101,23 +1103,11 @@ export default Plugin.define({
       }
     }
 
-    // What the 📎 menu reads from its first row: taken when the menu opens.
-    let pendingSelection = ""
-    // The clipboard while it is still being read for the 📎 menu: its first row waits for it.
-    let pendingRead: Promise<void> | undefined
     // The clipboard's text as it was when the history was cleared.
     let clearedClipboard: string | undefined
-    // The selection as 📎 took it, the one there when the history was cleared, and what was last looked at and read.
+    // The selection as 📎 took it when the menu opened, read by its rows, and the one there when the history was cleared.
     let takenSelection = ""
     let clearedSelection: string | undefined
-    let lastRead: LastRead = { selection: "", clipboard: "", source: "" }
-    /** Sets what 📎 reads from the selection taken and the clipboard as it is now: the newer of the two. */
-    const choosePending = async () => {
-      const clipboard = freshClipboard(await readClipboard().catch(() => ""))
-      const source = readSource(takenSelection, clipboard, lastRead)
-      lastRead = { selection: takenSelection, clipboard, source }
-      pendingSelection = source === "selection" ? takenSelection : clipboard
-    }
     /** The clipboard's text for 📎 to read: none while it is still the one the history was cleared with. */
     const freshClipboard = (text: string): string => {
       if (clearedClipboard !== undefined && text === clearedClipboard) return ""
@@ -1155,12 +1145,10 @@ export default Plugin.define({
       if (which === "history") {
         // Only a selection that holds words counts. The clipboard is read after the menu is open:
         // PowerShell takes seconds to start on a busy machine.
-        pendingSelection = selectedWords()
+        const selected = selectedWords()
         // The selection the history was cleared with is passed over, as the clipboard's text is.
-        if (clearedSelection !== undefined && pendingSelection !== clearedSelection) clearedSelection = undefined
-        takenSelection = clearedSelection === undefined ? pendingSelection : ""
-        pendingSelection = takenSelection
-        pendingRead = choosePending()
+        if (clearedSelection !== undefined && selected !== clearedSelection) clearedSelection = undefined
+        takenSelection = clearedSelection === undefined ? selected : ""
         await refreshClips()
       }
       if (which === "texts" || which === "copied") await refreshCopies()
@@ -1218,29 +1206,32 @@ export default Plugin.define({
     }
 
     /** The first row of the 📎 menu: reads the selection taken when 📎 was pressed. */
-    const readSelection = async () => {
-      await pendingRead?.catch(() => {})
-      // The clipboard as it is now, not as it was when the menu opened: a text copied since is the one read.
-      await choosePending()
-      if (!plain(pendingSelection).trim()) {
-        toast("seleccioná o copiá un texto primero")
+    /**
+     * A row of the 📎 menu that reads: what was selected when the menu opened (else the clipboard), or the
+     * clipboard, whole or told short; with nothing to read, it says so. The clipboard as it is now, not as it was
+     * when the menu opened: a text copied since is the one read.
+     */
+    const readSelection = async (row: ReadRow) => {
+      const fromClipboard = row === "clipboard" || !plain(takenSelection).trim()
+      const text = plain(fromClipboard ? freshClipboard(await readClipboard().catch(() => "")) : takenSelection)
+      if (!text.trim()) {
+        toast(row === "clipboard" ? "copiá un texto primero" : "seleccioná o copiá un texto primero")
         return
       }
-      const text = plain(pendingSelection)
       setReply((draft) => {
         draft.text = text
       })
       await clipPlayer.stop()
       await narration.stop()
       setMenus((draft) => {
-        draft.clipNow = SELECTION_CLIP
+        draft.clipNow = row
       })
       isSelectionRead = true
       // Made first, whole, then played in the viewer's popup with its bar and speeds, as an answer is.
-      void narrate(text, true).then(refreshClips)
+      void narrate(text, true, row === "summary" ? "summary" : "whole").then(refreshClips)
       // The row is marked after the stops above cleared it.
       setMenus((draft) => {
-        draft.clipNow = SELECTION_CLIP
+        draft.clipNow = row
       })
     }
 
@@ -1265,9 +1256,6 @@ export default Plugin.define({
         names.filter((name) => /\.(mp3|txt)$/i.test(name)).map((name) => rm(join(dir, name), { force: true })),
       )
       // The selection's row is blanked with them, and the answer kept for the play button has no file any more.
-      await pendingRead?.catch(() => {})
-      pendingSelection = ""
-      pendingRead = undefined
       clearedSelection = takenSelection || undefined
       takenSelection = ""
       startedClips.clear()
@@ -2460,7 +2448,7 @@ export default Plugin.define({
       pickVoice: (voice) => void pickVoice(voice),
       sampleVoice: (voice) => void sampleVoice(voice),
       sampling,
-      readSelection: () => void readSelection(),
+      readSelection: (row) => void readSelection(row),
       pressClip: (clip) => void pressClip(clip),
       clearClips: () => void clearClips(),
       pickMic: (name) => void pickMic(name),
