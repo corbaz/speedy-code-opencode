@@ -352,16 +352,16 @@ export const CLOSE_ALL_COLOR = "#ffa94d"
 
 /** What each control is called in the more menu. */
 export const PANEL_LABELS: Readonly<Record<string, string>> = {
-  copy: " 📋 copiar ",
-  paste: " 📥 pegar ",
-  texts: " ▾ textos copiados ",
+  copy: " 📋 Copiar Selección ",
+  paste: " 📥 Pegar Del Portapapeles ",
+  texts: " ▾ Historial De Textos ",
   image: " 🖼️ imagen ",
-  copied: " ▾ imágenes copiadas ",
+  copied: " ▾ Historial De Imágenes ",
   shot: " 📸 captura ",
   clear: " 🗑️ borrar ",
-  compact: " 🗜️ compactar ",
+  compact: " 🗜️ Compactar Chat ",
   narrator: " 🔊 narrador ",
-  play: " ⏵ leer de nuevo ",
+  play: " ⏵ Repetir Audio ",
   history: " 📎 audios y selección ",
   mic: " 🎙️ dictar ",
   mics: " ▾ micrófono ",
@@ -378,17 +378,17 @@ export const PANEL_LABELS: Readonly<Record<string, string>> = {
 /** What each control does, as its name above it says it; the ones whose state changes what they do are named in `tipOf`. */
 const TIPS: Readonly<Record<string, string>> = {
   socials: "redes sociales",
-  copy: "copiar",
-  paste: "pegar",
-  texts: "textos copiados",
+  copy: "Copiar Selección",
+  paste: "Pegar Del Portapapeles",
+  texts: "Historial De Textos",
   image: "pegar imagen",
-  copied: "imágenes copiadas",
+  copied: "Historial De Imágenes",
   clear: "borrar el prompt",
   model: "modelo",
   effort: "esfuerzo",
   voice: "voz del narrador",
   agent: "agente",
-  compact: "compactar",
+  compact: "Compactar Chat",
   history: "audios y selección",
   mics: "micrófono",
   send: "Enviar prompt",
@@ -400,10 +400,21 @@ const TIPS: Readonly<Record<string, string>> = {
   exit: "salir",
 }
 
+/** A label as they are all written: every word starting with a capital (`Enviar Prompt`). */
+export function labelCase(text: string): string {
+  return text.replace(/(^|\s)(\p{Ll})/gu, (_match, before: string, letter: string) => before + letter.toUpperCase())
+}
+
 /** A control's name above it, by what it would do now. */
 function tipOf(name: string, input: FooterInput): string | undefined {
+  const tip = tipText(name, input)
+  return tip === undefined ? undefined : labelCase(tip)
+}
+
+/** A control's name, as it is written before it is given its capitals. */
+function tipText(name: string, input: FooterInput): string | undefined {
   if (name === "narrator") return input.narrator ? "apagar el narrador" : "encender el narrador"
-  if (name === "play") return input.speech === "playing" ? "pausar" : "leer de nuevo"
+  if (name === "play") return input.speech === "playing" ? "pausar" : "Repetir Audio"
   if (name === "mic") return input.listening === "off" ? "dictar" : "dejar de dictar"
   if (name === "polish") return input.polishing ? "corrigiendo…" : "Corregir Prompt"
   // None while the capture is marked: the pointer stays on 📸 and its name would be taken in the capture.
@@ -413,7 +424,8 @@ function tipOf(name: string, input: FooterInput): string | undefined {
 
 /** One control, sized from the label it draws. */
 function control(id: string, name: string, text: string, color: string, compactText?: string): FooterControl {
-  const full = { name, id, text, color, width: cells(text), panel: PANEL_LABELS[name] }
+  const panel = PANEL_LABELS[name]
+  const full = { name, id, text, color, width: cells(text), panel: panel === undefined ? undefined : labelCase(panel) }
   return compactText === undefined
     ? full
     : { ...full, compactText, compactWidth: cells(compactText) }

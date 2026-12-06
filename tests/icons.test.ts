@@ -59,7 +59,7 @@ describe("the footer with each icon set", () => {
     // 🧹 as a broom, in its own color, as Claude Code draws it.
     expect(named("nerd", "closeall")?.text).toBe(" \uede4  ")
     expect(named("nerd", "closeall")?.color).toBe("#ffa94d")
-    expect(named("nerd", "copy")?.panel).toBe("   copiar ")
+    expect(named("nerd", "copy")?.panel).toBe("   Copiar Selección ")
     // No emoji is left in what the footer draws.
     for (const control of nerd) expect(/[\u{1f000}-\u{1ffff}]/u.test(control.text)).toBe(false)
   })

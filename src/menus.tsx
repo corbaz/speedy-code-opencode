@@ -8,7 +8,7 @@
 
 import { For, Show, createSignal } from "solid-js"
 
-import { AGENT_COLOR, DISABLED_COLOR, LABEL_FILL, LABEL_TEXT, SESSIONS_COLOR, cells, fit, type FooterControl, type SpeechState } from "./footer"
+import { AGENT_COLOR, DISABLED_COLOR, LABEL_FILL, LABEL_TEXT, SESSIONS_COLOR, cells, fit, labelCase, type FooterControl, type SpeechState } from "./footer"
 import { sessionStamp, type SessionRow } from "./sessions"
 import type { AgentRow } from "./agents"
 import { clipParts, type HistoryClip } from "./history"
@@ -466,7 +466,7 @@ function HistoryMenu(props: { api: MenuApi }) {
       <Btn label={` ${name}`} color="#ffd43b" bold onPress={() => api.readSelection(row)} />
       <Show when={api.labels() && tipped() === row}>
         <box flexShrink={0} marginLeft={2}>
-          <Label text={` ${tip} `} color={LABEL_TEXT} bg={LABEL_FILL} bold />
+          <Label text={` ${labelCase(tip)} `} color={LABEL_TEXT} bg={LABEL_FILL} bold />
         </box>
       </Show>
     </box>
@@ -1191,9 +1191,9 @@ export function menuHeading(open: MenuName, settings: SpeedySettings): { title: 
     case "history":
       return { title: "📎 Audios", color: "#ffd43b" }
     case "texts":
-      return { title: "📥 Textos copiados", color: TEXTS_COLOR }
+      return { title: "📥 Historial De Textos", color: TEXTS_COLOR }
     case "copied":
-      return { title: "🖼️ Imágenes copiadas", color: COPIED_COLOR }
+      return { title: "🖼️ Historial De Imágenes", color: COPIED_COLOR }
     case "socials":
       return { title: "Redes sociales", color: "#f783ac" }
     case "sessions":

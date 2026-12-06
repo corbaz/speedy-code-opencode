@@ -55,7 +55,7 @@ import {
   type FileToolKind,
   type TreeRow,
 } from "./explorer"
-import { FOLDER_COLOR, cells, fit } from "./footer"
+import { FOLDER_COLOR, cells, fit, labelCase } from "./footer"
 import type { IconSet } from "./icons"
 import { Btn } from "./menus"
 
@@ -253,9 +253,9 @@ export function ExplorerPanel(props: { api: ExplorerPanelApi }) {
         {look.label()}
       </text>
       <Show when={api.labels() && tipped() === id}>
-        <box position="absolute" top={look.tipTop} left={cells(look.label()) - cells(` ${look.tip()} `)} zIndex={70} width={cells(` ${look.tip()} `)} flexShrink={0}>
+        <box position="absolute" top={look.tipTop} left={cells(look.label()) - cells(` ${labelCase(look.tip())} `)} zIndex={70} width={cells(` ${labelCase(look.tip())} `)} flexShrink={0}>
           <text wrapMode="none" selectable={false} fg={HOVER_TEXT} bg={TIP_FILL} attributes={BOLD}>
-            {` ${look.tip()} `}
+            {` ${labelCase(look.tip())} `}
           </text>
         </box>
       </Show>

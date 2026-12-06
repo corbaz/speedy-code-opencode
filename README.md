@@ -97,6 +97,7 @@ Palette commands mirror the main ones: `speedy-code: configuración`, `voces`,
   `JetBrainsMono NF` or `MesloLGS Nerd Font`, in their own settings. The setup installs both, and
   ⚙ → Instalación says whether they are there.
 - After 🖋️ (**Corregir Prompt**): ⏎ (**Enviar prompt**), ☰ (**Historial de Chats**), 🗜️ (compactar) and + (**Nuevo Chat**), in that order.
+- Every label (⚙ → Ver labels) and every name in the ⋯ panel has each word starting with a capital: **Repetir Audio**, **Compactar Chat**, **Copiar Selección**, **Pegar Del Portapapeles**, **Historial De Textos**, **Historial De Imágenes**, **Enviar Prompt**, **Historial De Chats**, **Nuevo Chat**, **Corregir Prompt**.
 - A dim bar `│` sets the footer's parts off: before the model, between the agent and the narrator, between the microphone
   and 🖋️, between + and 🔄, and between × and the folder; each goes with the control after it, shed with it.
 - After the exit, the footer shows the folder, home as `~`, and its git branch; a click on the folder
