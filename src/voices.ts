@@ -6,6 +6,9 @@
  * Pure: it reads the text `python -m edge_tts --list-voices` prints.
  */
 
+import { dirname, join } from "node:path"
+
+import { clipboardDir } from "./clipboard-history"
 import { LANGUAGE_CODES, languageName, type Picks, DEFAULT_VOICES } from "./settings"
 
 export interface Voice {
@@ -196,4 +199,9 @@ const VOICE_SAMPLES: Readonly<Record<string, readonly [female: (name: string) =>
 export function voiceSample(voice: Pick<Voice, "lang" | "name" | "gender">): string {
   const [female, male] = VOICE_SAMPLES[voice.lang] ?? VOICE_SAMPLES.es!
   return (voice.gender === "Male" ? male : female)(voice.name)
+}
+
+/** Where each voice's sample is kept once made: beside the clipboard's history, the folder Claude Code's mod uses too. */
+export function voicesDir(platform: string, home: string, localAppData = ""): string {
+  return join(dirname(clipboardDir(platform, home, localAppData)), "voices")
 }

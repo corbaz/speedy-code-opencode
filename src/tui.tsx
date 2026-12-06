@@ -85,7 +85,7 @@ import { sessionRowsOf } from "./sessions"
 import { agentRowsOf } from "./agents"
 import { FONT_FAMILIES } from "./settings"
 import { statusLine, type Run, type StatusLimit } from "./statusline"
-import { nameOf, narrationRequest, parseMics, parseVoices, voiceSample, type Voice } from "./voices"
+import { nameOf, narrationRequest, parseMics, parseVoices, voiceSample, voicesDir, type Voice } from "./voices"
 
 /** What the status line reads of a session, a message and a model: the host types do not resolve locally. */
 interface SessionShape {
@@ -1187,13 +1187,22 @@ export default Plugin.define({
      * history, and the voice narrating stays the one picked.
      */
     const sampleVoice = async (voice: Voice) => {
+      // Its ⏸, pressed while the sample is made or sounds, ends it.
+      if (sampling() === voice.value) {
+        sampleRun += 1
+        setSampling("")
+        await narration.stop()
+        return
+      }
       const mine = ++sampleRun
       // A narration still being written drops its text: the sample took its place.
       narrating += 1
       setSampling(voice.value)
       try {
         await stopClips()
-        await narration.narrate({ text: voiceSample(voice), voice: voice.value, isKept: false })
+        // Kept for good once made: the next ▶ of this voice says it at once, with nothing to make.
+        const keepIn = voicesDir(process.platform, homedir(), process.env.LOCALAPPDATA)
+        await narration.narrate({ text: voiceSample(voice), voice: voice.value, isKept: false, keepIn })
       } finally {
         if (mine === sampleRun) setSampling("")
       }

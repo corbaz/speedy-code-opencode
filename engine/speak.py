@@ -6,6 +6,8 @@ Reads NARRATOR_CONTROL while it plays: "pause" pauses it, "play" goes on from wh
 With NARRATOR_SAVE_AS set, the whole narration is joined into that file (history.py), stopped halfway or not.
 With NARRATOR_ONLY_MAKE=1 as well, nothing is played here: it says "made" once that file is whole and ends,
 and the mod plays the file in the viewer's popup.
+With NARRATOR_KEEP_IN set, the audio is kept in that folder for good instead of an hour in the temporary one:
+a voice's sample (its ▶ in the voice menu) is made once, and said from there after.
 
 The text is cut in up to five parts at sentence ends, all synthesized at once (tts.py): the first plays as
 soon as it is ready while the rest are still being made, and each plays after the one before.
@@ -90,11 +92,22 @@ def main() -> int:
     if control:
         remove_older(os.path.join(os.path.dirname(control), "control-*.txt"))
     remove_older(os.path.join(temp, "speedy-code-*"))
+    # Where the audio goes: the temporary folder, or NARRATOR_KEEP_IN for good. A part whose maker was ended
+    # halfway leaves its `.part` there: it goes an hour later.
+    store = temp
+    keep_in = os.environ.get("NARRATOR_KEEP_IN", "")
+    if keep_in:
+        try:
+            os.makedirs(keep_in, exist_ok=True)
+            store = keep_in
+            remove_older(os.path.join(store, "speedy-code-*.part"))
+        except OSError:
+            store = temp
 
     parts = parts_of(text)
     # The audio is kept for an hour, named by its voice, rate and text: saying it again reuses it.
     key = hashlib.sha256(f"{voice}|{rate}|{text}".encode("utf-8")).hexdigest()[:16].upper()
-    prefix = os.path.join(temp, f"speedy-code-{key}")
+    prefix = os.path.join(store, f"speedy-code-{key}")
     audios = [f"{prefix}-{index}.mp3" for index in range(len(parts))]
     is_kept = all(os.path.exists(audio) for audio in audios)
 

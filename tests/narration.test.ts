@@ -215,6 +215,12 @@ describe("Narration", () => {
     expect(asked).toBe(0)
     expect(speaker.state.request?.savePath).toBeUndefined()
     expect(speaker.state.request?.text).toBe("Hola, soy la voz de Jorge")
+    // Kept for good where it is asked: the engine is told the folder, and says it from there after.
+    await narration.narrate({ text: "Hola", voice: "x", isKept: false, keepIn: "/data/voices" })
+    expect(speaker.state.request?.keepIn).toBe("/data/voices")
+    const command = speakCommand({ platform: "darwin", root: "/p", python: "/py", request: { text: "Hola", voice: "x", speed: 1.3, controlPath: "c", keepIn: "/data/voices" } })
+    expect(command.env.NARRATOR_KEEP_IN).toBe("/data/voices")
+    expect(speakCommand({ platform: "darwin", root: "/p", python: "/py", request: { text: "Hola", voice: "x", speed: 1.3, controlPath: "c" } }).env.NARRATOR_KEEP_IN).toBeUndefined()
   })
 
   test("pauses and goes on through the control file", async () => {

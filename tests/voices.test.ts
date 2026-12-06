@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { join } from "node:path"
 
 import { DEFAULT_PICKS } from "../src/settings"
 import {
@@ -11,6 +12,7 @@ import {
   parseMics,
   parseVoices,
   voiceSample,
+  voicesDir,
   voiceTitle,
 } from "../src/voices"
 
@@ -141,5 +143,10 @@ describe("voiceSample", () => {
     expect(voiceSample({ lang: "it", name: "Elsa", gender: "Female" })).toBe("Ciao, sono la voce di Elsa e sarò la tua narratrice.")
     // A language it has no sentence for says the Spanish one.
     expect(voiceSample({ lang: "xx", name: "Ana", gender: "Female" })).toBe("Hola, soy la voz de Ana y seré tu narradora.")
+  })
+
+  test("the samples are kept beside the clipboard's history, where Claude Code's mod keeps them too", () => {
+    expect(voicesDir("win32", "C:/Users/ana", "C:/Users/ana/AppData/Local")).toBe(join("C:/Users/ana/AppData/Local", "speedy-code", "voices"))
+    expect(voicesDir("darwin", "/Users/ana")).toBe(join("/Users/ana", "Library", "Application Support", "speedy-code", "voices"))
   })
 })

@@ -390,10 +390,15 @@ function VoiceMenu(props: { api: MenuApi }) {
                     const isCurrent = () => voice.value === view().current
                     return (
                       <box flexDirection="row" flexShrink={0}>
-                        {/* Left of each voice its ▶: a press says the voice's sample, green while it sounds. */}
+                        {/* Left of each voice its ▶ in green: a press says the voice's sample. From the press until it
+                            ends, while it is made and while it sounds, a yellow ⏸ that ends it, as the footer's are. */}
                         <box flexShrink={0} onMouseUp={() => api.sampleVoice(voice)}>
-                          {/* Two cells either way: ▶ after a blank, or its glyph, which brings the blank it spills over. */}
-                          <Label text={menuIcons() === "nerd" ? "▶" : " ▶"} bold color={api.sampling() === voice.value ? "#51cf66" : view().color} />
+                          {/* Two cells either way: the sign after a blank, or its glyph, which brings the blank it spills over. */}
+                          <Label
+                            text={`${menuIcons() === "nerd" ? "" : " "}${api.sampling() === voice.value ? "⏸︎" : "▶"}`}
+                            bold
+                            color={api.sampling() === voice.value ? "#ffd43b" : "#51cf66"}
+                          />
                         </box>
                         <box flexDirection="row" flexShrink={0} onMouseUp={() => api.pickVoice(voice)}>
                           <Label

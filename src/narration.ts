@@ -42,6 +42,8 @@ export interface SpeakRequest {
   readonly savePath?: string
   /** Made and kept, not played: the engine says `made` once the file is whole, and it is played in the popup. */
   readonly isOnlyMade?: boolean
+  /** A folder the audio is kept in for good, not an hour: a voice's sample is made once (NARRATOR_KEEP_IN). */
+  readonly keepIn?: string
 }
 
 /** The engine under way: its output and the way to end it. */
@@ -124,6 +126,7 @@ export function speakCommand(input: {
   }
   if (request.savePath) env.NARRATOR_SAVE_AS = request.savePath
   if (request.isOnlyMade) env.NARRATOR_ONLY_MAKE = "1"
+  if (request.keepIn) env.NARRATOR_KEEP_IN = request.keepIn
 
   return { argv, env }
 }
@@ -169,6 +172,8 @@ export class Narration {
     readonly isOnlyMade?: boolean
     /** False for a voice's sample (▶ in the voice menu): spoken, never kept in the history. */
     readonly isKept?: boolean
+    /** Where its audio is kept for good, for a voice's sample: said from there after. */
+    readonly keepIn?: string
   }): Promise<boolean> {
     const text = input.text.trim().slice(0, MAX_TEXT)
     if (!text || !input.voice) {
@@ -183,7 +188,15 @@ export class Narration {
       start: (control) => {
         const savePath = input.isKept === false ? undefined : this.#options.savePath({ text, voice: input.voice })
         isOnlyMade = input.isOnlyMade === true && savePath !== undefined
-        return this.#options.speak({ text, voice: input.voice, speed: SPEED, controlPath: control, savePath, isOnlyMade })
+        return this.#options.speak({
+          text,
+          voice: input.voice,
+          speed: SPEED,
+          controlPath: control,
+          savePath,
+          isOnlyMade,
+          ...(input.keepIn ? { keepIn: input.keepIn } : {}),
+        })
       },
     })
     return isOnlyMade

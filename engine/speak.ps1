@@ -4,6 +4,8 @@
 # With NARRATOR_SAVE_AS set, the whole narration is joined into that file (history.py), stopped halfway or not.
 # With NARRATOR_ONLY_MAKE=1 as well, nothing is played here: it says "made" once that file is whole and ends,
 # and the mod plays the file in the viewer's popup.
+# With NARRATOR_KEEP_IN set, the audio is kept in that folder for good instead of an hour in the temporary one:
+# a voice's sample (its ▶ in the voice menu) is made once, and said from there after.
 #
 # The text is cut in up to five parts at sentence ends, all synthesized at once: the first plays as soon
 # as it is ready while the rest are still being made, and each plays after the one before.
@@ -29,6 +31,18 @@ if ($control) {
     Remove-Item -Force -ErrorAction SilentlyContinue
 }
 $temp = [IO.Path]::GetTempPath()
+# Where the audio goes: the temporary folder, or NARRATOR_KEEP_IN for good. A part whose maker was ended
+# halfway leaves its `.part` there: it goes an hour later.
+$store = $temp
+if ($env:NARRATOR_KEEP_IN) {
+  try {
+    [void](New-Item -ItemType Directory -Force -Path $env:NARRATOR_KEEP_IN)
+    $store = $env:NARRATOR_KEEP_IN
+    Get-ChildItem -LiteralPath $store -Filter 'speedy-code-*.part' -ErrorAction SilentlyContinue |
+      Where-Object { $_.LastWriteTime -lt (Get-Date).AddHours(-1) } |
+      Remove-Item -Force -ErrorAction SilentlyContinue
+  } catch { $store = $temp }
+}
 # The mod's own Python environment (NARRATOR_PYTHON), else whatever python the PATH finds.
 $python = if ($env:NARRATOR_PYTHON -and (Test-Path -LiteralPath $env:NARRATOR_PYTHON)) { $env:NARRATOR_PYTHON } else { (Get-Command python).Source }
 # Where a finished narration is kept for the history menu, if the caller asks: its file name, whole.
@@ -52,7 +66,7 @@ if ($part) { $parts.Add($part) }
 # sessions narrating at once never share a file.
 $sha = [Security.Cryptography.SHA256]::Create()
 $key = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes("$voice|$rate|$text"))).Replace('-', '').Substring(0, 16)
-$audios = @(0..($parts.Count - 1) | ForEach-Object { Join-Path $temp "speedy-code-$key-$_.mp3" })
+$audios = @(0..($parts.Count - 1) | ForEach-Object { Join-Path $store "speedy-code-$key-$_.mp3" })
 $isKept = @($audios | Where-Object { -not (Test-Path -LiteralPath $_) }).Count -eq 0
 
 # Python started by Windows itself, hidden, with these arguments: not this process's child, so it outlives a
@@ -74,7 +88,7 @@ try {
       $textFiles += "`"$textFile`""
     }
     # One process makes them all: the first alone, then the rest at once while it plays.
-    $arguments = @("`"$PSScriptRoot\tts.py`"", $voice, $rate, "`"$(Join-Path $temp "speedy-code-$key")`"") + $textFiles
+    $arguments = @("`"$PSScriptRoot\tts.py`"", $voice, $rate, "`"$(Join-Path $store "speedy-code-$key")`"") + $textFiles
     # A narration that is kept is made apart from this process, so a stop that ends it and what it started
     # leaves the maker to finish.
     $maker = if ($saveAs) { Start-Apart $arguments } else { Start-Process -FilePath $python -ArgumentList $arguments -WindowStyle Hidden -PassThru }
