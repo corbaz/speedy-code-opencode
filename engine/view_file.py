@@ -147,6 +147,9 @@ class Popup:
         self._siblings = readers.siblings(path) if is_browsed else []
         self._at = next((index for index, one in enumerate(self._siblings) if os.path.normcase(one) == os.path.normcase(os.path.abspath(path))), 0)
         self._doc['siblings'] = len(self._siblings) > 1
+        # A sound among others may come to a narration: room for Resumen from the start, as a narration has.
+        if self._doc['siblings'] and self._doc['kind'] == 'audio' and not self._doc.get('narration'):
+            self._doc['width'] += 100
 
     # ---- What the file is -------------------------------------------------------------------------------
 
