@@ -430,6 +430,12 @@
         if (!made || !made.ok) return refuse(made && made.why === 'none' ? 'Para verlo hace falta ffmpeg (brew install ffmpeg).' : '')
         failed.classList.add('hidden')
         failed.classList.remove('converting')
+        // A video of the explorer's took the place of the one that could not play: its name is the new one's.
+        if (made.name) {
+          doc.name = made.name
+          $('title').textContent = made.name
+          setTopLine()
+        }
         player.src = `${base}/played`
         media.playing = true
         mark()

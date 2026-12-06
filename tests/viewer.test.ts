@@ -108,6 +108,9 @@ describe("what the viewer says reaches the prompt", () => {
     // An arrow of the popup showed another file of the folder: `viewing` and its path.
     reader.push(`viewing ${Buffer.from("C:\\Fotos\\año 2.png").toString("base64")}\r\nviewing !!!\r\n`)
     expect(said.slice(3)).toEqual([{ kind: "viewing", path: "C:\\Fotos\\año 2.png" }])
+    // A video made again in place of the one that did not play: `replaced`, the old path and the new one.
+    reader.push(`replaced ${Buffer.from("C:\\V\\a.webm").toString("base64")} ${Buffer.from("C:\\V\\a.mp4").toString("base64")}\r\nreplaced !!! x\r\n`)
+    expect(said.slice(4)).toEqual([{ kind: "viewing", path: "C:\\V\\a.mp4", was: "C:\\V\\a.webm" }])
   })
 })
 

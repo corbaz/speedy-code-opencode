@@ -2517,6 +2517,37 @@ try {
       $mediaParts.Media.Playing = $false
       $mediaParts.Play.Text = [string][char]0xE768
     }
+    # A video of the explorer's (SPEEDY_SIBLINGS is 1) made again takes the place of the one Windows could not
+    # play, in its folder: the made one goes there as an .mp4 of the same name, and the other to the Recycle Bin,
+    # where it can be got back, so it plays at once from then on. Where an .mp4 of that name is another file, or
+    # the old one cannot go, both stay as they were. It says `replaced`, the old path and the new one, each in
+    # Base64 (UTF-8), apart by a space, for the explorer to show the folder as it is now.
+    function Set-Converted {
+      if ($env:SPEEDY_SIBLINGS -ne '1' -or $kind -ne 'video') { return }
+      $old = $path
+      $new = [IO.Path]::ChangeExtension($old, '.mp4')
+      $isSame = [string]::Equals($old, $new, [StringComparison]::OrdinalIgnoreCase)
+      if (-not $isSame -and (Test-Path -LiteralPath $new)) { return }
+      try {
+        Add-Type -AssemblyName Microsoft.VisualBasic
+        if ($isSame) {
+          [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($old, 'OnlyErrorDialogs', 'SendToRecycleBin')
+          if (Test-Path -LiteralPath $old) { return }
+          Copy-Item -LiteralPath $remade.File -Destination $new -ErrorAction Stop
+        } else {
+          Copy-Item -LiteralPath $remade.File -Destination $new -ErrorAction Stop
+          try { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($old, 'OnlyErrorDialogs', 'SendToRecycleBin') } catch { }
+          if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $new -Force -ErrorAction SilentlyContinue; return }
+        }
+      } catch { return }
+      $script:path = $new
+      $script:fileName = [IO.Path]::GetFileName($new)
+      $script:extension = '.mp4'
+      if ($siblings.Count -gt 0) { $script:siblings[$siblingAt] = $new }
+      $title.Text = " $fileName "
+      Set-TopLine
+      try { Say ('replaced ' + [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($old)) + ' ' + [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($new))) } catch { }
+    }
     $remaking = New-Object System.Windows.Forms.Timer
     $remaking.Interval = 200
     $remaking.Add_Tick({
@@ -2531,6 +2562,7 @@ try {
       $mediaParts.Play.Text = [string][char]0xE769
       $player.Play()
       $player.SpeedRatio = $mediaParts.Media.Speed
+      Set-Converted
     })
     $player.Add_MediaFailed({
       $why = if ($_.ErrorException) { $_.ErrorException.Message } else { '' }
@@ -2542,6 +2574,13 @@ try {
         $ffmpeg = @((Join-Path $env:USERPROFILE '.claude\speedy-code\bin\ffmpeg.exe'), (Join-Path $env:USERPROFILE '.config\opencode\speedy-code\bin\ffmpeg.exe')) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
       }
       if (-not $ffmpeg) { Show-MediaRefusal (T 'Para verlo hace falta ffmpeg.'); return }
+      # What a popup made before and could not let go of (it was ended, not closed) goes now: one whose program is gone.
+      foreach ($stale in @(Get-ChildItem -LiteralPath ([IO.Path]::GetTempPath()) -Filter 'speedy-code-played-*' -File -ErrorAction SilentlyContinue)) {
+        $owner = 0
+        if ([int]::TryParse(([IO.Path]::GetFileNameWithoutExtension($stale.Name) -replace '^speedy-code-played-', ''), [ref]$owner) -and -not (Get-Process -Id $owner -ErrorAction SilentlyContinue)) {
+          Remove-Item -LiteralPath $stale.FullName -Force -ErrorAction SilentlyContinue
+        }
+      }
       $remade.File = Join-Path ([IO.Path]::GetTempPath()) ("speedy-code-played-$PID" + $(if ($kind -eq 'video') { '.mp4' } else { '.m4a' }))
       Remove-Item -LiteralPath $remade.File -Force -ErrorAction SilentlyContinue
       $picture = if ($kind -eq 'video') { '-c:v libx264 -preset veryfast -crf 22 -pix_fmt yuv420p' } else { '-vn' }

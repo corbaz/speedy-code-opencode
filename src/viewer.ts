@@ -128,13 +128,18 @@ export type ViewerSaid =
   | { kind: "mention"; text: string }
   | { kind: "saved"; path: string }
   | { kind: "save-failed" }
-  | { kind: "viewing"; path: string }
+  | { kind: "viewing"; path: string; was?: string }
 
 /**
  * One line the viewer said, read: `copied` and `attach` ask something of the prompt, `saved` and `save-failed`
- * tell of Guardar, `viewing` of the file an arrow showed, the rest nothing.
+ * tell of Guardar, `viewing` of the file an arrow showed, `replaced` of a video made again in place of the one
+ * that did not play (the old path, then the new one: `was` and `path`), the rest nothing.
  */
 export function viewerSaid(line: string): ViewerSaid | undefined {
+  if (line.startsWith("replaced ")) {
+    const [was, path] = line.slice("replaced ".length).trim().split(" ").map(fromBase64Utf8)
+    return was && path ? { kind: "viewing", path, was } : undefined
+  }
   if (line.startsWith("viewing ")) {
     const path = fromBase64Utf8(line.slice("viewing ".length))
     return path ? { kind: "viewing", path } : undefined

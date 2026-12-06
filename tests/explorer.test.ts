@@ -280,7 +280,7 @@ function fakeIO(tree: typeof TREE = TREE) {
   const toasts: string[] = []
   const held: boolean[] = []
   let shown: (isShown: boolean) => void = () => {}
-  let viewing: ((path: string) => void) | undefined
+  let viewing: ((path: string, was?: string) => void) | undefined
   // The prompt as the person left it: what is inserted lands at its end, where the cursor is.
   const prompt = { text: "mirá este" }
   const existing = new Set<string>()
@@ -791,6 +791,23 @@ describe("each file's tools", () => {
     // The popup says the file by its own path, with backslashes.
     fake.arrowed()?.("C:\\Users\\test\\proyectos\\app.exe")
     expect(explorer.state().viewed).toBe("c:/users/test/proyectos/app.exe")
+  })
+
+  test("a video the popup made again in place of the one that did not play: the folder is read again, the new one marked and selected", async () => {
+    const tree = { ...TREE }
+    const fake = fakeIO(tree)
+    const explorer = createExplorer(fake.io, "win32")
+    await explorer.open("C:\\Users\\test\\proyectos")
+    explorer.pick(NOTAS)
+    explorer.pressFile(NOTAS)
+    fake.shown(true)
+    tree["C:/Users/test/proyectos"] = [{ name: "facturas", kind: "dir" }, { name: "notas.mp4", kind: "file" }]
+    // The popup says the old path, then the new one, by their own paths.
+    fake.arrowed()?.("C:\\Users\\test\\proyectos\\notas.mp4", "C:\\Users\\test\\proyectos\\notas.txt")
+    await new Promise((done) => setTimeout(done, 20))
+    const labels = treeRows(explorer.state()).map(rowLabel)
+    expect([labels.includes("          notas.mp4"), labels.includes("          notas.txt")]).toEqual([true, false])
+    expect([explorer.state().viewed, explorer.state().picked]).toEqual(["c:/users/test/proyectos/notas.mp4", "C:/Users/test/proyectos/notas.mp4"])
   })
 
   test("‖ pausar holds a search that runs, and ▶ seguir lets it go on from where it was", async () => {

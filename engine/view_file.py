@@ -116,6 +116,18 @@ class NoPopup(Exception):
     """A file this popup has no reader for, which Quick Look draws (an old .ppt, an .xls)."""
 
 
+def to_trash(path):
+    """A file to the person's Trash, under a name of its own when one is there already, as the explorer's 🗑 sends
+    it; OSError when it cannot go (another disk, say)."""
+    folder = os.path.expanduser('~/.Trash')
+    name = os.path.basename(path)
+    target = os.path.join(folder, name)
+    if os.path.lexists(target):
+        stem, extension = os.path.splitext(name)
+        target = os.path.join(folder, stem + time.strftime(' %H.%M.%S') + extension)
+    os.rename(path, target)
+
+
 class Popup:
     """What the popup shows of one file, and the page's side of it: what view_file.html asks and says."""
 
@@ -566,8 +578,41 @@ class Popup:
                 continue
             if done.returncode == 0 and os.path.isfile(target) and os.path.getsize(target) > 0:
                 self._played = target
-                return {'ok': True}
+                return {'ok': True, 'name': self._replace_original()}
         return {'ok': False, 'why': 'failed'}
+
+    def _replace_original(self):
+        """A video of the explorer's (SPEEDY_SIBLINGS is 1) made again takes the place of the one macOS could not
+        play, in its folder: the made one goes there as an .mp4 of the same name, and the other to the Trash, where
+        it can be got back, so it plays at once from then on. Where an .mp4 of that name is another file, or the
+        old one cannot go, both stay as they were. It says `replaced`, the old path and the new one, each in
+        Base64 (UTF-8), apart by a space, and answers the new name; empty when nothing changed."""
+        if os.environ.get('SPEEDY_SIBLINGS') != '1' or self._doc['kind'] != 'video':
+            return ''
+        old = os.path.abspath(self._path)
+        new = os.path.splitext(old)[0] + '.mp4'
+        is_same = old.lower() == new.lower()
+        if not is_same and os.path.lexists(new):
+            return ''
+        try:
+            if is_same:
+                to_trash(old)
+                shutil.copyfile(self._played, new)
+            else:
+                shutil.copyfile(self._played, new)
+                try:
+                    to_trash(old)
+                except OSError:
+                    os.remove(new)
+                    return ''
+        except OSError:
+            return ''
+        self._path = new
+        if self._siblings:
+            self._siblings[self._at] = new
+        name = self._doc['name'] = os.path.basename(new)
+        popup.say('replaced ' + base64.b64encode(old.encode('utf-8')).decode('ascii') + ' ' + base64.b64encode(new.encode('utf-8')).decode('ascii'))
+        return name
 
     def summary(self):
         """Resumen: the narration's points, asked of Groq by polish.py --summary once, then shown in a popup of

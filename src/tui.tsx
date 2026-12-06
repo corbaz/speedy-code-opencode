@@ -1651,7 +1651,7 @@ export default Plugin.define({
       control = "",
       onShown?: (isShown: boolean) => void,
       saveAs = "",
-      onViewing?: (path: string) => void,
+      onViewing?: (path: string, was?: string) => void,
     ) => {
       tellPlace()
       // The popup says `shown` once it is up; ended before that, it never was.
@@ -1691,7 +1691,7 @@ export default Plugin.define({
           if (said.kind === "save-failed") return toast("no pude guardar la captura", "error")
           if (said.kind === "mention") return void insertInPrompt(said.text, " ")
           // An arrow showed another of the folder's: the explorer marks it.
-          if (said.kind === "viewing") return onViewing?.(said.path)
+          if (said.kind === "viewing") return onViewing?.(said.path, said.was)
           const field = promptField()
           if (field?.insertText) field.insertText(said.text)
           else void typeIntoPrompt(said.text)
