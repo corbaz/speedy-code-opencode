@@ -908,7 +908,9 @@ $path = $env:SPEEDY_FILE
 try { $path = [IO.Path]::GetFullPath($path) } catch { }
 $fileName = [IO.Path]::GetFileName($path)
 $extension = [IO.Path]::GetExtension($path).ToLowerInvariant()
-$imageTypes = @('.png', '.jpg', '.jpeg', '.gif', '.bmp', '.ico', '.tif', '.tiff')
+$imageTypes = @('.png', '.jpg', '.jpeg', '.jfif', '.gif', '.bmp', '.ico', '.tif', '.tiff',
+  # Those Windows does not read by itself: ffmpeg makes them again as a PNG.
+  '.webp', '.avif', '.heic', '.heif')
 $audioTypes = @('.mp3', '.mpa', '.mp2', '.wav', '.m4a', '.aac', '.wma', '.ogg', '.oga', '.opus', '.flac', '.aif', '.aiff', '.mid', '.midi',
   # Those Windows does not play by itself: ffmpeg makes them again as one it does.
   '.m4b', '.mka', '.weba', '.ac3', '.eac3', '.dts', '.amr', '.ape', '.wv', '.tta', '.mpc', '.spx', '.caf', '.au', '.aifc', '.ra')
@@ -942,6 +944,77 @@ if ($env:SPEEDY_SIBLINGS -eq '1' -and $kind -in @('image', 'audio', 'video')) {
       Where-Object { -not $_.Name.StartsWith('.') -and $kinds[$_.Extension.ToLowerInvariant()] -eq $kind } | Sort-Object $byName | ForEach-Object { $_.FullName })
     for ($i = 0; $i -lt $siblings.Count; $i++) { if ($siblings[$i] -eq $path) { $siblingAt = $i; break } }
   } catch { $siblings = @() }
+}
+
+# ---- What Windows does not read or play as it is -----------------------------------------------------------
+# ffmpeg makes it again: the one on the PATH, or the one the setup put beside the mod's own Python, in Claude
+# Code's folder or OpenCode's. None: $null.
+function Find-Ffmpeg {
+  $found = (Get-Command ffmpeg -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+  if ($found) { return $found }
+  @((Join-Path $env:USERPROFILE '.claude\speedy-code\bin\ffmpeg.exe'), (Join-Path $env:USERPROFILE '.config\opencode\speedy-code\bin\ffmpeg.exe')) |
+    Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+}
+
+# A file of the explorer's (SPEEDY_SIBLINGS is 1) made again takes the place of the one Windows could not read
+# or play, in its folder: the made one goes there under the same name with the type it has now (`type`, .png,
+# .mp4 or .m4a), and the other to the Recycle Bin, where it can be got back, so it opens at once from then on.
+# Where a file of the new name is another one, or the old one cannot go, both stay as they were: ''. Otherwise
+# the new path; the folder's others know it, and it says `replaced`, the old path and the new one, each in
+# Base64 (UTF-8), apart by a space, for the explorer to show the folder as it is now.
+function Set-Replaced([string]$old, [string]$made, [string]$type) {
+  if ($env:SPEEDY_SIBLINGS -ne '1') { return '' }
+  $new = [IO.Path]::ChangeExtension($old, $type)
+  $isSame = [string]::Equals($old, $new, [StringComparison]::OrdinalIgnoreCase)
+  if (-not $isSame -and (Test-Path -LiteralPath $new)) { return '' }
+  try {
+    Add-Type -AssemblyName Microsoft.VisualBasic
+    if ($isSame) {
+      [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($old, 'OnlyErrorDialogs', 'SendToRecycleBin')
+      if (Test-Path -LiteralPath $old) { return '' }
+      Copy-Item -LiteralPath $made -Destination $new -ErrorAction Stop
+    } else {
+      Copy-Item -LiteralPath $made -Destination $new -ErrorAction Stop
+      try { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($old, 'OnlyErrorDialogs', 'SendToRecycleBin') } catch { }
+      if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $new -Force -ErrorAction SilentlyContinue; return '' }
+    }
+  } catch { return '' }
+  for ($i = 0; $i -lt $script:siblings.Count; $i++) {
+    if ([string]::Equals($script:siblings[$i], $old, [StringComparison]::OrdinalIgnoreCase)) { $script:siblings[$i] = $new }
+  }
+  try { Say ('replaced ' + [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($old)) + ' ' + [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($new))) } catch { }
+  return $new
+}
+
+# A picture read into memory, not with FromFile, which holds the file till the popup closes. One Windows does
+# not read (WebP, AVIF, HEIC) is made again as a PNG by ffmpeg, and that is the one shown; a still one takes the
+# old one's place in its folder (see Set-Replaced), a moving one stays as it is. `pictureFile` is where it was
+# read from at last: the file, or the PNG in its place. $null: neither Windows nor ffmpeg could read it.
+$pictureFile = ''
+function Read-Picture([string]$file) {
+  $script:pictureFile = $file
+  try { return [System.Drawing.Image]::FromStream((New-Object System.IO.MemoryStream(, [System.IO.File]::ReadAllBytes($file)))) } catch { }
+  $ffmpeg = Find-Ffmpeg
+  if (-not $ffmpeg) { return $null }
+  # Its first two frames: a second one is a picture that moves.
+  $made = Join-Path ([IO.Path]::GetTempPath()) "speedy-code-picture-$PID"
+  Remove-Item -LiteralPath $made -Recurse -Force -ErrorAction SilentlyContinue
+  $null = New-Item -ItemType Directory -Path $made -Force
+  try {
+    $maker = Start-Process -FilePath $ffmpeg -ArgumentList "-y -v error -i `"$file`" -frames:v 2 `"$made\%d.png`"" -WindowStyle Hidden -PassThru
+    $null = $maker.Handle
+    if (-not $maker.WaitForExit(30000)) { try { $maker.Kill() } catch { }; return $null }
+    $first = Join-Path $made '1.png'
+    if (-not (Test-Path -LiteralPath $first)) { return $null }
+    try { $picture = [System.Drawing.Image]::FromStream((New-Object System.IO.MemoryStream(, [System.IO.File]::ReadAllBytes($first)))) } catch { return $null }
+    if (-not (Test-Path -LiteralPath (Join-Path $made '2.png'))) {
+      $new = Set-Replaced $file $first '.png'
+      if ($new) { $script:pictureFile = $new }
+    }
+    return $picture
+  } finally {
+    Remove-Item -LiteralPath $made -Recurse -Force -ErrorAction SilentlyContinue
+  }
 }
 
 # The frame's widths, in pixels, as view.ps1 has them.
@@ -2234,8 +2307,16 @@ try {
     $views['Text'] = New-SourceBox $info $false
     $inner = Get-FitSize $info
   } elseif ($kind -eq 'image') {
-    # Read into memory, not with FromFile, which holds the file till the popup closes.
-    $image = [System.Drawing.Image]::FromStream((New-Object System.IO.MemoryStream(, [System.IO.File]::ReadAllBytes($path))))
+    $image = Read-Picture $path
+    if (-not $image) {
+      throw $(if (Find-Ffmpeg) { T 'Windows no lee esta imagen, y ffmpeg tampoco pudo convertirla.' } else { T 'Windows no lee esta imagen; para verla hace falta ffmpeg.' })
+    }
+    # Made again as a PNG in its place: the popup is that one's.
+    if ($pictureFile -ne $path) {
+      $path = $pictureFile
+      $fileName = [IO.Path]::GetFileName($path)
+      $extension = '.png'
+    }
     $disposables += $image
     $scale = [Math]::Min(1.0, [Math]::Min($room.Width / $image.Width, $room.Height / $image.Height))
     $picture = New-Object System.Windows.Forms.PictureBox
@@ -2517,36 +2598,16 @@ try {
       $mediaParts.Media.Playing = $false
       $mediaParts.Play.Text = [string][char]0xE768
     }
-    # A video of the explorer's (SPEEDY_SIBLINGS is 1) made again takes the place of the one Windows could not
-    # play, in its folder: the made one goes there as an .mp4 of the same name, and the other to the Recycle Bin,
-    # where it can be got back, so it plays at once from then on. Where an .mp4 of that name is another file, or
-    # the old one cannot go, both stay as they were. It says `replaced`, the old path and the new one, each in
-    # Base64 (UTF-8), apart by a space, for the explorer to show the folder as it is now.
+    # A video or a sound of the explorer's made again takes the place of the one Windows could not play, in its
+    # folder, as an .mp4 or an .m4a of the same name (see Set-Replaced): the popup is that one's from then on.
     function Set-Converted {
-      if ($env:SPEEDY_SIBLINGS -ne '1' -or $kind -ne 'video') { return }
-      $old = $path
-      $new = [IO.Path]::ChangeExtension($old, '.mp4')
-      $isSame = [string]::Equals($old, $new, [StringComparison]::OrdinalIgnoreCase)
-      if (-not $isSame -and (Test-Path -LiteralPath $new)) { return }
-      try {
-        Add-Type -AssemblyName Microsoft.VisualBasic
-        if ($isSame) {
-          [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($old, 'OnlyErrorDialogs', 'SendToRecycleBin')
-          if (Test-Path -LiteralPath $old) { return }
-          Copy-Item -LiteralPath $remade.File -Destination $new -ErrorAction Stop
-        } else {
-          Copy-Item -LiteralPath $remade.File -Destination $new -ErrorAction Stop
-          try { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($old, 'OnlyErrorDialogs', 'SendToRecycleBin') } catch { }
-          if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $new -Force -ErrorAction SilentlyContinue; return }
-        }
-      } catch { return }
+      $new = Set-Replaced $path $remade.File $(if ($kind -eq 'video') { '.mp4' } else { '.m4a' })
+      if (-not $new) { return }
       $script:path = $new
       $script:fileName = [IO.Path]::GetFileName($new)
-      $script:extension = '.mp4'
-      if ($siblings.Count -gt 0) { $script:siblings[$siblingAt] = $new }
+      $script:extension = [IO.Path]::GetExtension($new).ToLowerInvariant()
       $title.Text = " $fileName "
       Set-TopLine
-      try { Say ('replaced ' + [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($old)) + ' ' + [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($new))) } catch { }
     }
     $remaking = New-Object System.Windows.Forms.Timer
     $remaking.Interval = 200
@@ -2568,11 +2629,7 @@ try {
       $why = if ($_.ErrorException) { $_.ErrorException.Message } else { '' }
       if ($remade.IsTried) { Show-MediaRefusal $why; return }
       $remade.IsTried = $true
-      $ffmpeg = (Get-Command ffmpeg -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
-      # With none on the PATH, the one the setup put beside the mod's own Python, in Claude Code's folder or OpenCode's.
-      if (-not $ffmpeg) {
-        $ffmpeg = @((Join-Path $env:USERPROFILE '.claude\speedy-code\bin\ffmpeg.exe'), (Join-Path $env:USERPROFILE '.config\opencode\speedy-code\bin\ffmpeg.exe')) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
-      }
+      $ffmpeg = Find-Ffmpeg
       if (-not $ffmpeg) { Show-MediaRefusal (T 'Para verlo hace falta ffmpeg.'); return }
       # What a popup made before and could not let go of (it was ended, not closed) goes now: one whose program is gone.
       foreach ($stale in @(Get-ChildItem -LiteralPath ([IO.Path]::GetTempPath()) -Filter 'speedy-code-played-*' -File -ErrorAction SilentlyContinue)) {
@@ -2584,7 +2641,9 @@ try {
       $remade.File = Join-Path ([IO.Path]::GetTempPath()) ("speedy-code-played-$PID" + $(if ($kind -eq 'video') { '.mp4' } else { '.m4a' }))
       Remove-Item -LiteralPath $remade.File -Force -ErrorAction SilentlyContinue
       $picture = if ($kind -eq 'video') { '-c:v libx264 -preset veryfast -crf 22 -pix_fmt yuv420p' } else { '-vn' }
-      $remade.Maker = Start-Process -FilePath $ffmpeg -ArgumentList "-y -v error -i `"$path`" $picture -c:a aac -b:a 160k -movflags +faststart `"$($remade.File)`"" -WindowStyle Hidden -PassThru
+      # Its channels as AAC takes them: a sound whose channels have no layout said (TTA's, say) has one given.
+      $soundArgs = '-af "aformat=channel_layouts=mono|stereo|5.1|7.1" -c:a aac -b:a 160k'
+      $remade.Maker = Start-Process -FilePath $ffmpeg -ArgumentList "-y -v error -i `"$path`" $picture $soundArgs -movflags +faststart `"$($remade.File)`"" -WindowStyle Hidden -PassThru
       # Its handle is taken now: without it, how it ended is not known once it has.
       $null = $remade.Maker.Handle
       $gap = if ($kind -eq 'audio') { "`r`n" } else { "`r`n`r`n" }
@@ -3273,8 +3332,9 @@ function Show-Sibling([int]$step) {
   $script:siblingAt = ($siblingAt + $step + $siblings.Count) % $siblings.Count
   $file = $siblings[$siblingAt]
   if ($kind -eq 'image') {
-    try { $shown = [System.Drawing.Image]::FromStream((New-Object System.IO.MemoryStream(, [System.IO.File]::ReadAllBytes($file)))) } catch { $shown = $null }
+    try { $shown = Read-Picture $file } catch { $shown = $null }
     if (-not $shown) { return }
+    $file = $pictureFile
     $before = $image
     $picture.Image = $shown
     $script:image = $shown

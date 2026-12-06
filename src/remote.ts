@@ -130,13 +130,14 @@ export function withRemotes(io: ExplorerIO, runner: RemoteRunner, platform: stri
       const kind = await kindOf(remote.host, remote.path)
       return kind === "dir" || kind === "file"
     },
-    view(path, onShown, onViewing) {
+    view(path, onShown, onViewing, onClosed) {
       const remote = remoteOf(path)
       // A file of another machine is a copy here, among none of its folder's: no arrows.
-      if (!remote) return io.view(path, onShown, onViewing)
+      if (!remote) return io.view(path, onShown, onViewing, onClosed)
       void fetched(remote.host, remote.path).then((file) => {
-        if (file) return io.view(file, onShown)
+        if (file) return io.view(file, onShown, undefined, onClosed)
         onShown?.(false)
+        onClosed?.()
         io.toast(`no pude traer ${nameOf(remote.path)} de ${remote.host}.`, true)
       })
     },

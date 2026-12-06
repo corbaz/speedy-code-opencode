@@ -2,8 +2,9 @@ r"""Finds the files of a disk whose names match a pattern, for the explorer's fi
 
 SPEEDY_ROOT is the folder searched, with all it holds. SPEEDY_PATTERN is the pattern, `*.pdf` or `a*.docx`:
 `*` is any text and `?` any one character, whatever the case; a pattern with neither is a part of the name.
-A pattern with `/` or `\` before or after it, `videos/` or `\videos`, looks for folders instead: the
-folders whose names match what is left (the folders found are said as the files are, and still searched).
+The folders whose names match are found too, and still searched. A pattern with `/` or `\` before or after
+it, `videos/` or `\videos`, looks for folders alone: the folders whose names match what is left. A folder
+found is said with `/` at its end.
 SPEEDY_MOST is the most files it finds (1000 when not given). SPEEDY_FIRST, a folder under the root, is
 searched before the rest, and the person's own folder after it: what is looked for is most often there, and
 a whole disk takes minutes.
@@ -197,8 +198,8 @@ def search():
                     if entry.is_symlink():
                         continue
                     if entry.is_dir(follow_symlinks=False):
-                        if folder and matches(entry.name):
-                            found.append(entry.path)
+                        if matches(entry.name):
+                            found.append(entry.path + '/')
                             total += 1
                         if key(entry.path) not in done and not is_unread(entry.path, entry.name, skipped) and not is_junction(entry):
                             folders.append(entry.path)

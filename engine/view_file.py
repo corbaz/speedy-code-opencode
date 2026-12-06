@@ -116,6 +116,11 @@ class NoPopup(Exception):
     """A file this popup has no reader for, which Quick Look draws (an old .ppt, an .xls)."""
 
 
+def find_ffmpeg():
+    """ffmpeg's path: on the PATH, or where Homebrew puts it; empty with none."""
+    return shutil.which('ffmpeg') or next((one for one in ('/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg') if os.path.isfile(one)), '')
+
+
 def to_trash(path):
     """A file to the person's Trash, under a name of its own when one is there already, as the explorer's 🗑 sends
     it; OSError when it cannot go (another disk, say)."""
@@ -144,6 +149,8 @@ class Popup:
         self._scratch = None
         # The file made again for macOS to play, once `convert` made it.
         self._played = ''
+        # A picture macOS does not read, made again as a PNG by ffmpeg: the one `/file` serves.
+        self._picture = ''
         self._window = None
         # The page's address and the screen it stands on, for Resumen's popup; the narration's points once asked.
         self._url = ''
@@ -156,8 +163,9 @@ class Popup:
         # The others of its kind in its folder, a press away on the arrows beside the title: for a picture, a
         # sound or a video opened from the explorer (SPEEDY_SIBLINGS is 1) with two or more there.
         is_browsed = os.environ.get('SPEEDY_SIBLINGS') == '1' and self._doc['kind'] in ('image', 'audio', 'video')
-        self._siblings = readers.siblings(path) if is_browsed else []
-        self._at = next((index for index, one in enumerate(self._siblings) if os.path.normcase(one) == os.path.normcase(os.path.abspath(path))), 0)
+        # The file shown may be another by now: a picture made again as a PNG in its place.
+        self._siblings = readers.siblings(self._path) if is_browsed else []
+        self._at = next((index for index, one in enumerate(self._siblings) if os.path.normcase(one) == os.path.normcase(os.path.abspath(self._path))), 0)
         self._doc['siblings'] = len(self._siblings) > 1
         # A sound among others may come to a narration: room for Resumen from the start, as a narration has.
         if self._doc['siblings'] and self._doc['kind'] == 'audio' and not self._doc.get('narration'):
@@ -193,6 +201,8 @@ class Popup:
                 doc['views'].append({'name': 'Page', 'type': 'page', 'page': 'page'})
             elif kind == 'image':
                 width, height = self._image_size()
+                # Made again as a PNG in its place: the popup is that one's.
+                doc['name'] = name = os.path.basename(self._path)
                 scale = min(1.0, room[0] / width, room[1] / height)
                 doc['views'].append({'name': 'Image', 'type': 'image'})
                 inner = (round(width * scale), round(height * scale))
@@ -302,10 +312,33 @@ class Popup:
         return doc
 
     def _image_size(self):
+        """The picture's size, in pixels. One macOS does not read is made again as a PNG by ffmpeg, and that is
+        the one shown (`_picture`); a still one takes the old one's place in its folder (see _replace), a moving
+        one stays as it is. ValueError: neither macOS nor ffmpeg could read it."""
         import AppKit
+        self._picture = ''
         picture = AppKit.NSImageRep.imageRepWithContentsOfFile_(self._path)
+        if picture is not None and picture.pixelsWide() > 0 and picture.pixelsHigh() > 0:
+            return picture.pixelsWide(), picture.pixelsHigh()
+        ffmpeg = find_ffmpeg()
+        if not ffmpeg:
+            raise ValueError('macOS no lee esta imagen; para verla hace falta ffmpeg')
+        if self._scratch is None:
+            self._scratch = tempfile.mkdtemp(prefix='speedy-code-doc-')
+        made = tempfile.mkdtemp(prefix='picture-', dir=self._scratch)
+        # Its first two frames: a second one is a picture that moves.
+        try:
+            subprocess.run([ffmpeg, '-y', '-v', 'error', '-i', self._path, '-frames:v', '2', os.path.join(made, '%d.png')],
+                           capture_output=True, stdin=subprocess.DEVNULL, timeout=30)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        first = os.path.join(made, '1.png')
+        picture = AppKit.NSImageRep.imageRepWithContentsOfFile_(first) if os.path.isfile(first) else None
         if picture is None or picture.pixelsWide() < 1 or picture.pixelsHigh() < 1:
-            raise ValueError('no se pudo leer la imagen')
+            raise ValueError('macOS no lee esta imagen, y ffmpeg tampoco pudo convertirla')
+        self._picture = first
+        if not os.path.isfile(os.path.join(made, '2.png')) and self._replace(first, '.png'):
+            self._picture = ''
         return picture.pixelsWide(), picture.pixelsHigh()
 
     def _paged(self, doc, name, pages, text, drawn=None):
@@ -560,14 +593,15 @@ class Popup:
         again as one it does, H.264 and AAC, by ffmpeg when there is one: the page then plays `/played`.
 
         It answers {'ok': True}, or {'ok': False, 'why': 'none'} with no ffmpeg, 'failed' when ffmpeg could not."""
-        ffmpeg = shutil.which('ffmpeg') or next((one for one in ('/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg') if os.path.isfile(one)), '')
+        ffmpeg = find_ffmpeg()
         if not ffmpeg:
             return {'ok': False, 'why': 'none'}
         if self._scratch is None:
             self._scratch = tempfile.mkdtemp(prefix='speedy-code-doc-')
         is_video = self._doc['kind'] == 'video'
         target = os.path.join(self._scratch, 'played.mp4' if is_video else 'played.m4a')
-        sound = ['-c:a', 'aac', '-b:a', '160k']
+        # Its channels as AAC takes them: a sound whose channels have no layout said (TTA's, say) has one given.
+        sound = ['-af', 'aformat=channel_layouts=mono|stereo|5.1|7.1', '-c:a', 'aac', '-b:a', '160k']
         # The Mac's own encoder first, which is quick; ffmpeg's own after it.
         ways = [['-c:v', 'h264_videotoolbox', '-b:v', '6M'], ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '22']] if is_video else [['-vn']]
         for way in ways:
@@ -578,28 +612,30 @@ class Popup:
                 continue
             if done.returncode == 0 and os.path.isfile(target) and os.path.getsize(target) > 0:
                 self._played = target
-                return {'ok': True, 'name': self._replace_original()}
+                new = self._replace(target, '.mp4' if is_video else '.m4a')
+                return {'ok': True, 'name': os.path.basename(new) if new else ''}
         return {'ok': False, 'why': 'failed'}
 
-    def _replace_original(self):
-        """A video of the explorer's (SPEEDY_SIBLINGS is 1) made again takes the place of the one macOS could not
-        play, in its folder: the made one goes there as an .mp4 of the same name, and the other to the Trash, where
-        it can be got back, so it plays at once from then on. Where an .mp4 of that name is another file, or the
-        old one cannot go, both stay as they were. It says `replaced`, the old path and the new one, each in
-        Base64 (UTF-8), apart by a space, and answers the new name; empty when nothing changed."""
-        if os.environ.get('SPEEDY_SIBLINGS') != '1' or self._doc['kind'] != 'video':
+    def _replace(self, made, extension):
+        """A file of the explorer's (SPEEDY_SIBLINGS is 1) made again takes the place of the one macOS could not
+        read or play, in its folder: `made` goes there under the same name with the type it has now (`extension`,
+        .png, .mp4 or .m4a), and the other to the Trash, where it can be got back, so it opens at once from then
+        on. Where a file of the new name is another one, or the old one cannot go, both stay as they were. It says
+        `replaced`, the old path and the new one, each in Base64 (UTF-8), apart by a space, and answers the new
+        path; empty when nothing changed."""
+        if os.environ.get('SPEEDY_SIBLINGS') != '1':
             return ''
         old = os.path.abspath(self._path)
-        new = os.path.splitext(old)[0] + '.mp4'
+        new = os.path.splitext(old)[0] + extension
         is_same = old.lower() == new.lower()
         if not is_same and os.path.lexists(new):
             return ''
         try:
             if is_same:
                 to_trash(old)
-                shutil.copyfile(self._played, new)
+                shutil.copyfile(made, new)
             else:
-                shutil.copyfile(self._played, new)
+                shutil.copyfile(made, new)
                 try:
                     to_trash(old)
                 except OSError:
@@ -608,11 +644,14 @@ class Popup:
         except OSError:
             return ''
         self._path = new
-        if self._siblings:
-            self._siblings[self._at] = new
-        name = self._doc['name'] = os.path.basename(new)
+        # While the popup is read the folder's others are not known yet: they are read after it, as it is now.
+        for index, one in enumerate(getattr(self, '_siblings', [])):
+            if os.path.normcase(one) == os.path.normcase(old):
+                self._siblings[index] = new
+        if getattr(self, '_doc', None):
+            self._doc['name'] = os.path.basename(new)
         popup.say('replaced ' + base64.b64encode(old.encode('utf-8')).decode('ascii') + ' ' + base64.b64encode(new.encode('utf-8')).decode('ascii'))
-        return name
+        return new
 
     def summary(self):
         """Resumen: the narration's points, asked of Groq by polish.py --summary once, then shown in a popup of
@@ -674,6 +713,7 @@ class Popup:
         self._at = (self._at + int(step)) % len(self._siblings)
         path = self._path = self._siblings[self._at]
         self._played = ''
+        self._picture = ''
         self._summary_text = None
         self._summary_sound = ''
         # Resumen's popup, if up, was the one before's.
@@ -683,13 +723,18 @@ class Popup:
             except Exception:
                 pass
         self._summary = None
-        name = self._doc['name'] = os.path.basename(path)
-        answer = {'name': name}
+        size = None
         if self._doc['kind'] == 'image':
             try:
-                width, height = self._image_size()
+                size = self._image_size()
             except ValueError:
-                width, height = self._room
+                size = self._room
+            # Made again as a PNG in its place: that one is the one shown.
+            path = self._path
+        name = self._doc['name'] = os.path.basename(path)
+        answer = {'name': name}
+        if size:
+            width, height = size
             scale = min(1.0, self._room[0] / width, self._room[1] / height)
             answer['width'], answer['height'] = round(width * scale), round(height * scale)
         else:
@@ -764,7 +809,7 @@ class Popup:
         elif route == 'doc' and len(steps) > 3 and steps[3] in self._pages:
             request._send(200, 'text/html; charset=utf-8', self._pages[steps[3]].encode('utf-8'))
         elif route == 'file':
-            self._send_file(request, self._path)
+            self._send_file(request, self._picture or self._path)
         elif route == 'played' and self._played:
             self._send_file(request, self._played)
         elif route == 'dir':

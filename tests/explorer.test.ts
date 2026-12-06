@@ -281,6 +281,7 @@ function fakeIO(tree: typeof TREE = TREE) {
   const held: boolean[] = []
   let shown: (isShown: boolean) => void = () => {}
   let viewing: ((path: string, was?: string) => void) | undefined
+  let closed: (() => void) | undefined
   // The prompt as the person left it: what is inserted lands at its end, where the cursor is.
   const prompt = { text: "mirá este" }
   const existing = new Set<string>()
@@ -308,10 +309,11 @@ function fakeIO(tree: typeof TREE = TREE) {
     },
     openFolder: (folder) => void opened.push(folder),
     // The popup is up when the test says so.
-    view: (path, onShown, onViewing) => {
+    view: (path, onShown, onViewing, onClosed) => {
       viewed.push(path)
       shown = onShown ?? (() => {})
       viewing = onViewing
+      closed = onClosed
     },
     copyFile: async (native) => (files.copied.push(native), true),
     copyText: async (text) => (files.texts.push(text), true),
@@ -348,6 +350,9 @@ function fakeIO(tree: typeof TREE = TREE) {
     shown: (isShown: boolean) => shown(isShown),
     // What the popup's arrows show, said back; undefined when the explorer asked for no arrows.
     arrowed: () => viewing,
+    // The popup asked for last closes; or what closes it, kept for later.
+    closed: () => closed?.(),
+    closer: () => closed,
   }
 }
 
@@ -793,6 +798,28 @@ describe("each file's tools", () => {
     expect(explorer.state().viewed).toBe("c:/users/test/proyectos/app.exe")
   })
 
+  test("the popup closed: its file is no more marked, the folder it is in is the row selected, and a filter stays on", async () => {
+    const fake = fakeIO()
+    const explorer = createExplorer(fake.io, "win32")
+    await explorer.open("C:\\Users\\test\\proyectos")
+    explorer.filter("*.exe")
+    fake.searches[0]!.say({ paths: ["C:/Users/test/proyectos/app.exe"], seen: 9, done: true, cut: false })
+    explorer.pressFile(NOTAS)
+    fake.shown(true)
+    fake.arrowed()?.("C:\\Users\\test\\proyectos\\app.exe")
+    const turn = explorer.state().pickTurn ?? 0
+    fake.closed()
+    expect([explorer.state().viewed, explorer.state().picked, explorer.state().pickTurn, explorer.state().filter?.pattern]).toEqual([undefined, "C:/Users/test/proyectos", turn + 1, "*.exe"])
+    // The same file pressed again before the popup before closed: that one closing leaves the new one marked.
+    explorer.pressFile(NOTAS)
+    const first = fake.closer()
+    fake.shown(true)
+    explorer.pressFile(NOTAS)
+    fake.shown(true)
+    first?.()
+    expect(explorer.state().viewed).toBe(NOTAS.toLowerCase())
+  })
+
   test("a video the popup made again in place of the one that did not play: the folder is read again, the new one marked and selected", async () => {
     const tree = { ...TREE }
     const fake = fakeIO(tree)
@@ -1012,11 +1039,13 @@ describe("the explorer's header: one field, the path's row, what a filter matche
     expect(matchSpans("nota", "mis notas y notas.txt")).toEqual([[4, 8]])
     expect(matchSpans(" (v2).txt ", "informe (v2).txt")).toEqual([[8, 16]])
     expect([matchSpans("*.pdf", "informe.txt"), matchSpans("", "informe.txt"), matchSpans("*", "informe.txt")]).toEqual([[], [], []])
-    // A file's row in pieces, the matched ones marked; with no filter, or on a folder, the row is one piece.
-    const file = { path: "C:/x/informe.pdf", name: "informe.pdf", depth: 1, kind: "file" as const, isOpen: false, isHere: false }
+    // A found row in pieces, the matched ones marked; with no filter, or on a row not found, the row is one piece.
+    const file = { path: "C:/x/informe.pdf", name: "informe.pdf", depth: 1, kind: "file" as const, isOpen: false, isHere: false, isMatch: true }
     expect(namePieces(file, 20, "*.pdf")).toEqual([{ text: "    informe", isMatch: false }, { text: ".pdf", isMatch: true }, { text: "     ", isMatch: false }])
     expect(namePieces(file, 20)).toEqual([{ text: "    informe.pdf     ", isMatch: false }])
-    expect(namePieces({ ...file, kind: "dir" as const, name: "pdf" }, 12, "*pdf")).toEqual([{ text: "  ▸ pdf     ", isMatch: false }])
+    expect(namePieces({ ...file, kind: "dir" as const, name: "pdf", isMatch: undefined }, 12, "*pdf")).toEqual([{ text: "  ▸ pdf     ", isMatch: false }])
+    // A folder a filter of files found by its name is marked too.
+    expect(namePieces({ ...file, kind: "dir" as const, name: "pdf" }, 12, "*pdf")).toEqual([{ text: "  ▸ ", isMatch: false }, { text: "pdf", isMatch: true }, { text: "     ", isMatch: false }])
     // Nothing is marked past where a long name is cut.
     expect(namePieces(file, 12, "*.pdf")).toEqual([{ text: "    informe…", isMatch: false }])
   })
@@ -1065,13 +1094,14 @@ describe("the explorer's filter", () => {
     expect(texts(filterRows(state, { ...filter, paths: [] }))).toEqual(["▾ /", "  (ninguna carpeta coincide)"])
     expect(filterNote(filter)).toBe(" videos/: 3 carpetas ")
     expect(filterNote({ ...filter, paths: ["/srv/videos"] })).toBe(" videos/: 1 carpeta ")
-    // A folder pasted shows when its name matches; a file never does, nor a folder in a filter of files.
-    expect(filterAdded({ ...state, filter }, "/tmp/mis videos", "dir").filter?.paths).toEqual([...filter.paths, "/tmp/mis videos"])
+    // A folder pasted shows when its name matches, said with `/` at its end; a file never does in a filter of folders.
+    expect(filterAdded({ ...state, filter }, "/tmp/mis videos", "dir").filter?.paths).toEqual([...filter.paths, "/tmp/mis videos/"])
     expect(filterAdded({ ...state, filter }, "/tmp/videos.mp4").filter?.paths).toEqual(filter.paths)
+    // A filter of files finds the folders by their names too.
     const files = { ...filter, pattern: "*.mp4" }
-    expect(filterAdded({ ...state, filter: files }, "/tmp/clips.mp4", "dir").filter?.paths).toEqual(filter.paths)
+    expect(filterAdded({ ...state, filter: files }, "/tmp/clips.mp4", "dir").filter?.paths).toEqual([...filter.paths, "/tmp/clips.mp4/"])
     // A folder's name is marked where the pattern matched it.
-    const folder = { path: "/srv/videos", name: "videos", depth: 1, kind: "dir" as const, isOpen: false, isHere: false }
+    const folder = { path: "/srv/videos", name: "videos", depth: 1, kind: "dir" as const, isOpen: false, isHere: false, isMatch: true }
     expect(namePieces(folder, 12, "\\videos")).toEqual([{ text: "  ▸ ", isMatch: false }, { text: "videos", isMatch: true }, { text: "  ", isMatch: false }])
   })
 
@@ -1081,7 +1111,7 @@ describe("the explorer's filter", () => {
     expect(texts(filterRows(state, filter))).toEqual(["▾ /", "  ▾ Users", "    ▾ ana ●", "      ▾ b", "          acta 2.docx", "          acta 10.docx", "        Acta.docx"])
     expect(texts(treeRows({ ...state, filter: { ...filter, closed: ["/Users/ana/b"] } }))).toEqual(["▾ /", "  ▾ Users", "    ▾ ana ●", "      ▸ b", "        Acta.docx"])
     expect(texts(filterRows(state, { ...filter, paths: [] }))).toEqual(["▾ /", "  buscando…"])
-    expect(texts(filterRows(state, { ...filter, paths: [], isBusy: false }))).toEqual(["▾ /", "  (ningún archivo coincide)"])
+    expect(texts(filterRows(state, { ...filter, paths: [], isBusy: false }))).toEqual(["▾ /", "  (nada coincide)"])
     expect(texts(filterRows(state, { ...filter, paths: ["/a.docx"], isCut: true }))).toEqual(["▾ /", "    a.docx", "  … hay más: son los primeros 1"])
     // The panel draws every row it is given: past the most it shows, the tree says how many files more were found.
     const many = filterRows(state, { ...filter, paths: Array.from({ length: 1500 }, (_, index) => `/f${index}.docx`) })
@@ -1099,6 +1129,22 @@ describe("the explorer's filter", () => {
     expect(filterMoved({ ...state, filter }, "/Users/ana/b", "/Users/ana/c").filter?.paths).toEqual(["/Users/ana/c/acta 10.docx", "/Users/ana/c/acta 2.docx", "/Users/ana/Acta.docx"])
     expect(filterMoved({ ...state, filter }, "/Users/ana/Acta.docx").filter?.paths).toEqual(["/Users/ana/b/acta 10.docx", "/Users/ana/b/acta 2.docx"])
     expect(filterMoved(state, "/Users/ana/Acta.docx")).toBe(state)
+  })
+
+  test("a filter of files finds the folders by their names too: a press opens one there, with all it holds, and the filter stays on", async () => {
+    const fake = fakeIO()
+    const explorer = createExplorer(fake.io, "win32")
+    await explorer.open("C:\\Users\\test")
+    explorer.filter("proyectos")
+    fake.searches[0]!.say({ paths: ["C:/Users/test/proyectos/"], seen: 30, done: true, cut: false })
+    expect(texts(treeRows(explorer.state()))).toEqual(["▾ C:\\", "  ▾ Users", "    ▾ test ●", "      ▸ proyectos"])
+    expect(ruleLabel(explorer.state(), 30)).toBe("─ proyectos: 1 carpeta ───────")
+    await explorer.toggleFolder("C:/Users/test/proyectos")
+    expect(texts(treeRows(explorer.state()))).toEqual(["▾ C:\\", "  ▾ Users", "    ▾ test ●", "      ▾ proyectos", "        ▸ facturas", "          app.exe", "          notas.txt"])
+    expect(explorer.state().filter?.pattern).toBe("proyectos")
+    // Pressed again, it closes.
+    await explorer.toggleFolder("C:/Users/test/proyectos")
+    expect(texts(treeRows(explorer.state()))).toEqual(["▾ C:\\", "  ▾ Users", "    ▾ test ●", "      ▸ proyectos"])
   })
 
   test("a pattern, Enter: the disk shown is searched, the session's folder first, and the tree holds the files found; a folder closes and opens; another disk is searched too; × brings the whole tree back", async () => {
@@ -1125,7 +1171,7 @@ describe("the explorer's filter", () => {
     expect(searches[1]!.ask).toMatchObject({ root: "D:\\", pattern: "*.pdf" })
     searches[0]!.say({ paths: ["C:/tarde.pdf"], seen: 99 })
     searches[1]!.say({ paths: [], seen: 7, done: true, cut: false })
-    expect(texts(treeRows(explorer.state()))).toEqual(["▾ D:\\", "  (ningún archivo coincide)"])
+    expect(texts(treeRows(explorer.state()))).toEqual(["▾ D:\\", "  (nada coincide)"])
     // × clears it: the search ends, the field empties and the whole tree is back.
     explorer.clearFilter()
     expect(searches[1]!.isStopped).toBe(true)

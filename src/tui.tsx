@@ -1652,6 +1652,7 @@ export default Plugin.define({
       onShown?: (isShown: boolean) => void,
       saveAs = "",
       onViewing?: (path: string, was?: string) => void,
+      onClosed?: () => void,
     ) => {
       tellPlace()
       // The popup says `shown` once it is up; ended before that, it never was.
@@ -1709,12 +1710,21 @@ export default Plugin.define({
             popup.set(state)
           }
         })
+        // Ended or never started, it is closed: once.
+        let isClosed = false
+        const closed = () => {
+          if (isClosed) return
+          isClosed = true
+          onClosed?.()
+        }
         child.on("error", () => {
           tell(false)
+          closed()
           toast(failure, "error")
         })
         child.on("exit", () => {
           tell(false)
+          closed()
           if (viewers[kind] === child) viewers[kind] = undefined
           capturePreviews.delete(child)
           if (control && popup.control === control) popup.end()
@@ -1722,6 +1732,7 @@ export default Plugin.define({
         if (saveAs) capturePreviews.add(child)
         else viewers[kind] = child
       } catch {
+        onClosed?.()
         toast(failure, "error")
       }
     }
@@ -1932,7 +1943,7 @@ export default Plugin.define({
         })),
       isDir: async (path) => (await stat(path)).isDirectory(),
       openFolder: openSystemFolder,
-      view: (path, onShown, onViewing) => viewFile(path, "view_file.ps1", "no pude abrir el archivo", "", onShown, "", onViewing),
+      view: (path, onShown, onViewing, onClosed) => viewFile(path, "view_file.ps1", "no pude abrir el archivo", "", onShown, "", onViewing, onClosed),
       copyFile: async (native) => {
         const command = fileCopyCommand(process.platform, native)
         return command !== undefined && (await run(command.argv, command.env)).stdout.trim() === "copied"

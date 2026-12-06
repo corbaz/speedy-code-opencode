@@ -1,8 +1,20 @@
 import { expect, test } from "bun:test"
+import { existsSync } from "node:fs"
 import { mkdir, mkdtemp, rm, symlink } from "node:fs/promises"
-import { tmpdir } from "node:os"
+import { homedir, tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
+
+/**
+ * OpenCode's program: on the PATH, else where its installer and Bun put it. A shell that reads no profile
+ * (ssh running one command) has neither on its PATH.
+ */
+const OPENCODE =
+  Bun.which("opencode") ??
+  [join(homedir(), ".opencode", "bin"), join(homedir(), ".bun", "bin")]
+    .map((folder) => join(folder, process.platform === "win32" ? "opencode.exe" : "opencode"))
+    .find((path) => existsSync(path)) ??
+  null
 
 test("pins the OpenCode 2.3.0 development contract", async () => {
   const pkg = await Bun.file("package.json").json()
@@ -31,7 +43,7 @@ test("documents the composer boundary from the public TUI contract", async () =>
 test(
   "global discovery finds the plugin package in an isolated OpenCode home",
   async () => {
-    expect(Bun.which("opencode")).not.toBeNull()
+    expect(OPENCODE).not.toBeNull()
 
     const home = await mkdtemp(join(tmpdir(), "speedy-code-discovery-"))
     const parent = join(home, ".config", "opencode", "plugins")
@@ -43,7 +55,7 @@ test(
       await mkdir(temp)
       await symlink(process.cwd(), plugin, process.platform === "win32" ? "junction" : "dir")
 
-      const child = Bun.spawn(["opencode", "--standalone", "plugin", "list"], {
+      const child = Bun.spawn([OPENCODE ?? "opencode", "--standalone", "plugin", "list"], {
         cwd: home,
         env: {
           ...process.env,

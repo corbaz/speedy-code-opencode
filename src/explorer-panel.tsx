@@ -383,7 +383,8 @@ export function ExplorerPanel(props: { api: ExplorerPanelApi }) {
     const isFilled = () => hovered() === row.path || isSelected() || isFound()
     // The row whose tool was pressed, or whose file is on its way to the viewer, is green: the press was taken.
     const isPressed = () => isRowFlashed(api.state().flashed ?? "", row.path)
-    const back = () => (isPressed() ? FLASH_COLOR : isFilled() ? (isFound() && !isSelected() ? VIEWABLE_COLOR : fill) : undefined)
+    // The file the viewer shows now is green too, as from its press, wherever the pointer is.
+    const back = () => (isPressed() || isViewed() ? FLASH_COLOR : isFilled() ? (isFound() && !isSelected() ? VIEWABLE_COLOR : fill) : undefined)
     // The name, in pieces while a filter is on: what its pattern matched is white and bold. The same pieces are
     // the ones drawn before, so a search that only adds files leaves the rows already there as they are.
     const pieces = createMemo(() => namePieces(row, treeWidth(), api.state().filter?.pattern), undefined, {

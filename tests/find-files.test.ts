@@ -38,8 +38,11 @@ describe.skipIf(!python)("the search behind the explorer's filter", () => {
     try {
       for (const folder of ["a/videos/videos", "b/Videos2", "c/other"]) mkdirSync(join(root, folder), { recursive: true })
       for (const file of ["a/videos/clip.mp4", "c/videos.txt"]) writeFileSync(join(root, file), "")
-      for (const pattern of ["videos/", "\\videos", "/videos", "videos\\"]) expect(await find(root, pattern)).toEqual(["a/videos", "a/videos/videos", "b/Videos2"])
-      expect(await find(root, "videos")).toEqual(["c/videos.txt"])
+      // A folder found is said with `/` at its end.
+      for (const pattern of ["videos/", "\\videos", "/videos", "videos\\"]) expect(await find(root, pattern)).toEqual(["a/videos/", "a/videos/videos/", "b/Videos2/"])
+      // A pattern of files finds the folders by their names too.
+      expect(await find(root, "videos")).toEqual(["a/videos/", "a/videos/videos/", "b/Videos2/", "c/videos.txt"])
+      expect(await find(root, "*.mp4")).toEqual(["a/videos/clip.mp4"])
     } finally {
       rmSync(root, { recursive: true, force: true })
     }

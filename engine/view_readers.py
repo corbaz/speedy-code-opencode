@@ -13,7 +13,7 @@ import struct
 import zipfile
 from xml.etree import ElementTree
 
-IMAGE_TYPES = {'.png', '.jpg', '.jpeg', '.gif', '.bmp', '.ico', '.tif', '.tiff', '.webp'}
+IMAGE_TYPES = {'.png', '.jpg', '.jpeg', '.jfif', '.gif', '.bmp', '.ico', '.tif', '.tiff', '.webp', '.avif', '.heic', '.heif'}
 AUDIO_TYPES = {'.mp3', '.mpa', '.mp2', '.wav', '.m4a', '.aac', '.wma', '.ogg', '.oga', '.opus', '.flac', '.aif', '.aiff', '.mid', '.midi',
                # Those macOS does not play by itself: ffmpeg makes them again as one it does.
                '.m4b', '.mka', '.weba', '.ac3', '.eac3', '.dts', '.amr', '.ape', '.wv', '.tta', '.mpc', '.spx', '.caf', '.au', '.aifc', '.ra'}
