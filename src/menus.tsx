@@ -444,17 +444,15 @@ function VoiceMenu(props: { api: MenuApi }) {
 function HistoryMenu(props: { api: MenuApi }) {
   const api = props.api
   const descriptionWidth = () => Math.max(10, api.width() - 12 - 18)
+  // The row reading or playing shows what the footer shows: ⏸ in yellow from the press, while its text is read
+  // and its audio made and while it plays, ⏵ paused; otherwise its own sign.
   const glyphOf = (path: string, idle = "▶") => {
     const now = api.speech()
-    if (api.state.clipNow !== path) return { glyph: idle, color: "#63e6be" }
-    if (path === "selection" || path === "clipboard" || path === "summary") {
-      const glyph = ({ idle, thinking: "⧗", playing: "⏸︎", paused: "⏵" } as const)[now]
-      return { glyph, color: now === "playing" ? "#ffd43b" : "#63e6be" }
-    }
-    if (now === "playing") return { glyph: "⏸︎", color: "#ffd43b" }
-    return { glyph: now === "paused" ? "⏵" : "▶", color: "#63e6be" }
+    if (api.state.clipNow !== path || now === "idle") return { glyph: idle, color: "#63e6be" }
+    if (now === "paused") return { glyph: "⏵", color: "#63e6be" }
+    return { glyph: "⏸︎", color: "#ffd43b" }
   }
-  // A row that reads: ▶ (✦ to tell it short), ⧗ while the model writes, then ⏸ and ⏵. With ⚙ → Ver labels on,
+  // A row that reads: ▶ (✦ to tell it short); from the press a yellow ⏸ that ends it, then ⏸ and ⏵ as it plays. With ⚙ → Ver labels on,
   // the pointer on it shows what it does after its name.
   const [tipped, setTipped] = createSignal("")
   const readRow = (row: ReadRow, idle: string, name: string, tip: string) => (
@@ -730,7 +728,7 @@ function NewSessionMenu(props: { api: MenuApi }) {
         />
       </box>
       <box flexDirection="row" columnGap={2}>
-        <Btn label={folder() ? " Nueva sesión " : " Empezar "} color="#101113" bg={NEW_SESSION_COLOR} bold onPress={() => props.api.startSession(typed())} />
+        <Btn label={folder() ? " Nuevo Chat " : " Empezar "} color="#101113" bg={NEW_SESSION_COLOR} bold onPress={() => props.api.startSession(typed())} />
         <Show when={folder()}>
           <Btn label=" Seguir esta " color="#101113" bg="#74c0fc" bold onPress={() => props.api.keepSession()} />
           <Btn label=" Cancelar " color="#101113" bg="#adb5bd" bold onPress={() => props.api.cancelNew()} />
@@ -1199,11 +1197,11 @@ export function menuHeading(open: MenuName, settings: SpeedySettings): { title: 
     case "socials":
       return { title: "Redes sociales", color: "#f783ac" }
     case "sessions":
-      return { title: "Sesiones", color: SESSIONS_COLOR }
+      return { title: "Historial de Chats", color: SESSIONS_COLOR }
     case "agent":
       return { title: "Agentes y permisos", color: AGENT_COLOR }
     case "new":
-      return { title: "+ Sesión nueva", color: NEW_SESSION_COLOR }
+      return { title: "+ Nuevo Chat", color: NEW_SESSION_COLOR }
     case "more":
       return { title: "Más", color: "#adb5bd" }
     default:

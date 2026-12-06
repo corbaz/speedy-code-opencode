@@ -365,9 +365,10 @@ export const PANEL_LABELS: Readonly<Record<string, string>> = {
   history: " 📎 audios y selección ",
   mic: " 🎙️ dictar ",
   mics: " ▾ micrófono ",
-  polish: " 🖋️ corregir ",
-  send: " ⏎ enviar ",
-  new: " + conversación nueva ",
+  polish: " 🖋️ Corregir Prompt ",
+  send: " ⏎ Enviar prompt ",
+  new: " + Nuevo Chat ",
+  sessions: " ☰ Historial de Chats ",
   reload: " 🔄 recargar ",
   settings: " ⚙️ configuración ",
   closeall: " 🧹 cerrar ventanas ",
@@ -390,9 +391,9 @@ const TIPS: Readonly<Record<string, string>> = {
   compact: "compactar",
   history: "audios y selección",
   mics: "micrófono",
-  send: "enviar",
-  new: "conversación nueva",
-  sessions: "conversaciones",
+  send: "Enviar prompt",
+  new: "Nuevo Chat",
+  sessions: "Historial de Chats",
   reload: "recargar",
   settings: "configuración",
   closeall: "cerrar ventanas",
@@ -404,7 +405,7 @@ function tipOf(name: string, input: FooterInput): string | undefined {
   if (name === "narrator") return input.narrator ? "apagar el narrador" : "encender el narrador"
   if (name === "play") return input.speech === "playing" ? "pausar" : "leer de nuevo"
   if (name === "mic") return input.listening === "off" ? "dictar" : "dejar de dictar"
-  if (name === "polish") return input.polishing ? "corrigiendo…" : "corregir el texto"
+  if (name === "polish") return input.polishing ? "corrigiendo…" : "Corregir Prompt"
   // None while the capture is marked: the pointer stays on 📸 and its name would be taken in the capture.
   if (name === "shot") return input.shooting ? undefined : "captura de pantalla"
   return TIPS[name]
@@ -469,8 +470,6 @@ export function footerControls(input: FooterInput): FooterControl[] {
   // The agent decides what runs without asking: the host tells no plugin which one is picked, so none is named.
   controls.push(control("agent", "agent", " Agente ▾ ", AGENT_COLOR))
 
-  controls.push(control("compact", "compact", " 🗜️ ", "#ff6b6b"))
-
   // A dim bar between the footer's parts, as the one before the model: each goes with the control after it.
   const separator = (next: string): FooterControl => ({ name: `${SEPARATOR}${next}`, text: "│", color: DISABLED_COLOR, width: cells("│") })
   controls.push(separator("narrator"))
@@ -484,9 +483,11 @@ export function footerControls(input: FooterInput): FooterControl[] {
   controls.push(control("mics", "mics", dropArrow, MIC_GLYPHS.off.color))
   controls.push(separator("polish"))
   controls.push(control("polish", "polish", input.polishing ? " ⏳ " : " 🖋️ ", "#da77f2"))
+  // Send, the chats kept, /compact and a new chat, in that order.
   controls.push(control("send", "send", " ⏎ ", "#51cf66"))
-  controls.push(control("new", "new", " + ", "#51cf66"))
   controls.push(control("sessions", "sessions", " ☰ ", SESSIONS_COLOR))
+  controls.push(control("compact", "compact", " 🗜️ ", "#ff6b6b"))
+  controls.push(control("new", "new", " + ", "#51cf66"))
   controls.push(separator("reload"))
   controls.push(control("reload", "reload", " 🔄 ", "#adb5bd"))
   controls.push(control("settings", "settings", " ⚙️ ", "#adb5bd"))

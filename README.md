@@ -69,7 +69,7 @@ Palette commands mirror the main ones: `speedy-code: configuración`, `voces`,
   means, as the clipboard holds it when pressed; **✦ resumir selección** tells what was selected (else the
   clipboard) in two to four sentences. Read whole means not told short: a text in the narrator's language is
   read as it is, one in another is translated whole, and past 8000 characters it is cut at the sentence end
-  before. With ⚙ → Ver labels on, the pointer on a row shows what it does.
+  before. With ⚙ → Ver labels on, the pointer on a row shows what it does. From the press its sign is a yellow ⏸ while the text is read and its audio made, and its row in the history shows ⏸ while the audio is made; ⏸ pressed then ends it, and nothing more is made or played.
   Where there is the viewer's popup it is made whole first and plays there, with its bar, its speeds and
   Resumen, as an answer does.
   What it reads is in the history at once, and that row is the one playing (⏸ while it sounds, ⏵ paused);
@@ -96,8 +96,9 @@ Palette commands mirror the main ones: `speedy-code: configuración`, `voces`,
   (`.speedy-font.bak`). Warp, WezTerm, Alacritty and editors take the font,
   `JetBrainsMono NF` or `MesloLGS Nerd Font`, in their own settings. The setup installs both, and
   ⚙ → Instalación says whether they are there.
-- A dim bar `│` sets the footer's parts off: before the model, between 🗜️ and the narrator, between the microphone
-  and 🖋️, between ☰ and 🔄, and between × and the folder; each goes with the control after it, shed with it.
+- After 🖋️ (**Corregir Prompt**): ⏎ (**Enviar prompt**), ☰ (**Historial de Chats**), 🗜️ (compactar) and + (**Nuevo Chat**), in that order.
+- A dim bar `│` sets the footer's parts off: before the model, between the agent and the narrator, between the microphone
+  and 🖋️, between + and 🔄, and between × and the folder; each goes with the control after it, shed with it.
 - After the exit, the footer shows the folder, home as `~`, and its git branch; a click on the folder
   opens the explorer in OpenCode's side panel, beside the chat, and another click closes it. On top
   are the disks (each lettered drive on Windows; `/` and each mounted volume on macOS); under them the

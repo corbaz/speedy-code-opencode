@@ -18,7 +18,7 @@ describe("menuHeading", () => {
     expect(menuHeading("more", settings).title).toBe("Más")
     expect(menuHeading("settings", settings).title).toBe("Configuración")
     expect(menuHeading("socials", settings).title).toBe("Redes sociales")
-    expect(menuHeading("new", settings)).toEqual({ title: "+ Sesión nueva", color: "#51cf66" })
+    expect(menuHeading("new", settings)).toEqual({ title: "+ Nuevo Chat", color: "#51cf66" })
   })
 })
 

@@ -369,7 +369,13 @@ export default Plugin.define({
     const engine = { platform: process.platform, root: PLUGIN_ROOT, python: pythonPath() }
 
     // A sound that ends leaves no row of the history menu marked as playing.
-    const onSpeech = (state: SpeechState) => {
+    // The 📎 row reading now, from its press until its narration is in the history, and the press last made:
+    // one ended or followed by another while the clipboard is read makes nothing.
+    let readingRow: ReadRow | "" = ""
+    let readRun = 0
+    const onSpeech = (asked: SpeechState) => {
+      // A 📎 row reading keeps its ⏸ through the stops on the way to its narration.
+      const state = asked === "idle" && readingRow ? "thinking" : asked
       setSpeech((draft) => {
         draft.state = state
       })
@@ -400,6 +406,7 @@ export default Plugin.define({
         // and the selection's own row is free for the next text.
         if (isSelectionRead) {
           isSelectionRead = false
+          readingRow = ""
           if (!isAgain) startedClips.add(file)
           setMenus((draft) => {
             draft.clipNow = file
@@ -490,6 +497,11 @@ export default Plugin.define({
       const wantsPopup = inPopup && (await hasPopup())
       // A selection's row in the history is the one marked playing in the popup, as anywhere else.
       const isSelection = isSelectionRead
+      // Any other narration ends a 📎 row still reading.
+      if (!isSelection) {
+        readRun += 1
+        readingRow = ""
+      }
       const shownFrom = (file: string) => (isSelection ? file : "")
       // Said again where there is the popup: the file it was kept in plays there.
       const isSame = kept.answer === answer && kept.lang === lang && kept.mode === mode
@@ -1212,6 +1224,17 @@ export default Plugin.define({
      * when the menu opened: a text copied since is the one read.
      */
     const readSelection = async (row: ReadRow) => {
+      // Its ⏸, pressed while its narration is being made or sounds, ends it.
+      if (menus.clipNow === row && speech.state !== "idle") return endReading()
+      // ⏸ in yellow at once, from the press: the text is being read and its audio made, which takes a while.
+      const mine = ++readRun
+      readingRow = row
+      await clipPlayer.stop()
+      await narration.stop()
+      setMenus((draft) => {
+        draft.clipNow = row
+      })
+      onSpeech("thinking")
       // A text selected while the menu is open counts too: the row's press took it, and it is the newer.
       const selected = selectedWords()
       if (selected) {
@@ -1220,29 +1243,40 @@ export default Plugin.define({
       }
       const fromClipboard = row === "clipboard" || !plain(takenSelection).trim()
       const text = plain(fromClipboard ? freshClipboard(await readClipboard().catch(() => "")) : takenSelection)
+      // Ended while the clipboard was read (its ⏸, or another row or narration since): nothing is made.
+      if (mine !== readRun) return
       if (!text.trim()) {
+        readingRow = ""
+        onSpeech("idle")
         toast(row === "clipboard" ? "copiá un texto primero" : "seleccioná o copiá un texto primero")
         return
       }
       setReply((draft) => {
         draft.text = text
       })
-      await clipPlayer.stop()
-      await narration.stop()
-      setMenus((draft) => {
-        draft.clipNow = row
-      })
       isSelectionRead = true
       // Made first, whole, then played in the viewer's popup with its bar and speeds, as an answer is.
-      void narrate(text, true, row === "summary" ? "summary" : "whole").then(refreshClips)
-      // The row is marked after the stops above cleared it.
-      setMenus((draft) => {
-        draft.clipNow = row
+      void narrate(text, true, row === "summary" ? "summary" : "whole").then(() => {
+        if (mine === readRun) readingRow = ""
+        return refreshClips()
       })
+    }
+
+    /** Ends a 📎 row's narration while it is read, made or sounds: nothing more of it is made or played. */
+    const endReading = async () => {
+      readRun += 1
+      readingRow = ""
+      isSelectionRead = false
+      narrating += 1
+      await clipPlayer.stop()
+      await narration.stop()
+      onSpeech("idle")
     }
 
     /** A row's button: the narration playing from it pauses or goes on; another row starts. */
     const pressClip = async (clip: HistoryClip) => {
+      // Being made: its ⏸ ends it.
+      if (menus.clipNow === clip.path && speech.state === "thinking") return endReading()
       if (menus.clipNow === clip.path && speech.state === "playing") return activeSpeech().pause()
       if (menus.clipNow === clip.path && speech.state === "paused") return activeSpeech().resume()
       if (await playInViewer(clip.path, clip.path)) return
