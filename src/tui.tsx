@@ -1212,6 +1212,12 @@ export default Plugin.define({
      * when the menu opened: a text copied since is the one read.
      */
     const readSelection = async (row: ReadRow) => {
+      // A text selected while the menu is open counts too: the row's press took it, and it is the newer.
+      const selected = selectedWords()
+      if (selected) {
+        if (clearedSelection !== undefined && selected !== clearedSelection) clearedSelection = undefined
+        if (clearedSelection === undefined) takenSelection = selected
+      }
       const fromClipboard = row === "clipboard" || !plain(takenSelection).trim()
       const text = plain(fromClipboard ? freshClipboard(await readClipboard().catch(() => "")) : takenSelection)
       if (!text.trim()) {
@@ -2449,6 +2455,7 @@ export default Plugin.define({
       sampleVoice: (voice) => void sampleVoice(voice),
       sampling,
       readSelection: (row) => void readSelection(row),
+      takeSelection: takePressedSelection,
       pressClip: (clip) => void pressClip(clip),
       clearClips: () => void clearClips(),
       pickMic: (name) => void pickMic(name),

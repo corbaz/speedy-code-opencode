@@ -182,6 +182,8 @@ export interface MenuApi {
   /** The voice whose sample sounds now; empty while none does. */
   readonly sampling: () => string
   readonly readSelection: (row: ReadRow) => void
+  /** Takes the text selected as a row is pressed down: the renderer clears it on that press. */
+  readonly takeSelection: () => void
   readonly pressClip: (clip: HistoryClip) => void
   readonly clearClips: () => void
   readonly pickMic: (name: string) => void
@@ -456,7 +458,12 @@ function HistoryMenu(props: { api: MenuApi }) {
   // the pointer on it shows what it does after its name.
   const [tipped, setTipped] = createSignal("")
   const readRow = (row: ReadRow, idle: string, name: string, tip: string) => (
-    <box flexDirection="row" onMouseOver={() => setTipped(row)} onMouseOut={() => setTipped((now) => (now === row ? "" : now))}>
+    <box
+      flexDirection="row"
+      onMouseDown={() => api.takeSelection()}
+      onMouseOver={() => setTipped(row)}
+      onMouseOut={() => setTipped((now) => (now === row ? "" : now))}
+    >
       <Btn label={` ${glyphOf(row, idle).glyph} `} color={glyphOf(row, idle).color} bold onPress={() => api.readSelection(row)} />
       <Btn label={` ${name}`} color="#ffd43b" bold onPress={() => api.readSelection(row)} />
       <Show when={api.labels() && tipped() === row}>
