@@ -311,7 +311,7 @@ describe("footerControls", () => {
   })
 
   test("follows the listening state on the microphone", () => {
-    expect(footerControls({ ...base, listening: "on" }).find((control) => control.name === "mic")?.text).toBe(" 🔴 ")
+    expect(footerControls({ ...base, listening: "on" }).find((control) => control.name === "mic")?.text).toBe(" 🔴")
   })
 
   test("measures every control in the cells it takes", () => {
@@ -339,7 +339,16 @@ describe("the footer as it is drawn", () => {
 
   test("joins the shown controls in order", () => {
     const text = footerText(controls, footerFit(controls, 200))
-    expect(text.startsWith(" 📋  📥  ▼  🖼️  ▼  📸  🗑️ │ claude-sonnet-4-5 ▾  🗣")).toBe(true)
+    expect(text.startsWith(" 📋  📥▾  🖼️▾  📸  🗑️ │ claude-sonnet-4-5 ▾  🗣")).toBe(true)
+  })
+
+  test("a ▾ of its own sits right after its icon, as Windows Terminal draws + ▾; with Nerd Fonts it is a thin chevron", () => {
+    const texts = (icons: "emoji" | "nerd") => {
+      const drawn = footerControls({ narrator: false, speech: "idle", listening: "off", icons })
+      return ["paste", "texts", "image", "copied", "mic", "mics"].map((name) => drawn.find((control) => control.name === name)?.text)
+    }
+    expect(texts("emoji")).toEqual([" 📥", "▾ ", " 🖼️", "▾ ", " 🎙️", "▾ "])
+    expect(texts("nerd").filter((_, at) => at % 2 === 1)).toEqual(["\ueab4 ", "\ueab4 ", "\ueab4 "])
   })
 
   test("uses the short form the fit chose", () => {

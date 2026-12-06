@@ -422,13 +422,15 @@ export function footerControls(input: FooterInput): FooterControl[] {
     controls.push({ name: "divider", text: "│", color: DISABLED_COLOR, width: cells("│") })
   }
 
+  // A ▾ of its own sits right after its icon, as Windows Terminal draws + ▾: the icon gives up the cell after
+  // it. With Nerd Fonts it is the thin chevron; without, the small triangle every font has.
+  const dropArrow = input.icons === "nerd" ? "\ueab4 " : "▾ "
   controls.push(control("copy", "copy", " 📋 ", "#adb5bd"))
-  controls.push(control("paste", "paste", " 📥 ", "#adb5bd"))
+  controls.push(control("paste", "paste", " 📥", "#adb5bd"))
   // Beside each paste, as beside the microphone: the last copies, to paste one of them.
-  // A ▾ of its own is a glyph a cell wide: ▼, larger, with a cell each side, is a target the pointer finds.
-  controls.push(control("texts", "texts", " ▼ ", "#adb5bd"))
-  controls.push(control("image", "image", " 🖼️ ", "#adb5bd"))
-  controls.push(control("copied", "copied", " ▼ ", "#adb5bd"))
+  controls.push(control("texts", "texts", dropArrow, "#adb5bd"))
+  controls.push(control("image", "image", " 🖼️", "#adb5bd"))
+  controls.push(control("copied", "copied", dropArrow, "#adb5bd"))
   // At the left of 🗑️: the hourglass while a capture is waited for.
   controls.push(control("shot", "shot", input.shooting ? " ⏳ " : " 📸 ", "#adb5bd"))
   controls.push(control("clear", "clear", " 🗑️ ", "#adb5bd"))
@@ -462,8 +464,8 @@ export function footerControls(input: FooterInput): FooterControl[] {
   // Lit whatever the narrator: off only keeps the replies from being read on their own.
   controls.push(control("history", "history", " 📎 ", "#ffd43b"))
 
-  controls.push(control("mic", "mic", ` ${mic.glyph} `, mic.color))
-  controls.push(control("mics", "mics", " ▼ ", MIC_GLYPHS.off.color))
+  controls.push(control("mic", "mic", ` ${mic.glyph}`, mic.color))
+  controls.push(control("mics", "mics", dropArrow, MIC_GLYPHS.off.color))
   controls.push(control("polish", "polish", input.polishing ? " ⏳ " : " 🖋️ ", "#da77f2"))
   controls.push(control("send", "send", " ⏎ ", "#51cf66"))
   controls.push(control("new", "new", " + ", "#51cf66"))

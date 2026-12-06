@@ -66,7 +66,7 @@ describe("the footer with each icon set", () => {
 
   test("the microphone keeps its glyph and says its state by its color", () => {
     const on = footerControls({ ...base, listening: "on", icons: "nerd" }).find((control) => control.name === "mic")
-    expect(on?.text).toBe("   ")
+    expect(on?.text).toBe("  ")
     expect(on?.color).toBe("#ff6b6b")
   })
 })

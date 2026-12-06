@@ -154,7 +154,8 @@ Palette commands mirror the main ones: `speedy-code: configuración`, `voces`,
 - In VS Code (and its forks) the window's zoom must be a whole level (`window.zoomLevel` 0, 1, 2…): at a fractional one the terminal places the clicks in the wrong cells, and the footer's controls do not answer or answer for their neighbor. A terminal opened before the zoom changed keeps the old measures: open a new one.
 - Only an image pasted with the 🖼️ or 📥 control gets a chip over the prompt; one
   pasted with the keyboard does not.
-- ▾ beside 📥 and ▾ beside 🖼️, as the microphone has its own, open the last 15 texts and the last 12 images
+- ▾ beside 📥 and ▾ beside 🖼️, as the microphone has its own (each right after its icon, as Windows Terminal draws
+  + ▾; with Nerd Fonts a thin chevron), open the last 15 texts and the last 12 images
   copied to the clipboard, newest first, numbered from 01: the texts a line each, in a grid: their number, when and how many lines, then the text (its lines joined by ⏎, cut
   with … where the row ends), last so a sign the terminal draws wider than counted never moves the columns; the images in a popup, as
   Windows + V shows its history (`engine/copies.ps1` on Windows, `engine/copies.py` on macOS), in 3 columns of
