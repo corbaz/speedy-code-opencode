@@ -497,7 +497,7 @@ function HistoryMenu(props: { api: MenuApi }) {
         </For>
       </Show>
       <box marginTop={1} flexDirection="row">
-        <Btn label=" 🗑️ borrar historial " color="#ff6b6b" bold onPress={() => api.clearClips()} />
+        <Btn label=" 🗑️ Borrar Historial " color="#ff6b6b" bold onPress={() => api.clearClips()} />
       </box>
     </box>
   )
@@ -509,7 +509,7 @@ const COPIED_COLOR = "#b197fc"
 /** The cells a copied image's tile takes: its thumb, the widest one (32), and a gap after it. */
 const TILE_COLUMNS = 34
 /** 🗑️ under a ▾ menu of copies: a press forgets them all. */
-const COPIES_TRASH = " 🗑️ borrar historial "
+const COPIES_TRASH = " 🗑️ Borrar Historial "
 
 /** The ▾ menu beside 📥: the texts copied, newest first, a row each; a press pastes it as 📥 does. */
 function TextsMenu(props: { api: MenuApi }) {

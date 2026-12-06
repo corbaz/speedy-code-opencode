@@ -4,7 +4,7 @@
 # $env:SPEEDY_COPIES is the history's folder (history.json, as clipboard.py keeps it).
 # The popup is framed as the others (owner.ps1, view.ps1): a wide black contour, a line in the menu's purple, a
 # black margin; on the top line the title in the middle, the close mark at the right and the move mark at its
-# left, "🗑 Borrar historial" and the refresh mark (⟳) at the left; on the bottom line whose popup it is and the
+# left, "🗑 Borrar Historial" and "⟳ Recargar Imágenes" at the left; on the bottom line whose popup it is and the
 # time.
 # A card pressed says "pick <id>" and the popup closes: the mod pastes that image as 🖼️ pastes. A card's box
 # checked gives the keys back to the terminal and says "paste <id>": the mod pastes it, the popup stays up, and
@@ -128,13 +128,13 @@ $close.Cursor = [System.Windows.Forms.Cursors]::Hand
 $move = New-Mark " $([string][char]0x2725) " $purple 'Segoe UI Symbol' 12
 $move.Cursor = [System.Windows.Forms.Cursors]::SizeAll
 # The wastebasket (U+1F5D1) and the clockwise arrow (U+27F3) in Segoe UI Symbol, drawn in the mark's color.
-$clear = New-Mark " $([char]::ConvertFromUtf32(0x1F5D1)) Borrar historial " $red 'Segoe UI Symbol'
+$clear = New-Mark " $([char]::ConvertFromUtf32(0x1F5D1)) Borrar Historial " $red 'Segoe UI Symbol'
 $clear.Cursor = [System.Windows.Forms.Cursors]::Hand
-$refresh = New-Mark " $([string][char]0x27F3) " $purple 'Segoe UI Symbol' 12
+$refresh = New-Mark " $([string][char]0x27F3) Recargar Im$([char]0xE1)genes " $purple 'Segoe UI Symbol'
 $refresh.Cursor = [System.Windows.Forms.Cursors]::Hand
 $tips = New-Object System.Windows.Forms.ToolTip
-$tips.SetToolTip($refresh, 'Actualizar')
-$tips.SetToolTip($clear, 'Borrar historial')
+$tips.SetToolTip($refresh, "Recargar Im$([char]0xE1)genes")
+$tips.SetToolTip($clear, 'Borrar Historial')
 
 # The move mark, held down, carries the popup where it is let go.
 $drag = @{ At = $null }
@@ -347,11 +347,11 @@ function Remove-Cards {
   foreach ($one in $state.Images) { try { $one.Picture.Dispose() } catch { } }
 }
 
-# The marks at the left of the top line: "Borrar historial" while there is something to clear, the refresh mark
+# The marks at the left of the top line: "Borrar Historial" while there is something to clear, the refresh mark
 # beside it (in its place when it is hidden).
 function Set-LeftMarks {
   # Read from the history, not from $clear.Visible: before the form is up every control says it is hidden,
-  # and ⟳ went over Borrar historial.
+  # and ⟳ went over Borrar Historial.
   $hasImages = $state.Images.Count -gt 0
   $clear.Visible = $hasImages
   $lineMiddle = $contour + [int]($line / 2)

@@ -1442,7 +1442,7 @@ export default Plugin.define({
     /**
      * Starts the popup of the images copied, standing by on a wake file of its own. A card pressed says
      * `pick <id>` once the popup is gone, and that image is pasted as 🖼️ pastes; a box checked says `paste <id>`,
-     * unchecked `unpaste <id>`; a card's 🗑 says `delete <id>`, "Borrar historial" says `clear`.
+     * unchecked `unpaste <id>`; a card's 🗑 says `delete <id>`, "Borrar Historial" says `clear`.
      */
     const startCopies = (wake = join(DATA_ROOT, "control", `copies-${crypto.randomUUID()}.wake`)): CopiesRun => {
       let tell: (isShown: boolean) => void = () => {}
