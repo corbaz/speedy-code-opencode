@@ -280,6 +280,7 @@ function fakeIO(tree: typeof TREE = TREE) {
   const toasts: string[] = []
   const held: boolean[] = []
   let shown: (isShown: boolean) => void = () => {}
+  let viewing: ((path: string) => void) | undefined
   // The prompt as the person left it: what is inserted lands at its end, where the cursor is.
   const prompt = { text: "mirá este" }
   const existing = new Set<string>()
@@ -307,9 +308,10 @@ function fakeIO(tree: typeof TREE = TREE) {
     },
     openFolder: (folder) => void opened.push(folder),
     // The popup is up when the test says so.
-    view: (path, onShown) => {
+    view: (path, onShown, onViewing) => {
       viewed.push(path)
       shown = onShown ?? (() => {})
+      viewing = onViewing
     },
     copyFile: async (native) => (files.copied.push(native), true),
     copyText: async (text) => (files.texts.push(text), true),
@@ -331,7 +333,22 @@ function fakeIO(tree: typeof TREE = TREE) {
     // A second passes when the test says so.
     wait: () => new Promise<void>((done) => (release = done)),
   }
-  return { io, opened, viewed, files, dialog, toasts, prompt, existing, searches, held, second: () => release(), shown: (isShown: boolean) => shown(isShown) }
+  return {
+    io,
+    opened,
+    viewed,
+    files,
+    dialog,
+    toasts,
+    prompt,
+    existing,
+    searches,
+    held,
+    second: () => release(),
+    shown: (isShown: boolean) => shown(isShown),
+    // What the popup's arrows show, said back; undefined when the explorer asked for no arrows.
+    arrowed: () => viewing,
+  }
 }
 
 describe("the explorer the footer's folder opens", () => {
@@ -762,6 +779,18 @@ describe("each file's tools", () => {
     explorer.pressFile(NOTAS)
     fake.shown(false)
     expect([explorer.state().flashed, explorer.state().viewed]).toEqual(["", undefined])
+  })
+
+  test("the popup's arrows show another of the file's folder: that one is then the one marked", async () => {
+    const fake = fakeIO()
+    const explorer = createExplorer(fake.io, "win32")
+    await explorer.open("C:\\Users\\test\\proyectos")
+    explorer.pressFile(NOTAS)
+    fake.shown(true)
+    expect(explorer.state().viewed).toBe(NOTAS.toLowerCase())
+    // The popup says the file by its own path, with backslashes.
+    fake.arrowed()?.("C:\\Users\\test\\proyectos\\app.exe")
+    expect(explorer.state().viewed).toBe("c:/users/test/proyectos/app.exe")
   })
 
   test("‖ pausar holds a search that runs, and ▶ seguir lets it go on from where it was", async () => {

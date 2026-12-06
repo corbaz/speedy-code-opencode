@@ -50,6 +50,9 @@ Add-Type -Namespace Speedy -Name Theme -MemberDefinition '[DllImport("uxtheme.dl
 
 $black = [System.Drawing.Color]::Black
 $purple = [System.Drawing.ColorTranslator]::FromHtml('#b197fc')
+# The title and the frame are the popup's color alone; every mark and label on its lines is drawn in $ink, so
+# none reads as part of the title.
+$ink = [System.Drawing.ColorTranslator]::FromHtml('#e9ecef')
 $cardColor = [System.Drawing.ColorTranslator]::FromHtml('#2b2b2b')
 $cardHover = [System.Drawing.ColorTranslator]::FromHtml('#3a3a3a')
 $dim = [System.Drawing.ColorTranslator]::FromHtml('#adb5bd')
@@ -125,12 +128,12 @@ function New-Mark($text, $color, $font = 'Segoe UI', [float]$size = 11) {
 $title = New-Mark " Historial de Im$([char]0xE1)genes " $purple
 $close = New-Mark " $([string][char]0x2715) " $red 'Segoe UI' 12
 $close.Cursor = [System.Windows.Forms.Cursors]::Hand
-$move = New-Mark " $([string][char]0x2725) " $purple 'Segoe UI Symbol' 12
+$move = New-Mark " $([string][char]0x2725) " $ink 'Segoe UI Symbol' 12
 $move.Cursor = [System.Windows.Forms.Cursors]::SizeAll
 # The wastebasket (U+1F5D1) and the clockwise arrow (U+27F3) in Segoe UI Symbol, drawn in the mark's color.
 $clear = New-Mark " $([char]::ConvertFromUtf32(0x1F5D1)) Borrar Historial " $red 'Segoe UI Symbol'
 $clear.Cursor = [System.Windows.Forms.Cursors]::Hand
-$refresh = New-Mark " $([string][char]0x27F3) Recargar Im$([char]0xE1)genes " $purple 'Segoe UI Symbol'
+$refresh = New-Mark " $([string][char]0x27F3) Recargar Im$([char]0xE1)genes " $ink 'Segoe UI Symbol'
 $refresh.Cursor = [System.Windows.Forms.Cursors]::Hand
 $tips = New-Object System.Windows.Forms.ToolTip
 $tips.SetToolTip($refresh, "Recargar Im$([char]0xE1)genes")
@@ -228,7 +231,7 @@ function Add-Cards {
     $check.AutoSize = $false
     $check.Width = 34
     $check.Font = New-Object System.Drawing.Font('Segoe UI Symbol', 18)
-    $check.ForeColor = $purple
+    $check.ForeColor = $ink
     $check.BackColor = $cardColor
     $check.TextAlign = 'MiddleLeft'
     $check.Text = if ($state.Checked.ContainsKey([string]$one.Id)) { $checkedMark } else { $unchecked }

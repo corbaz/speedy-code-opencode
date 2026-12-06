@@ -114,8 +114,12 @@ export interface ExplorerIO {
   isDir(path: string): Promise<boolean>
   /** Opens a folder in the system's file manager. */
   openFolder(folder: string): void
-  /** Shows a file in the viewer popup; `onShown` hears when it is up (`true`), or that it never was (`false`). */
-  view(path: string, onShown?: (isShown: boolean) => void): void
+  /**
+   * Shows a file in the viewer popup; `onShown` hears when it is up (`true`), or that it never was (`false`).
+   * With `onViewing`, a picture, a sound or a video has arrows to the others of its kind in its folder, and
+   * hears each one they show.
+   */
+  view(path: string, onShown?: (isShown: boolean) => void, onViewing?: (path: string) => void): void
   /** Puts a file on the clipboard as a file, to paste in a folder; whether it went. */
   copyFile(native: string): Promise<boolean>
   /** Puts a text on the clipboard; whether it went. */
@@ -1178,7 +1182,8 @@ export function createExplorer(io: ExplorerIO, platform: string, onChange?: (sta
         set((now) => ({ ...now, flashed: "", viewed: isShown ? pathKey(path, now.caseless) : now.viewed }))
       }
       void io.wait(OPENING_MOST_MS).then(() => over(false))
-      io.view(path, over)
+      // The popup's arrows show another of the folder's: that one is the one being looked at.
+      io.view(path, over, (other) => set((now) => ({ ...now, viewed: pathKey(other, now.caseless) })))
     },
     async copyFile(path) {
       forget()

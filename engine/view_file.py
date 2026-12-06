@@ -141,6 +141,12 @@ class Popup:
         # The points read aloud, once Escuchar made them: an MP3 in the narrations' history.
         self._summary_sound = ''
         self._doc = self._read()
+        # The others of its kind in its folder, a press away on the arrows beside the title: for a picture, a
+        # sound or a video opened from the explorer (SPEEDY_SIBLINGS is 1) with two or more there.
+        is_browsed = os.environ.get('SPEEDY_SIBLINGS') == '1' and self._doc['kind'] in ('image', 'audio', 'video')
+        self._siblings = readers.siblings(path) if is_browsed else []
+        self._at = next((index for index, one in enumerate(self._siblings) if os.path.normcase(one) == os.path.normcase(os.path.abspath(path))), 0)
+        self._doc['siblings'] = len(self._siblings) > 1
 
     # ---- What the file is -------------------------------------------------------------------------------
 
@@ -610,6 +616,40 @@ class Popup:
         self._played = self._summary_sound
         self._window.evaluate_js('playAnother(' + json.dumps(os.path.basename(self._summary_sound)) + ')')
         return {'ok': True}
+
+    def sibling(self, step):
+        """Another of the file's kind in its folder, `step` away (-1 the one before, 1 the one after, round past
+        the ends), in place of the one shown: the mod is told which (`viewing` and its path in Base64). It answers
+        what the page needs to show it: its name; a picture's size within the room, a sound's line about it."""
+        if len(self._siblings) < 2:
+            return None
+        self._at = (self._at + int(step)) % len(self._siblings)
+        path = self._path = self._siblings[self._at]
+        self._played = ''
+        self._summary_text = None
+        self._summary_sound = ''
+        # Resumen's popup, if up, was the one before's.
+        if self._summary is not None and self._summary._window is not None:
+            try:
+                self._summary._window.destroy()
+            except Exception:
+                pass
+        self._summary = None
+        name = self._doc['name'] = os.path.basename(path)
+        answer = {'name': name}
+        if self._doc['kind'] == 'image':
+            try:
+                width, height = self._image_size()
+            except ValueError:
+                width, height = self._room
+            scale = min(1.0, self._room[0] / width, self._room[1] / height)
+            answer['width'], answer['height'] = round(width * scale), round(height * scale)
+        else:
+            extension = os.path.splitext(name)[1].lstrip('.').upper()
+            answer['about'] = f'Audio {extension}  -  {readers.format_size(os.path.getsize(path))}'
+            answer['narration'] = self._doc['kind'] == 'audio' and os.path.isfile(os.path.splitext(path)[0] + '.txt')
+        popup.say('viewing ' + base64.b64encode(path.encode('utf-8')).decode('ascii'))
+        return answer
 
     def resize(self, width, height):
         """The popup at another size, in the middle of its screen: a video once its own size is known, a text

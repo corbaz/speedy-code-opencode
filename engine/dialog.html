@@ -14,14 +14,16 @@
   .paper > * { position: absolute; }
   .dim { color: var(--dim); }
   .strong { font-weight: bold; }
-  .blue { color: var(--blue); }
+  /* The frame's color is the title's alone: a name shown, and the action, are light. Borrar's stays red. */
+  .blue { color: var(--ink); }
   input { top: 52px; height: 27px; padding: 0 2px; font: inherit; color: var(--ink); background: var(--field); border: 1px solid #7a7a7a; border-radius: 0; outline: none; user-select: text; -webkit-user-select: text; }
   input::selection { background: #0078d7; color: #fff; }
   #problem { left: 26px; top: 92px; color: var(--red); white-space: nowrap; }
   .action { top: 144px; width: 130px; height: 38px; line-height: 38px; text-align: center; font-weight: bold; cursor: pointer; }
-  #accept { left: 180px; background: var(--line); color: #000; }
+  #accept { left: 180px; background: var(--ink); color: #000; }
+  body.delete #accept { background: var(--red); }
   #cancel { left: 322px; background: var(--field); color: var(--ink); }
-  #other { left: 38px; background: var(--line); color: #000; }
+  #other { left: 38px; background: var(--ink); color: #000; }
   .one-line { left: 26px; max-width: 428px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   body.rename .for-delete, body.delete .for-rename, body.dir .for-file { display: none; }
   body.paste .for-rename, body.paste .for-delete, body:not(.paste) .for-paste, body.sure #other { display: none; }

@@ -12,11 +12,11 @@
   .picture img { display: block; max-width: 100%; max-height: 100%; -webkit-user-drag: none; }
   #close { right: calc(var(--contour) + 14px); }
   #move { right: calc(var(--contour) + 42px); }
-  /* Guardar, for a capture: at the move mark's left, blue on black, filled once it is done. */
-  #save { right: calc(var(--contour) + 74px); padding: 0 .4em; color: var(--line); cursor: pointer; }
+  /* Guardar, for a capture: at the move mark's left, light on black, filled once it is done. */
+  #save { right: calc(var(--contour) + 74px); padding: 0 .4em; color: var(--ink); cursor: pointer; }
   /* Shown for a capture alone, whatever the frame's own rules give it. */
   #save[hidden] { display: none; }
-  #save.done { background: var(--line); color: #000; }
+  #save.done { background: var(--ink); color: #000; }
   #save.failed { color: var(--red); }
 </style>
 </head>

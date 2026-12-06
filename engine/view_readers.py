@@ -141,6 +141,23 @@ def read_text(data):
     return data[start:count].decode('cp1252', 'replace')
 
 
+def siblings(path):
+    """The files of `path`'s folder of its kind (pictures, sounds or videos) by name, as the explorer lists them:
+    numbers by their value, whatever the case. Hidden ones (a name that starts with a dot) are left out; for a
+    file of any other kind, none."""
+    kind = KINDS.get(os.path.splitext(path)[1].lower())
+    if kind not in ('image', 'audio', 'video'):
+        return []
+    folder = os.path.dirname(os.path.abspath(path))
+    try:
+        names = [name for name in os.listdir(folder)
+                 if not name.startswith('.') and KINDS.get(os.path.splitext(name)[1].lower()) == kind and os.path.isfile(os.path.join(folder, name))]
+    except OSError:
+        return []
+    by_name = lambda name: re.sub(r'\d+', lambda number: number.group().zfill(20), name).casefold()
+    return [os.path.join(folder, name) for name in sorted(names, key=by_name)]
+
+
 def kind_of(path, head):
     """The kind of view a file gets: by its name, then by how it starts (a database, a zip)."""
     extension = os.path.splitext(path)[1].lower()

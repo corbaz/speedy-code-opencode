@@ -24,6 +24,8 @@
 # A minified file (one-line JSON, even with no extension; JSON Lines; minified JavaScript, CSS, HTML, XML,
 # SVG) also gets its text laid out by pretty.py while the popup stands, the file itself untouched: once it
 # comes, a switch beside the title shows it, Formateado, or the text as it is, Original.
+# A picture, a sound or a video opened from the explorer has arrows at each side of its title (and the keys Left
+# and Right) to the one before or after it of its kind in its folder, going round: see "The folder's others".
 # The bottom line repeats Copiar and the close mark, for a popup taller than the eye's reach. Beside each close
 # mark, at its left, the move mark: held down with the mouse, it carries the popup where it is dropped, to read
 # what is behind it; a popup opened again stands in the middle once more. Every scroll bar is dark. The close
@@ -925,6 +927,23 @@ foreach ($type in $audioTypes) { $kinds[$type] = 'audio' }
 foreach ($type in $videoTypes) { $kinds[$type] = 'video' }
 $kind = if ($kinds.ContainsKey($extension)) { $kinds[$extension] } else { 'text' }
 
+# ---- The folder's others ---------------------------------------------------------------------------------
+# A picture, a sound or a video opened from the explorer (SPEEDY_SIBLINGS is 1) has the others of its kind in
+# its folder a press away: the arrows at each side of the title, or the keys Left and Right, show the one
+# before or after it by name, as the explorer lists them (numbers by their value, whatever the case), and go
+# round past the last and the first. The popup stays up, and says `viewing ` and the file's absolute path in
+# Base64 (UTF-8), for the explorer to mark it. Hidden ones (a name that starts with a dot) are left out.
+$siblings = @()
+$siblingAt = 0
+if ($env:SPEEDY_SIBLINGS -eq '1' -and $kind -in @('image', 'audio', 'video')) {
+  try {
+    $byName = { [regex]::Replace($_.Name, '\d+', { param($number) $number.Value.PadLeft(20, '0') }) }
+    $siblings = @(Get-ChildItem -LiteralPath ([IO.Path]::GetDirectoryName($path)) -File -ErrorAction Stop |
+      Where-Object { -not $_.Name.StartsWith('.') -and $kinds[$_.Extension.ToLowerInvariant()] -eq $kind } | Sort-Object $byName | ForEach-Object { $_.FullName })
+    for ($i = 0; $i -lt $siblings.Count; $i++) { if ($siblings[$i] -eq $path) { $siblingAt = $i; break } }
+  } catch { $siblings = @() }
+}
+
 # The frame's widths, in pixels, as view.ps1 has them.
 $contour = 24
 $line = 2
@@ -1492,7 +1511,7 @@ function Set-ToolTip($control, [string]$tip) {
 function New-ToolButton([int]$glyph, [string]$text, [string]$tip, [scriptblock]$action, $arg = $null) {
   $label = New-Object System.Windows.Forms.Label
   $label.AutoSize = $false
-  $label.ForeColor = $blue
+  $label.ForeColor = $ink
   $label.BackColor = $barColor
   $label.TextAlign = 'MiddleCenter'
   $label.Cursor = [System.Windows.Forms.Cursors]::Hand
@@ -1517,8 +1536,8 @@ function New-ToolButton([int]$glyph, [string]$text, [string]$tip, [scriptblock]$
 function Set-ToolActive($label, [bool]$active) {
   if ($null -eq $label -or $label.Tag.Active -eq $active) { return }
   $label.Tag.Active = $active
-  $label.BackColor = if ($active) { $blue } else { $barColor }
-  $label.ForeColor = if ($active) { $black } else { $blue }
+  $label.BackColor = if ($active) { $ink } else { $barColor }
+  $label.ForeColor = if ($active) { $black } else { $ink }
 }
 
 # A small dark box to type in: the page's number, the zoom. Enter runs $onEnter with the text.
@@ -1568,7 +1587,7 @@ function Show-ZoomMenu($anchor, [string[]]$items, [scriptblock]$pick) {
     $label.Cursor = [System.Windows.Forms.Cursors]::Hand
     $label.SetBounds(1, $y, 160, 24)
     $label.Tag = $item
-    $label.Add_MouseEnter({ $this.BackColor = $blue; $this.ForeColor = $black })
+    $label.Add_MouseEnter({ $this.BackColor = $ink; $this.ForeColor = $black })
     $label.Add_MouseLeave({ $this.BackColor = $boxColor; $this.ForeColor = $ink })
     $label.Add_Click({ $item = $this.Tag; Hide-ZoomMenu; & $zoomMenuPick $item })
     $zoomMenu.Controls.Add($label)
@@ -1590,7 +1609,7 @@ function Add-ZoomControls($bar, $calls) {
   $zoom = New-ToolBox 46 'Zoom' { param($text) & $zoomCalls[$state.View].Value $text } 24
   $open = New-Object System.Windows.Forms.Label
   $open.AutoSize = $false
-  $open.ForeColor = $blue
+  $open.ForeColor = $ink
   $open.BackColor = $boxColor
   $open.TextAlign = 'MiddleCenter'
   $open.Cursor = [System.Windows.Forms.Cursors]::Hand
@@ -2305,7 +2324,7 @@ try {
         $note = New-Object System.Windows.Forms.Label
         $note.Text = [string][char]0xE8D6
         $note.Font = New-Object System.Drawing.Font($symbols, 24)
-        $note.ForeColor = $blue
+        $note.ForeColor = $ink
         $note.TextAlign = 'MiddleCenter'
         $note.SetBounds(0, 2, 48, 46)
         $about = New-Object System.Windows.Forms.Label
@@ -2340,11 +2359,11 @@ try {
           $x = $x0 + ($x1 - $x0) * [Math]::Max(0.0, [Math]::Min(1.0, $s.Value))
           $track = New-Object System.Drawing.Pen(([System.Drawing.ColorTranslator]::FromHtml('#343a40')), 4)
           $track.StartCap = 'Round'; $track.EndCap = 'Round'
-          $done = New-Object System.Drawing.Pen($blue, 4)
+          $done = New-Object System.Drawing.Pen($ink, 4)
           $done.StartCap = 'Round'; $done.EndCap = 'Round'
           $g.DrawLine($track, [single]$x0, [single]$y, [single]$x1, [single]$y)
           if ($x -gt $x0) { $g.DrawLine($done, [single]$x0, [single]$y, [single]$x, [single]$y) }
-          $knob = New-Object System.Drawing.SolidBrush($(if ($s.Hover -or $s.Drag) { $blue } else { $ink }))
+          $knob = New-Object System.Drawing.SolidBrush($(if ($s.Hover -or $s.Drag) { $ink } else { $ink }))
           $g.FillEllipse($knob, [single]($x - $radius), [single]($y - $radius), [single](2 * $radius), [single](2 * $radius))
           $track.Dispose(); $done.Dispose(); $knob.Dispose()
         })
@@ -2370,7 +2389,7 @@ try {
       $bar.BackColor = $black
       $playButton = New-Object System.Windows.Forms.Label
       $playButton.Font = New-Object System.Drawing.Font($symbols, 14)
-      $playButton.ForeColor = $blue
+      $playButton.ForeColor = $ink
       $playButton.TextAlign = 'MiddleCenter'
       $playButton.Cursor = [System.Windows.Forms.Cursors]::Hand
       $playButton.Text = [string][char]0xE769
@@ -2382,7 +2401,7 @@ try {
       $timeLabel.Text = '0:00 / 0:00'
       $volumeIcon = New-Object System.Windows.Forms.Label
       $volumeIcon.Font = New-Object System.Drawing.Font($symbols, 12)
-      $volumeIcon.ForeColor = $blue
+      $volumeIcon.ForeColor = $ink
       $volumeIcon.TextAlign = 'MiddleCenter'
       $volumeIcon.Text = [string][char]0xE767
       $volumeBar = & $makeSlider 0.8
@@ -2410,15 +2429,18 @@ try {
       }
       # A narration (a sound with its text beside it, a .txt of the same name) has Resumen after the speeds:
       # Groq sums its text up in points, shown in a popup of their own over this one.
+      # A sound among its folder's others (the arrows) may come to a narration: Resumen is there, shown for one.
       $narration = [IO.Path]::ChangeExtension($path, '.txt')
-      if ($kind -eq 'audio' -and (Test-Path -LiteralPath $narration -PathType Leaf)) {
+      $isNarration = Test-Path -LiteralPath $narration -PathType Leaf
+      if ($kind -eq 'audio' -and ($isNarration -or $siblings.Count -gt 1)) {
         $summaryButton = New-Object System.Windows.Forms.Label
+        $summaryButton.Visible = $isNarration
         $summaryButton.Text = 'Resumen'
         $summaryButton.Font = New-Object System.Drawing.Font('Segoe UI', 9, [System.Drawing.FontStyle]::Bold)
         $summaryButton.TextAlign = 'MiddleCenter'
         $summaryButton.Cursor = [System.Windows.Forms.Cursors]::Hand
         $summaryButton.BackColor = $speedOff
-        $summaryButton.ForeColor = $blue
+        $summaryButton.ForeColor = $ink
         $summaryButton.SetBounds(392 + 6 * ($speedWidth + $speedGap) + 8, 13, 92, 24)
         $summaryButton.Add_Click({ Show-Summary })
         $stage.Controls.Add($summaryButton)
@@ -2456,7 +2478,7 @@ try {
       $player.SpeedRatio = $speed
       foreach ($one in $speedButtons) {
         $isOn = [Math]::Abs([double]$one.Tag - $speed) -lt 0.001
-        $one.BackColor = $(if ($isOn) { $blue } else { $speedOff })
+        $one.BackColor = $(if ($isOn) { $ink } else { $speedOff })
         $one.ForeColor = $(if ($isOn) { $black } else { $ink })
       }
     }
@@ -2690,6 +2712,8 @@ if ($fit) { $inner = $fit }
 if ($toolbars.Count -gt 0) { $inner = New-Object System.Drawing.Size($inner.Width, ([Math]::Min($inner.Height + $toolbarHeight, [Math]::Max($inner.Height, $room.Height)))) }
 
 # ---- The frame -------------------------------------------------------------------------------------------
+# The title and the frame are the popup's color alone; every mark and label on its lines is drawn in $ink, so
+# none reads as part of the title.
 $title = New-Object System.Windows.Forms.Label
 $title.Text = " $fileName "
 $title.AutoSize = $true
@@ -2718,7 +2742,7 @@ function New-MoveLabel {
   $label.Text = " $([string][char]0x2725) "
   $label.AutoSize = $true
   $label.Font = New-Object System.Drawing.Font('Segoe UI Symbol', 12, [System.Drawing.FontStyle]::Bold)
-  $label.ForeColor = $blue
+  $label.ForeColor = $ink
   $label.BackColor = $black
   $label.Cursor = [System.Windows.Forms.Cursors]::SizeAll
   # A label pressed keeps the mouse until it is let go, so the moves reach it even off the mark.
@@ -2744,7 +2768,7 @@ function New-TopLabel([string]$text) {
   $label.Text = " $text "
   $label.AutoSize = $true
   $label.Font = New-Object System.Drawing.Font('Segoe UI', 10, [System.Drawing.FontStyle]::Bold)
-  $label.ForeColor = $blue
+  $label.ForeColor = $ink
   $label.BackColor = $black
   $label.Cursor = [System.Windows.Forms.Cursors]::Hand
   $label
@@ -2756,6 +2780,27 @@ $copy = $null
 $copyBelow = $null
 if ($kind -notin @('audio', 'video')) { $copy = New-TopLabel 'Copiar'; $copyBelow = New-TopLabel 'Copiar' }
 $copyLabels = @($copy, $copyBelow | Where-Object { $_ })
+
+# The arrows at each side of the title, with two or more of the file's kind in its folder.
+function New-ArrowLabel([int]$glyph, [string]$tip, [int]$step) {
+  $label = New-Object System.Windows.Forms.Label
+  $label.Text = " $([string][char]$glyph) "
+  $label.AutoSize = $true
+  $label.Font = New-Object System.Drawing.Font('Segoe MDL2 Assets', 11, [System.Drawing.FontStyle]::Bold)
+  $label.ForeColor = $ink
+  $label.BackColor = $black
+  $label.Cursor = [System.Windows.Forms.Cursors]::Hand
+  $label.Tag = $step
+  $label.Add_Click({ Show-Sibling $this.Tag })
+  Set-ToolTip $label $tip
+  $label
+}
+$arrows = @()
+if ($siblings.Count -gt 1) {
+  $previous = New-ArrowLabel 0xE76B (T 'Anterior (\u2190)') -1
+  $following = New-ArrowLabel 0xE76C (T 'Siguiente (\u2192)') 1
+  $arrows = @($previous, $following)
+}
 
 # The switch: a label a view, made the first time and renamed after (the source's, once laid out, as
 # Original); one made while the popup stands goes on it at once. A click on one is the viewer's choice.
@@ -2797,7 +2842,7 @@ $frame.Controls.Add($inside)
 $form.Controls.Add($frame)
 
 $lineMiddle = $contour + [int]($line / 2)
-$topLabels = @($title, $close, $closeBelow, $move, $moveBelow) + @($switch.Values) + $copyLabels
+$topLabels = @($title, $close, $closeBelow, $move, $moveBelow) + @($switch.Values) + $copyLabels + $arrows
 foreach ($label in $topLabels) { $form.Controls.Add($label); $label.BringToFront() }
 # At the right of the bottom line: whose popup it is, and the time.
 $sign = Add-PopupSign $form $contour $line
@@ -2807,6 +2852,11 @@ function Set-TopLine {
   $width = $form.ClientSize.Width
   $title.Location = New-Object System.Drawing.Point(([int](($width - $title.PreferredWidth) / 2)), ($lineMiddle - [int]($title.PreferredHeight / 2)))
   $left = $title.Location.X + $title.PreferredWidth + 10
+  if ($arrows.Count -gt 0) {
+    $previous.Location = New-Object System.Drawing.Point(($title.Location.X - $previous.PreferredWidth - 2), ($lineMiddle - [int]($previous.PreferredHeight / 2)))
+    $following.Location = New-Object System.Drawing.Point(($title.Location.X + $title.PreferredWidth + 2), ($lineMiddle - [int]($following.PreferredHeight / 2)))
+    $left = $following.Location.X + $following.PreferredWidth + 10
+  }
   foreach ($view in $viewNames) {
     if (-not $switch.ContainsKey($view)) { continue }
     $label = $switch[$view]
@@ -2837,6 +2887,7 @@ function Set-PopupSize([int]$width, [int]$height) {
   $sides = $close.PreferredWidth + $move.PreferredWidth + 2 + 24 + 40
   if ($copy) { $sides += $copy.PreferredWidth + 6 }
   foreach ($label in $switch.Values) { $sides += $label.PreferredWidth + 4 }
+  foreach ($label in $arrows) { $sides += $label.PreferredWidth + 2 }
   $width = [Math]::Max($width, 2 * $contour + $title.PreferredWidth + 2 * $sides)
   # The bottom line has room for the signature.
   $width = [Math]::Max($width, 2 * $contour + (Get-PopupSignWidth))
@@ -2852,8 +2903,8 @@ function Show-View([string]$view) {
   foreach ($name in @($toolbars.Keys)) { $toolbars[$name].Visible = $name -eq $view }
   foreach ($one in $switch.Values) {
     $isShown = $one.Tag -eq $view
-    $one.BackColor = if ($isShown) { $blue } else { $black }
-    $one.ForeColor = if ($isShown) { $black } else { $blue }
+    $one.BackColor = if ($isShown) { $ink } else { $black }
+    $one.ForeColor = if ($isShown) { $black } else { $ink }
   }
   if ($form.Visible) { [void](Get-FocusTarget $view).Focus() }
 }
@@ -2968,7 +3019,7 @@ function Set-CopyLabels([string]$text, $back, $fore) {
 }
 
 function Show-Copied {
-  Set-CopyLabels ' Copiado ' $blue $black
+  Set-CopyLabels ' Copiado ' $ink $black
   $state.CopyFlash = 10
 }
 foreach ($one in $copyLabels) { $one.Add_Click({ Copy-View }) }
@@ -3000,7 +3051,7 @@ function Read-Summary {
   $summary.Asking = $null
   $summary.Output = $null
   $summaryButton.Text = 'Resumen'
-  $summaryButton.ForeColor = $blue
+  $summaryButton.ForeColor = $ink
   $answer = try { $said.Trim() | ConvertFrom-Json } catch { $null }
   if ($answer -and $answer.text) { $summary.Text = [string]$answer.text; Open-Summary; return }
   $why = if ($answer -and $answer.error) { [string]$answer.error } else { 'Groq no contest' + [char]0x00F3 }
@@ -3051,7 +3102,7 @@ function Open-Summary {
   $carry.Text = " $([string][char]0x2725) "
   $carry.AutoSize = $true
   $carry.Font = $move.Font
-  $carry.ForeColor = $blue
+  $carry.ForeColor = $ink
   $carry.BackColor = $black
   $carry.Cursor = [System.Windows.Forms.Cursors]::SizeAll
   $carry.Add_MouseDown({
@@ -3071,7 +3122,7 @@ function Open-Summary {
       [System.Windows.Forms.Clipboard]::SetText(($summary.Text -replace "(?<!`r)`n", "`r`n"))
       Send-Copied $summary.Text
       $this.Text = ' Copiado '
-      $this.BackColor = $blue
+      $this.BackColor = $ink
       $this.ForeColor = $black
       $summary.Flash = 10
     } catch { }
@@ -3160,7 +3211,7 @@ function Start-Listening {
 function Read-Listening {
   if (-not $summary.Making.HasExited) { return }
   $summary.Making = $null
-  if ($summary.Sound -and (Test-Path -LiteralPath $summary.Sound)) { Set-Hear 'Escuchar' $blue; Open-Sound $summary.Sound; return }
+  if ($summary.Sound -and (Test-Path -LiteralPath $summary.Sound)) { Set-Hear 'Escuchar' $ink; Open-Sound $summary.Sound; return }
   $summary.Sound = ''
   Set-Hear 'Sin audio' $red
 }
@@ -3174,6 +3225,68 @@ function Open-Sound([string]$file) {
   Set-TopLine
   Set-Playing $true
 }
+
+# Another of the file's kind in its folder, `step` away (-1 the one before, 1 the one after, round past the
+# ends), shown in this popup in place of the one it had: a picture at its own size, a sound or a video from its
+# start, playing. The explorer is told which one it is.
+function Show-Sibling([int]$step) {
+  if ($siblings.Count -lt 2) { return }
+  $script:siblingAt = ($siblingAt + $step + $siblings.Count) % $siblings.Count
+  $file = $siblings[$siblingAt]
+  if ($kind -eq 'image') {
+    try { $shown = [System.Drawing.Image]::FromStream((New-Object System.IO.MemoryStream(, [System.IO.File]::ReadAllBytes($file)))) } catch { $shown = $null }
+    if (-not $shown) { return }
+    $before = $image
+    $picture.Image = $shown
+    $script:image = $shown
+    $script:disposables += $shown
+    if ($before) { $before.Dispose() }
+    $scale = [Math]::Min(1.0, [Math]::Min($room.Width / $shown.Width, $room.Height / $shown.Height))
+  }
+  $script:path = $file
+  $script:fileName = [IO.Path]::GetFileName($file)
+  $script:extension = [IO.Path]::GetExtension($file).ToLowerInvariant()
+  $title.Text = " $fileName "
+  if ($kind -eq 'image') {
+    Set-PopupSize (([int][Math]::Round($shown.Width * $scale)) + $extraWidth) (([int][Math]::Round($shown.Height * $scale)) + $extraHeight)
+  } else {
+    # What was being made again for the one before is let go of.
+    $remaking.Stop()
+    if ($remade.Maker) { try { if (-not $remade.Maker.HasExited) { $remade.Maker.Kill() } } catch { } }
+    $remade.IsTried = $false
+    $remade.Maker = $null
+    $mediaParts.Message.Visible = $false
+    $mediaParts.Stage.Visible = $true
+    $mediaParts.Media.Ready = $false
+    $mediaParts.Media.Seconds = 0
+    $mediaParts.Media.Playing = $false
+    $mediaParts.Seek.Tag.Value = 0.0
+    $mediaParts.Seek.Invalidate()
+    $mediaParts.Time.Text = '0:00 / 0:00'
+    if ($kind -eq 'audio') {
+      $about.Text = (T 'Audio ') + $extension.TrimStart('.').ToUpperInvariant() + '  -  ' + (Format-Size (Get-Item -LiteralPath $file).Length)
+      # Resumen is a narration's: its points are this one's, asked afresh.
+      $script:narration = [IO.Path]::ChangeExtension($file, '.txt')
+      if ($summaryButton) {
+        $summaryButton.Visible = Test-Path -LiteralPath $narration -PathType Leaf
+        # The one before's points, asked or shown, are let go of.
+        if ($summary.Asking) { try { if (-not $summary.Asking.HasExited) { $summary.Asking.Kill() } } catch { } }
+        $summary.Asking = $null
+        $summary.Output = $null
+        if ($summary.Form -and -not $summary.Form.IsDisposed) { $summary.Form.Close() }
+        $summary.Text = ''
+        $summary.Sound = ''
+        $summaryButton.Text = 'Resumen'
+        $summaryButton.ForeColor = $ink
+      }
+    }
+    $player.Source = New-Object System.Uri($file)
+    if ($remade.File) { Remove-Item -LiteralPath $remade.File -Force -ErrorAction SilentlyContinue }
+    Set-TopLine
+    Set-Playing $true
+  }
+  try { Say ('viewing ' + [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($file))) } catch { }
+}
 # Polish.py's answer looked for, and Copiado back to Copiar a second after.
 $summaryTimer = New-Object System.Windows.Forms.Timer
 $summaryTimer.Interval = 100
@@ -3185,7 +3298,7 @@ $summaryTimer.Add_Tick({
     if ($summary.Flash -eq 0 -and $summary.Copy -and -not $summary.Copy.IsDisposed) {
       $summary.Copy.Text = ' Copiar '
       $summary.Copy.BackColor = $black
-      $summary.Copy.ForeColor = $blue
+      $summary.Copy.ForeColor = $ink
     }
   }
 })
@@ -3209,6 +3322,7 @@ $form.Add_KeyDown({
   if ($state.View -eq 'PDF' -and $pdf -and (Invoke-PdfKey $_)) { $_.Handled = $true; $_.SuppressKeyPress = $true; return }
   $view = $views[$state.View]
   if ($player -and $_.KeyCode -eq 'Space') { Switch-Playing; $_.Handled = $true; $_.SuppressKeyPress = $true; return }
+  if ($arrows.Count -gt 0 -and $_.KeyCode -in @('Left', 'Right')) { Show-Sibling $(if ($_.KeyCode -eq 'Left') { -1 } else { 1 }); $_.Handled = $true; $_.SuppressKeyPress = $true; return }
   if ($_.Control -and $_.KeyCode -eq 'A' -and $view -is [System.Windows.Forms.RichTextBox]) { $view.SelectAll(); $_.Handled = $true; $_.SuppressKeyPress = $true; return }
   if ($_.Control -and $_.KeyCode -eq 'C' -and $image) { Copy-View; $_.Handled = $true }
 })
@@ -3268,7 +3382,7 @@ $timer.Add_Tick({
   }
   if ($state.CopyFlash -gt 0) {
     $state.CopyFlash--
-    if ($state.CopyFlash -eq 0) { Set-CopyLabels ' Copiar ' $black $blue }
+    if ($state.CopyFlash -eq 0) { Set-CopyLabels ' Copiar ' $black $ink }
   }
 })
 $form.Add_Shown({

@@ -13,19 +13,23 @@
   #move { right: calc(var(--contour) + 42px); }
   .below { top: auto; bottom: calc(var(--contour) + 1px); transform: translateY(50%); }
   #close-below { right: calc(var(--contour) + 14px); color: var(--red); cursor: pointer; }
-  #move-below { right: calc(var(--contour) + 42px); color: var(--line); cursor: move; }
+  #move-below { right: calc(var(--contour) + 42px); color: var(--ink); cursor: move; }
   #close-below svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; }
   #move-below svg { width: 15px; height: 15px; fill: currentColor; }
-  /* Copiar and the switch's labels: bold, blue on black; the view shown, and Copiado, black on blue. */
-  .label { font-size: 13.33px; padding: 0 .35em; color: var(--line); cursor: pointer; }
-  .label.on { background: var(--line); color: #000; }
+  /* Copiar and the switch's labels: bold, light on black, never the frame's color, which is the title's alone;
+     the view shown, and Copiado, black on light. */
+  .label { font-size: 13.33px; padding: 0 .35em; color: var(--ink); cursor: pointer; }
+  .label.on { background: var(--ink); color: #000; }
   .copy { right: calc(var(--contour) + 74px); }
   /* Resumen's Escuchar, left of Copiar: placed by setTopLine. */
   .listen.busy { color: var(--dim, #adb5bd); cursor: default; }
   .listen.failed { color: #ff6b6b; }
   #switch { display: flex; gap: 4px; background: none; }
+  /* The arrows at each side of the title, to the folder's others of the file's kind: placed by setTopLine. */
+  .arrow { width: 22px; height: 22px; padding: 0; display: flex; align-items: center; justify-content: center; }
+  .arrow svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
   #switch .label { background: #000; }
-  #switch .label.on { background: var(--line); }
+  #switch .label.on { background: var(--ink); }
   .hidden { display: none !important; }
 
   /* Inside the line: the band above and below, the margin at the sides. */
@@ -57,40 +61,40 @@
 
   /* The bar above a view: a PDF's pages and zoom, a page's zoom. Flat buttons, centered. */
   #toolbar { flex: none; height: 34px; background: var(--bar); border-bottom: 1px solid var(--edge); display: flex; align-items: center; justify-content: center; gap: 2px; }
-  .tool { width: 28px; height: 24px; display: flex; align-items: center; justify-content: center; color: var(--line); cursor: pointer; border-radius: 3px; }
+  .tool { width: 28px; height: 24px; display: flex; align-items: center; justify-content: center; color: var(--ink); cursor: pointer; border-radius: 3px; }
   .tool:hover { background: var(--field); }
   .tool svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
   .tool.text { width: auto; padding: 0 8px; font-size: 12.5px; white-space: nowrap; }
-  .tool.active { background: var(--line); color: #000; }
+  .tool.active { background: var(--ink); color: #000; }
   .box { height: 24px; background: var(--field); display: flex; align-items: center; }
   .box input { width: 46px; height: 24px; border: 0; outline: none; background: none; color: var(--ink); font: 13px 'Segoe UI', -apple-system, sans-serif; text-align: center; user-select: text; -webkit-user-select: text; }
-  .box .open { width: 24px; height: 24px; display: flex; align-items: center; justify-content: center; color: var(--line); cursor: pointer; }
+  .box .open { width: 24px; height: 24px; display: flex; align-items: center; justify-content: center; color: var(--ink); cursor: pointer; }
   .box .open svg { width: 9px; height: 9px; fill: none; stroke: currentColor; stroke-width: 1.6; }
   .of { color: var(--dim); font-size: 13px; padding: 0 6px 0 4px; }
   .gap { width: 14px; }
   #zoom-menu { position: absolute; z-index: 5; background: var(--field); border: 1px solid var(--edge); padding: 2px 0; font-size: 13px; }
   #zoom-menu div { padding: 3px 14px; color: var(--ink); cursor: pointer; white-space: nowrap; }
-  #zoom-menu div:hover { background: var(--line); color: #000; }
+  #zoom-menu div:hover { background: var(--ink); color: #000; }
 
   /* Sound and video: the stage, and under it a dark bar to pause, seek and set the volume. */
   .media { background: #000; display: flex; flex-direction: column; }
   .stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; position: relative; }
   .stage video { width: 100%; height: 100%; object-fit: contain; background: #000; }
   .stage.audio { justify-content: flex-start; padding-left: 12px; gap: 12px; color: var(--dim); font-size: 13.33px; }
-  .stage.audio svg { width: 30px; height: 30px; fill: var(--line); }
+  .stage.audio svg { width: 30px; height: 30px; fill: var(--ink); }
   .failed.converting { color: var(--dim); }
   .failed { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; white-space: pre-line; color: var(--red); background: #000; padding: 0 12px; }
   .controls { flex: none; height: 40px; display: flex; align-items: center; background: #000; }
-  .controls .play { width: 34px; height: 32px; display: flex; align-items: center; justify-content: center; color: var(--line); cursor: pointer; }
+  .controls .play { width: 34px; height: 32px; display: flex; align-items: center; justify-content: center; color: var(--ink); cursor: pointer; }
   .controls .play svg, .controls .volume svg { width: 16px; height: 16px; fill: currentColor; }
   .controls .time { width: 132px; text-align: right; font: 13.33px Consolas, Menlo, monospace; color: var(--ink); padding-right: 4px; }
-  .controls .volume { width: 28px; display: flex; justify-content: center; color: var(--line); }
+  .controls .volume { width: 28px; display: flex; justify-content: center; color: var(--ink); }
   /* The speed's switch: the one in force filled. After a sound's size; in a video's bar, before the time. */
   .speeds { flex: none; display: flex; gap: 2px; }
   .speeds div { width: 38px; height: 24px; line-height: 24px; text-align: center; font-size: 12px; background: var(--field); color: var(--ink); cursor: pointer; }
-  .speeds div.on { background: var(--line); color: #000; }
+  .speeds div.on { background: var(--ink); color: #000; }
   /* A narration's Resumen, after the speeds: Groq sums its text up in a popup of its own. */
-  .summary-button { flex: none; height: 24px; line-height: 24px; padding: 0 12px; margin-left: 6px; font-size: 12px; font-weight: bold; background: var(--field); color: var(--line); cursor: pointer; }
+  .summary-button { flex: none; height: 24px; line-height: 24px; padding: 0 12px; margin-left: 6px; font-size: 12px; font-weight: bold; background: var(--field); color: var(--ink); cursor: pointer; }
   .summary-button.busy { color: var(--dim, #adb5bd); cursor: default; }
   .summary-button.failed { color: #ff6b6b; }
   .slider { position: relative; height: 16px; cursor: pointer; }
@@ -98,14 +102,16 @@
   .slider.loud { width: 82px; margin-right: 2px; }
   .slider .track, .slider .done { position: absolute; left: 6px; top: 6px; height: 4px; border-radius: 2px; }
   .slider .track { right: 6px; background: var(--edge); }
-  .slider .done { background: var(--line); }
+  .slider .done { background: var(--ink); }
   .slider .knob { position: absolute; top: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--ink); }
-  .slider:hover .knob, .slider.dragging .knob { background: var(--line); }
+  .slider:hover .knob, .slider.dragging .knob { background: var(--ink); }
 </style>
 </head>
 <body>
   <div class="frame"></div>
   <div id="title" class="on-line"></div>
+  <div id="previous" class="on-line label arrow hidden" title="Anterior (←)"><svg viewBox="0 0 12 12"><path d="M8 1L3 6l5 5"/></svg></div>
+  <div id="following" class="on-line label arrow hidden" title="Siguiente (→)"><svg viewBox="0 0 12 12"><path d="M4 1l5 5-5 5"/></svg></div>
   <div id="switch" class="on-line"></div>
   <div id="listen" class="on-line label listen hidden">Escuchar</div>
   <div id="copy" class="on-line label copy hidden">Copiar</div>
@@ -356,8 +362,10 @@
     }
     if (view.video) controls.insertBefore(speeds, time)
     else stage.insertBefore(speeds, player)
-    if (doc.narration) {
-      const summary = element('div', 'summary-button')
+    // A sound shown among its folder's others may come to a narration: Resumen is there, shown for one.
+    let summary = null
+    if (doc.narration || (doc.siblings && !view.video)) {
+      summary = element('div', 'summary-button' + (doc.narration ? '' : ' hidden'))
       summary.textContent = 'Resumen'
       summary.addEventListener('click', async () => {
         if (summary.classList.contains('busy')) return
@@ -428,6 +436,23 @@
         player.play().catch(() => { media.playing = false; mark(); api.media('paused') })
       }, () => refuse(''))
     })
+    // Another of the folder's, in place of this one (the popup now serves it as `/file`), from its start, playing.
+    media.load = answer => {
+      isConverted = false
+      failed.className = 'failed hidden'
+      failed.textContent = ''
+      seek.set(0)
+      time.textContent = '0:00 / 0:00'
+      if (!view.video) stage.querySelector('span').textContent = answer.about
+      if (summary) {
+        summary.className = 'summary-button' + (answer.narration ? '' : ' hidden')
+        summary.textContent = 'Resumen'
+        summary.title = ''
+      }
+      player.src = `${base}/file?${Date.now()}`
+      media.playing = false
+      media.set(true)
+    }
     player.src = `${base}/file`
     // macOS may hold a sound until the popup is pressed: it then stands paused, and the mod is told.
     player.play().catch(() => { media.playing = false; mark(); api.media('paused') })
@@ -445,6 +470,31 @@
     media.set(true)
     $('title').textContent = name
     setTopLine()
+  }
+
+  // The arrows: another of the file's kind in its folder, `step` away (-1 the one before, 1 the one after, round
+  // past the ends), in place of this one. The popup answers its name, and a picture's size or a sound's line.
+  let isStepping = false
+  async function showSibling (step) {
+    if (!doc.siblings || isStepping) return
+    isStepping = true
+    try {
+      const answer = await api.sibling(step)
+      if (!answer) return
+      doc.name = answer.name
+      $('title').textContent = answer.name
+      if (media && media.load) media.load(answer)
+      else {
+        const picture = parts[shown] && parts[shown].box.querySelector('img')
+        if (picture) {
+          picture.src = `${base}/file?${Date.now()}`
+          resizeInner(answer.width, answer.height)
+        }
+      }
+      setTopLine()
+    } finally {
+      isStepping = false
+    }
   }
 
   // Escuchar, in Resumen's popup: the points made into a narration, kept in the history, played in the player.
@@ -603,13 +653,18 @@
   function setTopLine () {
     const title = $('title').getBoundingClientRect()
     $('switch').style.left = `${Math.round(title.right + 10)}px`
+    if (doc.siblings) {
+      $('previous').style.left = `${Math.round(title.left - $('previous').offsetWidth - 2)}px`
+      $('following').style.left = `${Math.round(title.right + 2)}px`
+      $('switch').style.left = `${Math.round(title.right + 2 + $('following').offsetWidth + 10)}px`
+    }
     const isLarge = innerHeight >= doc.area[1] * 0.65
     $('close-below').classList.toggle('hidden', !isLarge)
     $('move-below').classList.toggle('hidden', !isLarge)
     $('copy-below').classList.toggle('hidden', !isLarge || !doc.copy)
     $('listen').style.right = `${Math.round(innerWidth - $('copy').getBoundingClientRect().left + 6)}px`
     // A small popup still leaves the top line room: the title, and at each side as much as the right holds.
-    const sides = 26 + 26 + 2 + 24 + 40 + (doc.copy ? $('copy').offsetWidth + 6 : 0) + (doc.listen ? $('listen').offsetWidth + 6 : 0) + [...$('switch').children].reduce((sum, label) => sum + label.offsetWidth + 4, 0)
+    const sides = 26 + 26 + 2 + 24 + 40 + (doc.copy ? $('copy').offsetWidth + 6 : 0) + (doc.listen ? $('listen').offsetWidth + 6 : 0) + (doc.siblings ? $('following').offsetWidth + 2 : 0) + [...$('switch').children].reduce((sum, label) => sum + label.offsetWidth + 4, 0)
     // The signature keeps to the left of what a large popup repeats on its bottom line, which has room for it.
     const sign = $('popup-sign')
     const below = doc.copy ? $('copy-below') : $('move-below')
@@ -824,6 +879,7 @@
     const view = viewOf(shown)
     const part = parts[shown]
     if (media && event.key === ' ') { media.set(!media.playing); event.preventDefault(); return }
+    if (doc.siblings && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) { showSibling(event.key === 'ArrowLeft' ? -1 : 1); event.preventDefault(); return }
     if (command && event.key.toLowerCase() === 'c' && view.type === 'image') { copyView(); event.preventDefault(); return }
     if (command && event.key.toLowerCase() === 'a' && view.type === 'text') {
       const range = document.createRange()
@@ -855,6 +911,10 @@
     $('copy').classList.toggle('hidden', !doc.copy)
     $('listen').classList.toggle('hidden', !doc.listen)
     $('listen').addEventListener('click', listenSummary)
+    for (const id of ['previous', 'following']) {
+      $(id).classList.toggle('hidden', !doc.siblings)
+      $(id).addEventListener('click', () => showSibling(id === 'previous' ? -1 : 1))
+    }
     for (const view of doc.views) addView(view)
     for (const id of ['close', 'close-below']) $(id).addEventListener('click', () => api.close())
     for (const id of ['copy', 'copy-below']) $(id).addEventListener('click', copyView)

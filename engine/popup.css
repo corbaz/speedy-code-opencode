@@ -13,7 +13,8 @@ body { font: 14.67px 'Segoe UI', -apple-system, 'Helvetica Neue', sans-serif; co
 .mark svg { pointer-events: none; }
 #close { right: calc(var(--contour) + 12px); color: var(--red); cursor: pointer; }
 #close svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; }
-#move { right: calc(var(--contour) + 40px); color: var(--line); cursor: move; }
+/* The title and the frame are the popup's color alone; every mark and label on its lines is light, so none reads as part of the title. */
+#move { right: calc(var(--contour) + 40px); color: var(--ink); cursor: move; }
 #move svg { width: 15px; height: 15px; fill: currentColor; }
 /* Whose popup it is and the time, at the right of the bottom line, cutting it as the title cuts the top one. */
 #popup-sign { top: auto; bottom: calc(var(--contour) + 1px); transform: translateY(50%); right: calc(var(--contour) + 12px); padding: 0 .3em; color: #868e96; font-weight: normal; font-size: 12px; }

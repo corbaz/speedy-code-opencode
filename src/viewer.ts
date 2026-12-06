@@ -120,12 +120,25 @@ export function promptInsertion(before: string, text: string, separator: " " | "
 
 /**
  * What one of the viewer's lines tells: a text pasted on its own line of the prompt, a file mentioned there,
- * or what a capture's Guardar did: where it wrote it, or that it could not.
+ * what a capture's Guardar did (where it wrote it, or that it could not), or the file an arrow showed in its
+ * place, another of its folder's.
  */
-export type ViewerSaid = { kind: "paste"; text: string } | { kind: "mention"; text: string } | { kind: "saved"; path: string } | { kind: "save-failed" }
+export type ViewerSaid =
+  | { kind: "paste"; text: string }
+  | { kind: "mention"; text: string }
+  | { kind: "saved"; path: string }
+  | { kind: "save-failed" }
+  | { kind: "viewing"; path: string }
 
-/** One line the viewer said, read: `copied` and `attach` ask something of the prompt, `saved` and `save-failed` tell of Guardar, the rest nothing. */
+/**
+ * One line the viewer said, read: `copied` and `attach` ask something of the prompt, `saved` and `save-failed`
+ * tell of Guardar, `viewing` of the file an arrow showed, the rest nothing.
+ */
 export function viewerSaid(line: string): ViewerSaid | undefined {
+  if (line.startsWith("viewing ")) {
+    const path = fromBase64Utf8(line.slice("viewing ".length))
+    return path ? { kind: "viewing", path } : undefined
+  }
   if (line.startsWith("saved ")) {
     const path = fromBase64Utf8(line.slice("saved ".length))
     return path ? { kind: "saved", path } : undefined

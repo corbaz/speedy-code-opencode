@@ -117,7 +117,8 @@ $move = New-Object System.Windows.Forms.Label
 $move.Text = " $([string][char]0x2725) "
 $move.AutoSize = $true
 $move.Font = New-Object System.Drawing.Font('Segoe UI Symbol', 12, [System.Drawing.FontStyle]::Bold)
-$move.ForeColor = $frame.BackColor
+# The frame's color is the title's alone: the mark is drawn light, as every mark on a popup's line.
+$move.ForeColor = $ink
 $move.BackColor = $black
 $move.Cursor = [System.Windows.Forms.Cursors]::SizeAll
 $move.Add_MouseDown({
@@ -220,10 +221,10 @@ if ($mode -eq 'rename') {
     $taken = if ($fileName.Length -gt 30) { $fileName.Substring(0, 29) + [char]0x2026 } else { $fileName }
     [void](New-Text ("Ya hay $taken en esa carpeta: " + (T 'cambi\u00e1 el nombre para pegarlo.')) $gap 92 $ink $font)
     $problem = New-Text '' $gap 116 $red $font
-    $accept = New-Action 'Seguir' $blue $black 0
+    $accept = New-Action 'Seguir' $ink $black 0
   } else {
     $problem = New-Text '' $gap 92 $red $font
-    $accept = New-Action 'Aceptar' $blue $black 0
+    $accept = New-Action 'Aceptar' $ink $black 0
   }
   $cancel = New-Action 'Cancelar' $field $ink 1
 
@@ -259,7 +260,7 @@ if ($mode -eq 'rename') {
   if ($where.Length -gt 50) { $where = [char]0x2026 + $where.Substring($where.Length - 49) }
   [void](New-Text "en $where" $gap 88 $dim $font)
   $problem = New-Text '' $gap 114 $red $font
-  $accept = New-Action 'Crear' $blue $black 0
+  $accept = New-Action 'Crear' $ink $black 0
   $cancel = New-Action 'Cancelar' $field $ink 1
 
   function Try-Create {
@@ -283,13 +284,13 @@ if ($mode -eq 'rename') {
   # Pasted under a new name (SPEEDY_NAME), it is that one that shows.
   $pastedName = if ($env:SPEEDY_NAME) { [string]$env:SPEEDY_NAME } else { $fileName }
   $shown = if ($pastedName.Length -gt 46) { $pastedName.Substring(0, 45) + [char]0x2026 } else { $pastedName }
-  [void](New-Text $shown $gap 52 $blue $bold)
+  [void](New-Text $shown $gap 52 $ink $bold)
   # The folder it goes into, its end kept when it is too long for the line.
   $where = [string]$env:SPEEDY_TARGET
   if ($where.Length -gt 50) { $where = [char]0x2026 + $where.Substring($where.Length - 49) }
   [void](New-Text "a $where" $gap 80 $dim $font)
-  $copyIt = New-Action 'Copiar' $blue $black -1
-  $accept = New-Action 'Mover' $blue $black 0
+  $copyIt = New-Action 'Copiar' $ink $black -1
+  $accept = New-Action 'Mover' $ink $black 0
   $cancel = New-Action 'Cancelar' $field $ink 1
   $chosen = @{ Verb = ''; Since = [DateTime]::MinValue }
   function Choose([string]$verb) {
@@ -310,7 +311,7 @@ if ($mode -eq 'rename') {
 } else {
   [void](New-Text (T '\u00bfMandar a la papelera?') $gap $gap $ink $bold)
   $shown = if ($fileName.Length -gt 46) { $fileName.Substring(0, 45) + [char]0x2026 } else { $fileName }
-  [void](New-Text $shown $gap 52 $blue $bold)
+  [void](New-Text $shown $gap 52 $ink $bold)
   $note = if ($isFolder) { T 'Con todo lo que tiene. Se puede recuperar desde la Papelera.' } else { T 'Se puede recuperar desde la Papelera de reciclaje.' }
   [void](New-Text $note $gap 80 $dim $font)
   $accept = New-Action (T 'S\u00ed, borrar') $red $black 0

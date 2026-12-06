@@ -1644,7 +1644,15 @@ export default Plugin.define({
      * Shows a file in a popup in the middle of the screen, as the original does: `view.ps1` a pasted
      * image in its own proportions, `view_file.ps1` a file the explorer lists. One at a time.
      */
-    const viewFile = (path: string, script: ViewerScript, failure: string, control = "", onShown?: (isShown: boolean) => void, saveAs = "") => {
+    const viewFile = (
+      path: string,
+      script: ViewerScript,
+      failure: string,
+      control = "",
+      onShown?: (isShown: boolean) => void,
+      saveAs = "",
+      onViewing?: (path: string) => void,
+    ) => {
       tellPlace()
       // The popup says `shown` once it is up; ended before that, it never was.
       let isTold = false
@@ -1670,7 +1678,7 @@ export default Plugin.define({
       try {
         const child = spawn(argv[0] as string, argv.slice(1), {
           // With `control`, the popup's sound obeys that file's `pause` and `play`.
-          env: { ...process.env, ...env, ...(control ? { SPEEDY_CONTROL: control } : {}), ...(saveAs ? { SPEEDY_SHIFT: String(shift) } : {}) },
+          env: { ...process.env, ...env, ...(control ? { SPEEDY_CONTROL: control } : {}), ...(saveAs ? { SPEEDY_SHIFT: String(shift) } : {}), ...(onViewing ? { SPEEDY_SIBLINGS: "1" } : {}) },
           stdio: ["ignore", "pipe", "ignore"],
           windowsHide: true,
         })
@@ -1682,6 +1690,8 @@ export default Plugin.define({
           if (said.kind === "saved") return toast(`guardé la captura en ${said.path}`, "success")
           if (said.kind === "save-failed") return toast("no pude guardar la captura", "error")
           if (said.kind === "mention") return void insertInPrompt(said.text, " ")
+          // An arrow showed another of the folder's: the explorer marks it.
+          if (said.kind === "viewing") return onViewing?.(said.path)
           const field = promptField()
           if (field?.insertText) field.insertText(said.text)
           else void typeIntoPrompt(said.text)
@@ -1922,7 +1932,7 @@ export default Plugin.define({
         })),
       isDir: async (path) => (await stat(path)).isDirectory(),
       openFolder: openSystemFolder,
-      view: (path, onShown) => viewFile(path, "view_file.ps1", "no pude abrir el archivo", "", onShown),
+      view: (path, onShown, onViewing) => viewFile(path, "view_file.ps1", "no pude abrir el archivo", "", onShown, "", onViewing),
       copyFile: async (native) => {
         const command = fileCopyCommand(process.platform, native)
         return command !== undefined && (await run(command.argv, command.env)).stdout.trim() === "copied"

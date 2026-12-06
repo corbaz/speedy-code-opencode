@@ -14,6 +14,8 @@ const FAR: Record<string, FsEntry[]> = {
 /** This machine's IO, with one disk, and the other machine as remote.py would answer for it; `home` is where its disk opens. */
 function world(hosts: string[] = ["mac"], home = "/") {
   const viewed: string[] = []
+  // Whether each file shown was given the popup's arrows to its folder's others.
+  const arrows: boolean[] = []
   const copied: string[] = []
   const texts: string[] = []
   const inserted: string[] = []
@@ -35,7 +37,10 @@ function world(hosts: string[] = ["mac"], home = "/") {
     // A folder of this machine, to take with 📋 and paste there with 📥.
     isDir: async (path) => path === "C:/" || path === "C:/fotos",
     openFolder: () => {},
-    view: (path) => void viewed.push(path),
+    view: (path, _onShown, onViewing) => {
+      viewed.push(path)
+      arrows.push(onViewing !== undefined)
+    },
     copyFile: async (native) => (copied.push(native), true),
     copyText: async (text) => (texts.push(text), true),
     insert: async (text) => void inserted.push(text),
@@ -71,7 +76,7 @@ function world(hosts: string[] = ["mac"], home = "/") {
   }
   const explorer = createExplorer(withRemotes(own, runner, "win32"), "win32")
   const rows = () => treeRows(explorer.state()).map((row) => `${"  ".repeat(row.depth)}${row.name}`)
-  return { explorer, rows, viewed, copied, texts, inserted, toasts, dialogs, asked, searches, pasted, answer, ran, tokens, across }
+  return { explorer, rows, viewed, arrows, copied, texts, inserted, toasts, dialogs, asked, searches, pasted, answer, ran, tokens, across }
 }
 
 /** Lets what a press started (a file fetched, then shown) end. */
@@ -243,6 +248,8 @@ describe("another machine's disk, reached by ssh", () => {
     // A file of this machine goes to the viewer as before.
     w.explorer.pressFile("C:/notas.txt")
     expect(w.viewed.at(-1)).toBe("C:/notas.txt")
+    // Its arrows go through the folder's others; a copy of another machine's file stands among none.
+    expect(w.arrows).toEqual([false, true])
   })
 
   test("✏ renames its files there and 🗑 sends them to its Recycle Bin or Trash, by remote.py, once the dialog asked", async () => {

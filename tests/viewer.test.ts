@@ -105,6 +105,9 @@ describe("what the viewer says reaches the prompt", () => {
     // Copied text that is not Base64, or empty, puts nothing in the prompt.
     reader.push("copied !!!\ncopied \n")
     expect(said.length).toBe(3)
+    // An arrow of the popup showed another file of the folder: `viewing` and its path.
+    reader.push(`viewing ${Buffer.from("C:\\Fotos\\año 2.png").toString("base64")}\r\nviewing !!!\r\n`)
+    expect(said.slice(3)).toEqual([{ kind: "viewing", path: "C:\\Fotos\\año 2.png" }])
   })
 })
 

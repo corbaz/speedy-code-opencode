@@ -32,6 +32,9 @@ $extraHeight = 2 * ($contour + $line) + $band + $margin
 
 $black = [System.Drawing.Color]::Black
 $blue = [System.Drawing.ColorTranslator]::FromHtml('#74c0fc')
+# The title and the frame are the popup's color alone; every mark and label on its lines is drawn in $ink, so
+# none reads as part of the title.
+$ink = [System.Drawing.ColorTranslator]::FromHtml('#e9ecef')
 
 # On the top line, as the terminal panel has them: the file's name in the middle, the close mark at the
 # right. Each on black, so it cuts the line. [char] keeps the file ASCII: PowerShell 5.1 reads a script
@@ -59,7 +62,7 @@ $move = New-Object System.Windows.Forms.Label
 $move.Text = " $([string][char]0x2725) "
 $move.AutoSize = $true
 $move.Font = New-Object System.Drawing.Font('Segoe UI Symbol', 12, [System.Drawing.FontStyle]::Bold)
-$move.ForeColor = $blue
+$move.ForeColor = $ink
 $move.BackColor = $black
 $move.Cursor = [System.Windows.Forms.Cursors]::SizeAll
 $move.Add_MouseDown({
@@ -74,14 +77,14 @@ $move.Add_MouseMove({
 })
 $move.Add_MouseUp({ $drag.At = $null })
 
-# Guardar, for a capture: as the viewer's Copiar, blue on black, and filled once it is done.
+# Guardar, for a capture: as the viewer's Copiar, light on black, and filled once it is done.
 $save = $null
 if ($env:SPEEDY_SAVE) {
   $save = New-Object System.Windows.Forms.Label
   $save.Text = ' Guardar '
   $save.AutoSize = $true
   $save.Font = New-Object System.Drawing.Font('Segoe UI', 11, [System.Drawing.FontStyle]::Bold)
-  $save.ForeColor = $blue
+  $save.ForeColor = $ink
   $save.BackColor = $black
   $save.Cursor = [System.Windows.Forms.Cursors]::Hand
   $save.Add_Click({
@@ -91,7 +94,7 @@ if ($env:SPEEDY_SAVE) {
       $to = Join-Path $folder $env:SPEEDY_SAVE
       Copy-Item -LiteralPath $env:SPEEDY_IMAGE -Destination $to -Force
       $save.Text = ' Guardada '
-      $save.BackColor = $blue
+      $save.BackColor = $ink
       $save.ForeColor = $black
       Say ('saved ' + [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($to)))
     } catch {

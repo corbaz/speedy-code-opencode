@@ -23,14 +23,14 @@
   /* The image's number, in its own color: the one to tell the images apart by. */
   .caption .number { color: #ffd43b; font-weight: bold; font-size: 15px; }
   /* The box that pastes the image and keeps the popup up, and the 🗑 that forgets it: large enough to hit. */
-  .caption .check { color: var(--line); font-size: 26px; line-height: 30px; cursor: pointer; }
+  .caption .check { color: var(--ink); font-size: 26px; line-height: 30px; cursor: pointer; }
   .caption .bin { color: var(--red); font-size: 20px; cursor: pointer; }
   .empty { color: var(--dim); padding: 8px 4px; }
   /* 🗑 Borrar Historial and ⟳ Recargar Imágenes: at the left of the top line, as the marks are at its right. */
   #tools { left: calc(var(--contour) + 12px); display: flex; align-items: center; }
   #clear { padding: 0 .4em; color: var(--red); cursor: pointer; }
   #clear[hidden] { display: none; }
-  #refresh { padding: 0 .4em; color: var(--line); cursor: pointer; }
+  #refresh { padding: 0 .4em; color: var(--ink); cursor: pointer; }
   .list::-webkit-scrollbar { width: 10px; }
   .list::-webkit-scrollbar-thumb { background: #495057; border-radius: 5px; }
 </style>
