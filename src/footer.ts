@@ -425,14 +425,14 @@ export function footerControls(input: FooterInput): FooterControl[] {
   // A ▾ of its own sits right after its icon, as Windows Terminal draws + ▾: the icon gives up the cell after
   // it. With Nerd Fonts it is the thin chevron; without, the small triangle every font has.
   const dropArrow = input.icons === "nerd" ? "\ueab4 " : "▾ "
+  // First of the tools, at the left of copy: the hourglass while a capture is waited for.
+  controls.push(control("shot", "shot", input.shooting ? " ⏳ " : " 📸 ", "#adb5bd"))
   controls.push(control("copy", "copy", " 📋 ", "#adb5bd"))
   controls.push(control("paste", "paste", " 📥", "#adb5bd"))
   // Beside each paste, as beside the microphone: the last copies, to paste one of them.
   controls.push(control("texts", "texts", dropArrow, "#adb5bd"))
   controls.push(control("image", "image", " 🖼️", "#adb5bd"))
   controls.push(control("copied", "copied", dropArrow, "#adb5bd"))
-  // At the left of 🗑️: the hourglass while a capture is waited for.
-  controls.push(control("shot", "shot", input.shooting ? " ⏳ " : " 📸 ", "#adb5bd"))
   controls.push(control("clear", "clear", " 🗑️ ", "#adb5bd"))
 
   if (input.model) {

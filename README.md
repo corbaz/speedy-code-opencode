@@ -178,7 +178,7 @@ Palette commands mirror the main ones: `speedy-code: configuración`, `voces`,
     is pressed, and, while a ▼ menu or the popup of images is open, each copy made meanwhile (once, when the
     clipboard's change count moved). An image pasted from the history goes on the clipboard marked
     `org.nspasteboard.TransientType`, so it is not kept again.
-- 📸, at the left of 🗑️, takes a capture of the screen with the system's own tool: Windows' snipping bar
+- 📸, first of the tools at the left of 📋, takes a capture of the screen with the system's own tool: Windows' snipping bar
   (`engine/shot.ps1`), macOS' `screencapture`. You go to the screen you want and mark what to take; Escape
   takes nothing. The image is left on the clipboard, pasted in the prompt as 🖼️ pastes one, and shown in the image popup, where **Guardar** saves it as
   `captura_<date>_<time>.png` in `Pictures\speedy-code` and says where. With the popup of images copied up, no preview opens: the capture comes into it as its newest card. Otherwise each capture keeps its own preview: another

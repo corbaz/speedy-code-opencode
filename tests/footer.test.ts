@@ -143,9 +143,10 @@ describe("modelFamily", () => {
 describe("footerControls", () => {
   const base = { narrator: false, speech: "idle", listening: "off" } as const
 
-  test("the capture button stands at the left of the trash, and shows the hourglass while a capture is waited for", () => {
+  test("the capture button stands first, at the left of copy, and shows the hourglass while a capture is waited for", () => {
     const names = footerControls(base).map((control) => control.name)
-    expect(names.indexOf("clear")).toBe(names.indexOf("shot") + 1)
+    expect(names.indexOf("shot")).toBe(0)
+    expect(names.indexOf("copy")).toBe(1)
     expect(footerControls(base).find((control) => control.name === "shot")?.text).toBe(" 📸 ")
     expect(footerControls({ ...base, shooting: true }).find((control) => control.name === "shot")?.text).toBe(" ⏳ ")
   })
@@ -153,12 +154,12 @@ describe("footerControls", () => {
   test("draws the controls in their documented order", () => {
     const controls = footerControls({ ...base, model: "claude-sonnet-4-5", voice: "Español" })
     expect(controls.map((control) => control.name)).toEqual([
+      "shot",
       "copy",
       "paste",
       "texts",
       "image",
       "copied",
-      "shot",
       "clear",
       "bar",
       "model",
@@ -234,12 +235,12 @@ describe("footerControls", () => {
 
   test("omits the model when none is selected", () => {
     expect(footerControls(base).map((control) => control.name)).toEqual([
+      "shot",
       "copy",
       "paste",
       "texts",
       "image",
       "copied",
-      "shot",
       "clear",
       "voice",
       "agent",
@@ -339,7 +340,7 @@ describe("the footer as it is drawn", () => {
 
   test("joins the shown controls in order", () => {
     const text = footerText(controls, footerFit(controls, 200))
-    expect(text.startsWith(" 📋  📥▾  🖼️▾  📸  🗑️ │ claude-sonnet-4-5 ▾  🗣")).toBe(true)
+    expect(text.startsWith(" 📸  📋  📥▾  🖼️▾  🗑️ │ claude-sonnet-4-5 ▾  🗣")).toBe(true)
   })
 
   test("a ▾ of its own sits right after its icon, as Windows Terminal draws + ▾; with Nerd Fonts it is a thin chevron", () => {
