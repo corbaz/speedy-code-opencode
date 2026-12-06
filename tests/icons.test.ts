@@ -30,7 +30,7 @@ describe("the Nerd Fonts icons", () => {
   })
 
   test("text without emojis is left as it is, and so is everything with the emoji set", () => {
-    expect(nerdText(" Redes sociales ▾ ")).toBe(" Redes sociales ▾ ")
+    expect(nerdText(" Redes Sociales ▾ ")).toBe(" Redes Sociales ▾ ")
     expect(iconText(" 📋 ", "emoji")).toBe(" 📋 ")
     expect(iconText(" 📋 ", "nerd")).toBe("   ")
   })

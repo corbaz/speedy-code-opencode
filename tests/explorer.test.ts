@@ -29,7 +29,9 @@ import {
   filterMoved,
   filterNote,
   filterPattern,
+  filterAdded,
   filterRows,
+  folderPattern,
   FILTER_ROWS_MOST,
   ruleLabel,
   pauseLabel,
@@ -1003,6 +1005,29 @@ describe("the explorer's header: one field, the path's row, what a filter matche
 
 describe("the explorer's filter", () => {
   const texts = (rows: ReturnType<typeof treeRows>) => rows.map(rowLabel)
+
+  test("a pattern with / or \\ before or after it, \\videos, videos\\, /videos or videos/, filters the folders by that name: it is no path to go to", () => {
+    for (const text of ["\\videos", "videos\\", "/videos", "videos/", " videos/ ", '"videos/"']) {
+      expect(folderPattern(text)).toBe("videos")
+      expect(isPathText(text)).toBe(false)
+    }
+    expect(["videos", "*.mp4", "C:\\", "/", "mac:/", "a/b", "/Users/ana", "~/", "../"].map(folderPattern)).toEqual(Array(9).fill(undefined))
+    const state = { drives: ["/"], drive: "/", open: [], listed: {}, here: "/Users/ana", caseless: false, top: 0 }
+    const filter = { pattern: "videos/", paths: ["/Users/ana/Videos", "/Users/ana/Videos/videos viejos", "/srv/videos"], seen: 40, isBusy: false, isCut: false, closed: [] as string[] }
+    // The folders found, under the folders down to each; one that holds no other found shows closed.
+    expect(texts(filterRows(state, filter))).toEqual(["▾ /", "  ▾ srv", "    ▸ videos", "  ▾ Users", "    ▾ ana ●", "      ▾ Videos", "        ▸ videos viejos"])
+    expect(texts(filterRows(state, { ...filter, paths: [] }))).toEqual(["▾ /", "  (ninguna carpeta coincide)"])
+    expect(filterNote(filter)).toBe(" videos/: 3 carpetas ")
+    expect(filterNote({ ...filter, paths: ["/srv/videos"] })).toBe(" videos/: 1 carpeta ")
+    // A folder pasted shows when its name matches; a file never does, nor a folder in a filter of files.
+    expect(filterAdded({ ...state, filter }, "/tmp/mis videos", "dir").filter?.paths).toEqual([...filter.paths, "/tmp/mis videos"])
+    expect(filterAdded({ ...state, filter }, "/tmp/videos.mp4").filter?.paths).toEqual(filter.paths)
+    const files = { ...filter, pattern: "*.mp4" }
+    expect(filterAdded({ ...state, filter: files }, "/tmp/clips.mp4", "dir").filter?.paths).toEqual(filter.paths)
+    // A folder's name is marked where the pattern matched it.
+    const folder = { path: "/srv/videos", name: "videos", depth: 1, kind: "dir" as const, isOpen: false, isHere: false }
+    expect(namePieces(folder, 12, "\\videos")).toEqual([{ text: "  ▸ ", isMatch: false }, { text: "videos", isMatch: true }, { text: "  ", isMatch: false }])
+  })
 
   test("filterRows, filterNote, ruleLabel, filterLine, filterPattern and filterMoved: a filter's tree holds the files found under their folders; a file renamed or trashed follows", () => {
     const state = { drives: ["/"], drive: "/", open: [], listed: {}, here: "/Users/ana", caseless: false, top: 0 }

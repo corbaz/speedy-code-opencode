@@ -33,6 +33,18 @@ describe.skipIf(!python)("the search behind the explorer's filter", () => {
     }
   })
 
+  test("a pattern with / or \ before or after it finds the folders by that name, and still looks inside them", async () => {
+    const root = mkdtempSync(join(tmpdir(), "speedy-find-"))
+    try {
+      for (const folder of ["a/videos/videos", "b/Videos2", "c/other"]) mkdirSync(join(root, folder), { recursive: true })
+      for (const file of ["a/videos/clip.mp4", "c/videos.txt"]) writeFileSync(join(root, file), "")
+      for (const pattern of ["videos/", "\\videos", "/videos", "videos\\"]) expect(await find(root, pattern)).toEqual(["a/videos", "a/videos/videos", "b/Videos2"])
+      expect(await find(root, "videos")).toEqual(["c/videos.txt"])
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   test("held by its file it waits, saying nothing found; let go, it goes on and ends, and removes the file", async () => {
     const root = mkdtempSync(join(tmpdir(), "speedy-find-"))
     const pause = join(mkdtempSync(join(tmpdir(), "speedy-hold-")), "find.pause")

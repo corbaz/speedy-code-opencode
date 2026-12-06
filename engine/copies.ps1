@@ -122,7 +122,7 @@ function New-Mark($text, $color, $font = 'Segoe UI', [float]$size = 11) {
   $mark
 }
 
-$title = New-Mark " Im$([char]0xE1)genes copiadas " $purple
+$title = New-Mark " Historial de Im$([char]0xE1)genes " $purple
 $close = New-Mark " $([string][char]0x2715) " $red 'Segoe UI' 12
 $close.Cursor = [System.Windows.Forms.Cursors]::Hand
 $move = New-Mark " $([string][char]0x2725) " $purple 'Segoe UI Symbol' 12

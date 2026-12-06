@@ -121,8 +121,8 @@ export const SETUP_STEPS: ReadonlyArray<readonly [string, string]> = [
 
 const SETTINGS_TABS: ReadonlyArray<readonly [SettingsTab, string, string, string]> = [
   ["setup", "Instalación", "#51cf66", "Instalar"],
-  ["bar", "Barra de estado", "#4dabf7", "Barra"],
-  ["socials", "Redes sociales", "#f783ac", "Redes"],
+  ["bar", "Barra de Estado", "#4dabf7", "Barra"],
+  ["socials", "Redes Sociales", "#f783ac", "Redes"],
 ]
 
 const FEMALE = "#f783ac"
@@ -825,7 +825,7 @@ function SocialsMenu(props: { api: MenuApi }) {
   return (
     <Show
       when={accounts().length > 0}
-      fallback={<Label text="  Todavía no hay redes: cargalas en ⚙️ → Redes sociales." dim />}
+      fallback={<Label text="  Todavía no hay redes: cargalas en ⚙️ → Redes Sociales." dim />}
     >
       <box flexDirection="row" columnGap={2}>
         <For each={parts()}>
@@ -1183,23 +1183,29 @@ function SettingsMenu(props: { api: MenuApi }) {
 
 /** The frame's title and color for the menu on screen. */
 export function menuHeading(open: MenuName, settings: SpeedySettings): { title: string; color: string } {
+  // Each menu's title as its control's label reads; the voice's carries the voice in use, written as it is.
+  const heading = menuHeadingText(open, settings)
+  return open === "voices" ? heading : { ...heading, title: labelCase(heading.title) }
+}
+
+function menuHeadingText(open: MenuName, settings: SpeedySettings): { title: string; color: string } {
   switch (open) {
     case "voices":
       return { title: voiceTitle(settings.picks), color: languageColor(settings.picks.active) }
     case "mic":
-      return { title: "Micrófono para dictar", color: "#ff6b6b" }
+      return { title: "Micrófono", color: "#ff6b6b" }
     case "history":
-      return { title: "📎 Audios", color: "#ffd43b" }
+      return { title: "📎 Historial de Audios", color: "#ffd43b" }
     case "texts":
-      return { title: "📥 Historial De Textos", color: TEXTS_COLOR }
+      return { title: "📥 Historial de Textos", color: TEXTS_COLOR }
     case "copied":
-      return { title: "🖼️ Historial De Imágenes", color: COPIED_COLOR }
+      return { title: "🖼️ Historial de Imágenes", color: COPIED_COLOR }
     case "socials":
-      return { title: "Redes sociales", color: "#f783ac" }
+      return { title: "Redes Sociales", color: "#f783ac" }
     case "sessions":
       return { title: "Historial de Chats", color: SESSIONS_COLOR }
     case "agent":
-      return { title: "Agentes y permisos", color: AGENT_COLOR }
+      return { title: "Agentes y Permisos", color: AGENT_COLOR }
     case "new":
       return { title: "+ Nuevo Chat", color: NEW_SESSION_COLOR }
     case "more":

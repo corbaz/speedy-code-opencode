@@ -362,17 +362,17 @@ export const PANEL_LABELS: Readonly<Record<string, string>> = {
   compact: " 🗜️ Compactar Chat ",
   narrator: " 🔊 narrador ",
   play: " ⏵ Repetir Audio ",
-  history: " 📎 audios y selección ",
+  history: " 📎 Historial de Audios ",
   mic: " 🎙️ dictar ",
   mics: " ▾ micrófono ",
   polish: " 🖋️ Corregir Prompt ",
   send: " ⏎ Enviar prompt ",
   new: " + Nuevo Chat ",
   sessions: " ☰ Historial de Chats ",
-  reload: " 🔄 recargar ",
+  reload: " 🔄 Recargar Plugins ",
   settings: " ⚙️ configuración ",
   closeall: " 🧹 cerrar ventanas ",
-  socials: " Redes sociales ",
+  socials: " Redes Sociales ",
 }
 
 /** What each control does, as its name above it says it; the ones whose state changes what they do are named in `tipOf`. */
@@ -389,20 +389,31 @@ const TIPS: Readonly<Record<string, string>> = {
   voice: "voz del narrador",
   agent: "agente",
   compact: "Compactar Chat",
-  history: "audios y selección",
+  history: "Historial de Audios",
   mics: "micrófono",
   send: "Enviar prompt",
   new: "Nuevo Chat",
   sessions: "Historial de Chats",
-  reload: "recargar",
+  reload: "Recargar Plugins",
   settings: "configuración",
   closeall: "cerrar ventanas",
   exit: "salir",
 }
 
-/** A label as they are all written: every word starting with a capital (`Enviar Prompt`). */
+/** The small words a label keeps in small letters, past its first word: articles, and what joins words. */
+const LABEL_SMALL = new Set(["de", "del", "el", "la", "las", "los", "lo", "y", "o", "en", "con", "a", "al", "por", "para"])
+
+/**
+ * A label as they are all written: every word starting with a capital, but for the small words after the first
+ * (`Historial de Textos`, `Borrar el Prompt`).
+ */
 export function labelCase(text: string): string {
-  return text.replace(/(^|\s)(\p{Ll})/gu, (_match, before: string, letter: string) => before + letter.toUpperCase())
+  let isFirst = true
+  return text.replace(/\p{L}+/gu, (word) => {
+    const isSmall = !isFirst && LABEL_SMALL.has(word.toLowerCase())
+    isFirst = false
+    return isSmall ? word.toLowerCase() : (word[0] ?? "").toUpperCase() + word.slice(1)
+  })
 }
 
 /** A control's name above it, by what it would do now. */

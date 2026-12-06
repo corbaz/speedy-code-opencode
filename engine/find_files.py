@@ -1,7 +1,9 @@
-"""Finds the files of a disk whose names match a pattern, for the explorer's filter.
+r"""Finds the files of a disk whose names match a pattern, for the explorer's filter.
 
 SPEEDY_ROOT is the folder searched, with all it holds. SPEEDY_PATTERN is the pattern, `*.pdf` or `a*.docx`:
 `*` is any text and `?` any one character, whatever the case; a pattern with neither is a part of the name.
+A pattern with `/` or `\` before or after it, `videos/` or `\videos`, looks for folders instead: the
+folders whose names match what is left (the folders found are said as the files are, and still searched).
 SPEEDY_MOST is the most files it finds (1000 when not given). SPEEDY_FIRST, a folder under the root, is
 searched before the rest, and the person's own folder after it: what is looked for is most often there, and
 a whole disk takes minutes.
@@ -33,6 +35,8 @@ HELD_SAY = 2.0
 JUNCTION = 0xA0000003
 # Folders left unread wherever they are, by their names in small letters.
 NEVER_READ = {'node_modules', '.git'}
+# What parts folders in a path, on Windows and elsewhere: before or after a pattern, it looks for folders.
+SEPARATORS = '/' + chr(92)
 
 
 def matcher(pattern):
@@ -42,6 +46,18 @@ def matcher(pattern):
         text = f'*{text}*'
     body = ''.join('.*' if char == '*' else '.' if char == '?' else re.escape(char) for char in text)
     return re.compile(body, re.IGNORECASE | re.DOTALL).fullmatch
+
+
+def folder_name(pattern):
+    r"""What a pattern with `/` or `\` before or after it (`videos/`, `/videos`, `\videos`) looks for in the
+    folders' names; None for one that looks for files. A drive (`C:\`) or a path (`a/b`) is not one."""
+    text = pattern.strip()
+    if not text or (text[0] not in SEPARATORS and text[-1] not in SEPARATORS):
+        return None
+    name = text.strip(SEPARATORS).strip()
+    if not name or name in ('.', '..', '~') or any(char in name for char in SEPARATORS + ':'):
+        return None
+    return name
 
 
 def unread(root):
@@ -137,7 +153,8 @@ def search():
     if not root or not pattern.strip():
         say([], 0, done=True, cut=False)
         return
-    matches = matcher(pattern)
+    folder = folder_name(pattern)
+    matches = matcher(folder or pattern)
     skipped = unread(root)
     # The folders searched first, then the root; each is left out when the search of the root meets it again.
     key = os.path.normcase
@@ -180,9 +197,12 @@ def search():
                     if entry.is_symlink():
                         continue
                     if entry.is_dir(follow_symlinks=False):
+                        if folder and matches(entry.name):
+                            found.append(entry.path)
+                            total += 1
                         if key(entry.path) not in done and not is_unread(entry.path, entry.name, skipped) and not is_junction(entry):
                             folders.append(entry.path)
-                    elif matches(entry.name):
+                    elif not folder and matches(entry.name):
                         found.append(entry.path)
                         total += 1
                 except OSError:

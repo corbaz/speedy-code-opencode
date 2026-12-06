@@ -237,7 +237,7 @@ def main():
     folder = os.environ.get('SPEEDY_COPIES', '')
     screen, area_width, area_height = popup.popup_screen(webview)
     width, height = popup_size(len(copies(folder)), area_width, area_height)
-    popup.open_window(webview, 'Imágenes copiadas', 'copies.html', Api(folder, (area_width, area_height), wake), width, height, screen,
+    popup.open_window(webview, 'Historial de Imágenes', 'copies.html', Api(folder, (area_width, area_height), wake), width, height, screen,
                       hidden=bool(wake))
     return 0
 

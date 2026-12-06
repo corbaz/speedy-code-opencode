@@ -11,13 +11,13 @@ describe("menuHeading", () => {
   })
 
   test("every other menu has its own title", () => {
-    expect(menuHeading("history", settings).title).toBe("📎 Audios")
-    expect(menuHeading("mic", settings).title).toBe("Micrófono para dictar")
-    expect(menuHeading("texts", settings)).toEqual({ title: "📥 Historial De Textos", color: "#63e6be" })
-    expect(menuHeading("copied", settings)).toEqual({ title: "🖼️ Historial De Imágenes", color: "#b197fc" })
+    expect(menuHeading("history", settings).title).toBe("📎 Historial de Audios")
+    expect(menuHeading("mic", settings).title).toBe("Micrófono")
+    expect(menuHeading("texts", settings)).toEqual({ title: "📥 Historial de Textos", color: "#63e6be" })
+    expect(menuHeading("copied", settings)).toEqual({ title: "🖼️ Historial de Imágenes", color: "#b197fc" })
     expect(menuHeading("more", settings).title).toBe("Más")
     expect(menuHeading("settings", settings).title).toBe("Configuración")
-    expect(menuHeading("socials", settings).title).toBe("Redes sociales")
+    expect(menuHeading("socials", settings).title).toBe("Redes Sociales")
     expect(menuHeading("new", settings)).toEqual({ title: "+ Nuevo Chat", color: "#51cf66" })
   })
 })
