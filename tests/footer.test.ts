@@ -17,6 +17,7 @@ import {
   footerControls,
   footerFit,
   footerRoom,
+  hiddenGroups,
   modelFamily,
   visibleControls,
 } from "../src/footer"
@@ -108,6 +109,23 @@ describe("footerFit", () => {
     expect(backward.shown).toEqual(new Set(["model"]))
   })
 
+  test("a separator goes with the control after it: shed or left out with it, never alone", () => {
+    const groups = [
+      { name: "model", width: 4 },
+      { name: "sep:polish", width: 1 },
+      { name: "polish", width: 4 },
+      { name: "sep:reload", width: 1 },
+      { name: "reload", width: 4 },
+    ]
+    expect(footerFit(groups, 20).shown).toEqual(new Set(groups.map((group) => group.name)))
+    // Too narrow for reload: its bar is not drawn either, and polish keeps its own.
+    expect(footerFit(groups, 4 + 1 + 4 + MORE_WIDTH).shown).toEqual(new Set(["model", "sep:polish", "polish"]))
+    // Narrower still: polish is shed, and its bar with it.
+    expect(footerFit(groups, 4 + MORE_WIDTH).shown).toEqual(new Set(["model"]))
+    // The ⋯ panel lists controls, never a bar.
+    expect(hiddenGroups(groups, footerFit(groups, 4 + MORE_WIDTH)).map((group) => group.name)).toEqual(["polish", "reload"])
+  })
+
   test("pins the shed order constant", () => {
     expect(FOOTER_SHED).toEqual(["voice", "compact", "shot", "clear", "image", "copied", "copy", "polish"])
   })
@@ -166,15 +184,18 @@ describe("footerControls", () => {
       "voice",
       "agent",
       "compact",
+      "sep:narrator",
       "narrator",
       "play",
       "history",
       "mic",
       "mics",
+      "sep:polish",
       "polish",
       "send",
       "new",
       "sessions",
+      "sep:reload",
       "reload",
       "settings",
       "closeall",
@@ -245,15 +266,18 @@ describe("footerControls", () => {
       "voice",
       "agent",
       "compact",
+      "sep:narrator",
       "narrator",
       "play",
       "history",
       "mic",
       "mics",
+      "sep:polish",
       "polish",
       "send",
       "new",
       "sessions",
+      "sep:reload",
       "reload",
       "settings",
       "closeall",
@@ -287,7 +311,7 @@ describe("footerControls", () => {
   test("every control that does something carries the id to run", () => {
     const controls = footerControls({ ...base, socials: [{ id: "github", badge: "GH", color: "#e6edf3" }] })
     for (const control of controls) {
-      if (control.name === "divider" || control.name === "bar") {
+      if (control.name === "divider" || control.name === "bar" || control.name.startsWith("sep:")) {
         expect(control.id).toBeUndefined()
         continue
       }
@@ -458,7 +482,9 @@ describe("the version, and the place after the exit", () => {
 
   test("the folder, home as ~, and the git branch are drawn right after the exit, each in its color, and run nothing", () => {
     const controls = footerControls({ ...base, folder: "~\\.claude\\local-mods", branch: "main" })
-    expect(controls.map((control) => control.name).slice(-3)).toEqual(["exit", "place", "branch"])
+    // A dim bar between × and the folder, as between the footer's other parts.
+    expect(controls.map((control) => control.name).slice(-4)).toEqual(["exit", "sep:place", "place", "branch"])
+    expect(controls.at(-3)?.text).toBe("│")
     const [place, branch] = controls.slice(-2)
     expect(place?.text).toBe(" ~\\.claude\\local-mods")
     expect(place?.color).toBe("#5fd7ff")

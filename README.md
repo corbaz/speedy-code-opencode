@@ -92,6 +92,8 @@ Palette commands mirror the main ones: `speedy-code: configuración`, `voces`,
   (`.speedy-font.bak`). Warp, WezTerm, Alacritty and editors take the font,
   `JetBrainsMono NF` or `MesloLGS Nerd Font`, in their own settings. The setup installs both, and
   ⚙ → Instalación says whether they are there.
+- A dim bar `│` sets the footer's parts off: before the model, between 🗜️ and the narrator, between the microphone
+  and 🖋️, between ☰ and 🔄, and between × and the folder; each goes with the control after it, shed with it.
 - After the exit, the footer shows the folder, home as `~`, and its git branch; a click on the folder
   opens the explorer in OpenCode's side panel, beside the chat, and another click closes it. On top
   are the disks (each lettered drive on Windows; `/` and each mounted volume on macOS); under them the

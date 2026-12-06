@@ -64,10 +64,14 @@ export const FOOTER_RANKS: Readonly<Record<string, number>> = {
   branch: 1,
 }
 
-/** The rank a name gets: every network badge is drawn last, as one group. */
+/** The rank a name gets: every network badge is drawn last, as one group; a separator, its control's. */
 function rankOf(name: string): number {
+  if (name.startsWith(SEPARATOR)) return rankOf(name.slice(SEPARATOR.length))
   return name.startsWith("social:") ? 5 : (FOOTER_RANKS[name] ?? 9)
 }
+
+/** A separator's name: `sep:` and the control after it, which it goes with. */
+const SEPARATOR = "sep:"
 
 /**
  * The groups always drawn that give way, in this order, when even their short
@@ -240,6 +244,8 @@ export function footerFit(groups: readonly FooterGroup[], room: number): FooterF
     return { shown: new Set(groups.map((group) => group.name)), compact }
   }
 
+  // A separator goes with the control after it: in, shed and left out with it.
+  const separatorOf = (name: string) => groups.find((one) => one.name === `${SEPARATOR}${name}`)
   const always = groups.filter((group) => rank(group.name) === 0)
   const shown = new Set(always.map((group) => group.name))
   let used = always.reduce((sum, group) => sum + group.width, MORE_WIDTH)
@@ -258,14 +264,21 @@ export function footerFit(groups: readonly FooterGroup[], room: number): FooterF
       used -= compact.has(name) && group.compactWidth !== undefined ? group.compactWidth : group.width
       shown.delete(name)
       compact.delete(name)
+      const separator = separatorOf(name)
+      if (separator && shown.delete(separator.name)) used -= separator.width
     }
   }
 
-  const rest = groups.filter((one) => !shown.has(one.name)).sort((x, y) => rank(x.name) - rank(y.name))
+  const rest = groups
+    .filter((one) => !shown.has(one.name) && !one.name.startsWith(SEPARATOR))
+    .sort((x, y) => rank(x.name) - rank(y.name))
   for (const group of rest) {
-    if (used + group.width > room) break
+    const separator = separatorOf(group.name)
+    const width = group.width + (separator?.width ?? 0)
+    if (used + width > room) break
     shown.add(group.name)
-    used += group.width
+    if (separator) shown.add(separator.name)
+    used += width
   }
 
   return { shown, compact }
@@ -273,7 +286,7 @@ export function footerFit(groups: readonly FooterGroup[], room: number): FooterF
 
 /** The groups the footer left out for want of room: the more panel draws them. */
 export function hiddenGroups(groups: readonly FooterGroup[], result: FooterFit): FooterGroup[] {
-  return groups.filter((group) => !result.shown.has(group.name))
+  return groups.filter((group) => !result.shown.has(group.name) && !group.name.startsWith(SEPARATOR))
 }
 
 /** The microphone states the footer draws. */
@@ -458,6 +471,9 @@ export function footerControls(input: FooterInput): FooterControl[] {
 
   controls.push(control("compact", "compact", " 🗜️ ", "#ff6b6b"))
 
+  // A dim bar between the footer's parts, as the one before the model: each goes with the control after it.
+  const separator = (next: string): FooterControl => ({ name: `${SEPARATOR}${next}`, text: "│", color: DISABLED_COLOR, width: cells("│") })
+  controls.push(separator("narrator"))
   const narrator = input.narrator ? " 🔊 " : " 🔇 "
   controls.push(control("narrator", "narrator", narrator, input.narrator ? "#51cf66" : "#868e96"))
   controls.push(control("play", "play", ` ${play.glyph} `, play.color))
@@ -466,10 +482,12 @@ export function footerControls(input: FooterInput): FooterControl[] {
 
   controls.push(control("mic", "mic", ` ${mic.glyph}`, mic.color))
   controls.push(control("mics", "mics", dropArrow, MIC_GLYPHS.off.color))
+  controls.push(separator("polish"))
   controls.push(control("polish", "polish", input.polishing ? " ⏳ " : " 🖋️ ", "#da77f2"))
   controls.push(control("send", "send", " ⏎ ", "#51cf66"))
   controls.push(control("new", "new", " + ", "#51cf66"))
   controls.push(control("sessions", "sessions", " ☰ ", SESSIONS_COLOR))
+  controls.push(separator("reload"))
   controls.push(control("reload", "reload", " 🔄 ", "#adb5bd"))
   controls.push(control("settings", "settings", " ⚙️ ", "#adb5bd"))
   // 🧹 closes every popup and panel the mod has open but the explorer: right before ×, as in Claude Code.
@@ -478,6 +496,7 @@ export function footerControls(input: FooterInput): FooterControl[] {
   controls.push(control("exit", "exit", " × ", "#ff6b6b"))
   if (input.folder) {
     const text = ` ${input.folder}${input.branch ? "" : " "}`
+    controls.push(separator("place"))
     // A click opens the folder in the system's file manager.
     controls.push({ name: "place", id: "place", text, color: FOLDER_COLOR, width: cells(text), panel: text, bold: true })
     if (input.branch) {
