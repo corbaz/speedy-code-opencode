@@ -45,6 +45,7 @@ import {
   createDoubleClick,
   freeName,
   filterMatches,
+  kindTypes,
 } from "../src/explorer"
 import { cells, folderCommand } from "../src/footer"
 import { promptInsertion } from "../src/viewer"
@@ -1129,6 +1130,24 @@ describe("the explorer's filter", () => {
     expect(filterMoved({ ...state, filter }, "/Users/ana/b", "/Users/ana/c").filter?.paths).toEqual(["/Users/ana/c/acta 10.docx", "/Users/ana/c/acta 2.docx", "/Users/ana/Acta.docx"])
     expect(filterMoved({ ...state, filter }, "/Users/ana/Acta.docx").filter?.paths).toEqual(["/Users/ana/b/acta 10.docx", "/Users/ana/b/acta 2.docx"])
     expect(filterMoved(state, "/Users/ana/Acta.docx")).toBe(state)
+  })
+
+  test("*.imagenes, *.videos and *.audios filter every picture, video or sound by its extension, and no folder", () => {
+    expect([kindTypes("*.imagenes")?.has("heic"), kindTypes(" *.Imágenes ")?.has("png"), kindTypes("*.VIDEOS")?.has("mkv"), kindTypes("*.audio")?.has("tta"), kindTypes("*.fotos")?.has("jpg"), kindTypes("*.musica")?.has("mp3")]).toEqual([true, true, true, true, true, true])
+    expect([kindTypes("*.pdf"), kindTypes("videos"), kindTypes("videos/"), kindTypes("*videos")]).toEqual([undefined, undefined, undefined, undefined])
+    // A video is not a sound, nor a sound a video.
+    expect([kindTypes("*.audios")?.has("mp4"), kindTypes("*.videos")?.has("mp3")]).toEqual([false, false])
+    expect(["gol.MP4", "clip.mkv", "tema.mp3", "foto.jpg", "videos", "mp4"].map((name) => filterMatches("*.videos", name))).toEqual([true, true, false, false, false, false])
+    // A TypeScript declaration is no video, though `.mts` is one's.
+    expect([filterMatches("*.videos", "index.d.mts"), filterMatches("*.videos", "boda.MTS")]).toEqual([false, true])
+    // What is marked is the extension.
+    expect(matchSpans("*.videos", "gol de boca.mp4")).toEqual([[11, 15]])
+    expect(matchSpans("*.videos", "tema.mp3")).toEqual([])
+    const state = { drives: ["/"], drive: "/", open: [], listed: {}, here: "/Users/ana", caseless: false, top: 0 }
+    const filter = { pattern: "*.videos", paths: ["/Users/ana/gol.mp4"], seen: 40, isBusy: false, isCut: false, closed: [] as string[] }
+    expect(filterAdded({ ...state, filter }, "/tmp/clip.webm").filter?.paths).toEqual(["/Users/ana/gol.mp4", "/tmp/clip.webm"])
+    expect(filterAdded({ ...state, filter }, "/tmp/videos.mp4", "dir").filter?.paths).toEqual(["/Users/ana/gol.mp4"])
+    expect(filterAdded({ ...state, filter }, "/tmp/tema.mp3").filter?.paths).toEqual(["/Users/ana/gol.mp4"])
   })
 
   test("a filter of files finds the folders by their names too: a press opens one there, with all it holds, and the filter stays on", async () => {

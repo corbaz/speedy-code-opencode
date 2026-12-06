@@ -160,8 +160,10 @@ class Popup:
         # The points read aloud, once Escuchar made them: an MP3 in the narrations' history.
         self._summary_sound = ''
         self._doc = self._read()
-        # The others of its kind in its folder, a press away on the arrows beside the title: for a picture, a
-        # sound or a video opened from the explorer (SPEEDY_SIBLINGS is 1) with two or more there.
+        # The pictures, sounds and videos of its folder, a press away on the arrows beside the title: for a
+        # picture, a sound or a video opened from the explorer (SPEEDY_SIBLINGS is 1) with two or more there.
+        # One of another kind is shown by a popup of its own (`next`): until it is up, the arrows do nothing.
+        self._handing = False
         is_browsed = os.environ.get('SPEEDY_SIBLINGS') == '1' and self._doc['kind'] in ('image', 'audio', 'video')
         # The file shown may be another by now: a picture made again as a PNG in its place.
         self._siblings = readers.siblings(self._path) if is_browsed else []
@@ -705,12 +707,19 @@ class Popup:
         return {'ok': True}
 
     def sibling(self, step):
-        """Another of the file's kind in its folder, `step` away (-1 the one before, 1 the one after, round past
-        the ends), in place of the one shown: the mod is told which (`viewing` and its path in Base64). It answers
-        what the page needs to show it: its name; a picture's size within the room, a sound's line about it."""
-        if len(self._siblings) < 2:
+        """Another picture, sound or video of the file's folder, `step` away (-1 the one before, 1 the one after,
+        round past the ends). One of the same kind takes the place of the one shown: the mod is told which
+        (`viewing` and its path in Base64), and the page is answered what it needs to show it: its name; a
+        picture's size within the room, a sound's line about it. One of another kind is the mod's to show (`next`
+        and its path in Base64): a popup of that kind opens, and this one closes once that one is up; until then,
+        the arrows here do nothing more, and the page is answered nothing."""
+        if len(self._siblings) < 2 or self._handing:
             return None
         self._at = (self._at + int(step)) % len(self._siblings)
+        if readers.KINDS.get(os.path.splitext(self._siblings[self._at])[1].lower()) != self._doc['kind']:
+            self._handing = True
+            popup.say('next ' + base64.b64encode(self._siblings[self._at].encode('utf-8')).decode('ascii'))
+            return None
         path = self._path = self._siblings[self._at]
         self._played = ''
         self._picture = ''

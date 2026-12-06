@@ -141,17 +141,19 @@ def read_text(data):
     return data[start:count].decode('cp1252', 'replace')
 
 
+MEDIA_KINDS = ('image', 'audio', 'video')
+
+
 def siblings(path):
-    """The files of `path`'s folder of its kind (pictures, sounds or videos) by name, as the explorer lists them:
+    """The pictures, sounds and videos of `path`'s folder, all together, by name as the explorer lists them:
     numbers by their value, whatever the case. Hidden ones (a name that starts with a dot) are left out; for a
-    file of any other kind, none."""
-    kind = KINDS.get(os.path.splitext(path)[1].lower())
-    if kind not in ('image', 'audio', 'video'):
+    file that is none of those, none."""
+    if KINDS.get(os.path.splitext(path)[1].lower()) not in MEDIA_KINDS:
         return []
     folder = os.path.dirname(os.path.abspath(path))
     try:
         names = [name for name in os.listdir(folder)
-                 if not name.startswith('.') and KINDS.get(os.path.splitext(name)[1].lower()) == kind and os.path.isfile(os.path.join(folder, name))]
+                 if not name.startswith('.') and KINDS.get(os.path.splitext(name)[1].lower()) in MEDIA_KINDS and os.path.isfile(os.path.join(folder, name))]
     except OSError:
         return []
     by_name = lambda name: re.sub(r'\d+', lambda number: number.group().zfill(20), name).casefold()

@@ -1625,12 +1625,8 @@ export default Plugin.define({
     // that shows (a text, a page, a picture). Another of its kind closes it; one of the other kind leaves it.
     const viewers: { sound?: ReturnType<typeof spawn>; page?: ReturnType<typeof spawn> } = {}
 
-    /** Closes the popup of a kind; with none named, both. */
-    const closeViewer = (kind?: "sound" | "page"): void => {
-      if (!kind) return void (closeViewer("sound"), closeViewer("page"))
-      const open = viewers[kind]
-      viewers[kind] = undefined
-      if (!open) return
+    /** Ends a popup's process, with what it started. */
+    const endViewer = (open: ReturnType<typeof spawn>): void => {
       try {
         if (process.platform === "win32" && typeof open.pid === "number") {
           spawn("taskkill", ["/pid", String(open.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true })
@@ -1640,9 +1636,21 @@ export default Plugin.define({
       }
     }
 
+    /** Closes the popup of a kind; with none named, both. */
+    const closeViewer = (kind?: "sound" | "page"): void => {
+      if (!kind) return void (closeViewer("sound"), closeViewer("page"))
+      const open = viewers[kind]
+      viewers[kind] = undefined
+      if (open) endViewer(open)
+    }
+
     /**
      * Shows a file in a popup in the middle of the screen, as the original does: `view.ps1` a pasted
-     * image in its own proportions, `view_file.ps1` a file the explorer lists. One at a time.
+     * image in its own proportions, `view_file.ps1` a file the explorer lists. One of each kind at a time.
+     * With `onViewing`, a picture, a sound or a video has arrows to the pictures, sounds and videos of its
+     * folder; one of another kind is shown by a popup of that kind, `replacing` this one: this one stays up
+     * until that one is (and closes then, or when that one ends without ever being up), so nothing blinks
+     * between, and `onClosed` is heard once, when the last of them closes.
      */
     const viewFile = (
       path: string,
@@ -1653,15 +1661,20 @@ export default Plugin.define({
       saveAs = "",
       onViewing?: (path: string, was?: string) => void,
       onClosed?: () => void,
-    ) => {
+      replacing?: ReturnType<typeof spawn>,
+    ): void => {
       tellPlace()
       // The popup says `shown` once it is up; ended before that, it never was.
       let isTold = false
       const tell = (isShown: boolean) => {
         if (isTold) return
         isTold = true
+        // Up, or never: the popup this one shows a file for in place of closes.
+        if (replacing) endViewer(replacing)
         onShown?.(isShown)
       }
+      // A file of another kind handed to a popup of its own: that one's close is the one heard.
+      let isHanded = false
       // One popup of a kind at a time. A sound or a video ends a narration sounding in the popup, with its
       // popup; a file that is only shown leaves it sounding.
       const kind = popupKind(path, control)
@@ -1669,7 +1682,7 @@ export default Plugin.define({
       const shift = capturePreviews.size
       if (!saveAs) {
         if (kind === "sound" && !control) popup.end()
-        closeViewer(kind)
+        if (viewers[kind] !== replacing) closeViewer(kind)
       }
       // The narrator's voice, for a narration's Resumen read aloud there (Escuchar), at the speed narrations take.
       const { argv, env } = viewerCommand(process.platform, script, path, PLUGIN_ROOT, pythonPath(), {
@@ -1693,6 +1706,13 @@ export default Plugin.define({
           if (said.kind === "mention") return void insertInPrompt(said.text, " ")
           // An arrow showed another of the folder's: the explorer marks it.
           if (said.kind === "viewing") return onViewing?.(said.path, said.was)
+          // An arrow came to a file of another kind: a popup of that kind shows it, in place of this one.
+          if (said.kind === "next") {
+            if (!onViewing || isHanded) return
+            isHanded = true
+            onViewing(said.path)
+            return viewFile(said.path, script, failure, "", undefined, "", onViewing, onClosed, child)
+          }
           const field = promptField()
           if (field?.insertText) field.insertText(said.text)
           else void typeIntoPrompt(said.text)
@@ -1715,7 +1735,7 @@ export default Plugin.define({
         const closed = () => {
           if (isClosed) return
           isClosed = true
-          onClosed?.()
+          if (!isHanded) onClosed?.()
         }
         child.on("error", () => {
           tell(false)
@@ -1732,6 +1752,7 @@ export default Plugin.define({
         if (saveAs) capturePreviews.add(child)
         else viewers[kind] = child
       } catch {
+        if (replacing) endViewer(replacing)
         onClosed?.()
         toast(failure, "error")
       }

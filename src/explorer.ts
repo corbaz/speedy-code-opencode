@@ -118,8 +118,9 @@ export interface ExplorerIO {
   openFolder(folder: string): void
   /**
    * Shows a file in the viewer popup; `onShown` hears when it is up (`true`), or that it never was (`false`).
-   * With `onViewing`, a picture, a sound or a video has arrows to the others of its kind in its folder, and
-   * hears each one they show; and a video made again in place of one that did not play, with the old one, `was`.
+   * With `onViewing`, a picture, a sound or a video has arrows to the pictures, sounds and videos of its folder,
+   * and hears each one they show (one of another kind is shown by a popup of its own, in this one's place); and a
+   * file made again in place of one it could not show, with the old one, `was`. `onClosed` hears the last popup close.
    */
   view(path: string, onShown?: (isShown: boolean) => void, onViewing?: (path: string, was?: string) => void, onClosed?: () => void): void
   /** Puts a file on the clipboard as a file, to paste in a folder; whether it went. */
@@ -402,6 +403,34 @@ export function folderPattern(text: string): string | undefined {
   return name
 }
 
+/** The pictures', the videos' and the sounds' extensions, as find_files.py has them for `*.imagenes`, `*.videos`, `*.audios`. */
+const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "jfif", "gif", "bmp", "ico", "tif", "tiff", "webp", "avif", "heic", "heif", "svg"])
+const VIDEO_EXTENSIONS = new Set(["mp4", "m4v", "mov", "avi", "wmv", "mkv", "webm", "mpg", "mpeg", "3gp",
+  "flv", "f4v", "ogv", "ogm", "m2ts", "mts", "m2v", "mpe", "vob", "divx", "xvid", "asf", "rm", "rmvb", "3g2", "mxf", "dv", "wtv"])
+const AUDIO_EXTENSIONS = new Set(["mp3", "mpa", "mp2", "wav", "m4a", "aac", "wma", "ogg", "oga", "opus", "flac", "aif", "aiff", "mid", "midi",
+  "m4b", "mka", "weba", "ac3", "eac3", "dts", "amr", "ape", "wv", "tta", "mpc", "spx", "caf", "au", "aifc", "ra"])
+const KIND_WORDS: Record<string, Set<string>> = {
+  imagenes: IMAGE_EXTENSIONS, imagen: IMAGE_EXTENSIONS, fotos: IMAGE_EXTENSIONS, foto: IMAGE_EXTENSIONS,
+  videos: VIDEO_EXTENSIONS, video: VIDEO_EXTENSIONS, audios: AUDIO_EXTENSIONS, audio: AUDIO_EXTENSIONS, musica: AUDIO_EXTENSIONS,
+}
+
+/**
+ * The extensions a pattern of a kind finds, as find_files.py's kind_types: `*.imagenes`, `*.videos`, `*.audios`
+ * (`*.imagen`, `*.fotos`, `*.video`, `*.audio`, `*.musica` too), whatever the case or the accents, every
+ * picture, video or sound and no folder. Undefined for any other pattern.
+ */
+export function kindTypes(text: string): Set<string> | undefined {
+  const pattern = filterPattern(text).toLowerCase()
+  if (!pattern.startsWith("*.")) return undefined
+  return KIND_WORDS[pattern.slice(2).normalize("NFD").replace(/[\u0300-\u036f]/g, "")]
+}
+
+/** The extension of a name, `.pdf`, as `[start, end]` in it: what a pattern of a kind marks; none for a name without one. */
+function extensionSpan(name: string): [number, number] | undefined {
+  const dot = name.lastIndexOf(".")
+  return dot > 0 ? [dot, name.length] : undefined
+}
+
 /** A line find_files.py said: the files found since the one before, the entries seen, whether it ended and whether cut short. */
 export function filterLine(line: string): { paths: string[]; seen: number; isDone: boolean; isCut: boolean } | undefined {
   try {
@@ -611,6 +640,7 @@ export function freeName(name: string, isFolder: boolean, taken: ReadonlySet<str
  */
 export function filterMatches(pattern: string, name: string): boolean {
   const text = pattern.trim()
+  if (kindTypes(text)) return matchSpans(text, name).length > 0
   const glob = (text.includes("*") || text.includes("?") ? text : `*${text}*`).toLowerCase()
   const word = name.toLowerCase()
   let at = 0
@@ -643,7 +673,8 @@ export function filterMatches(pattern: string, name: string): boolean {
 export function filterAdded(state: ExplorerState, path: string, kind: "file" | "dir" = "file"): ExplorerState {
   if (!state.filter) return state
   const looked = folderPattern(state.filter.pattern)
-  if ((kind === "file" && looked !== undefined) || !filterMatches(looked ?? state.filter.pattern, path.split("/").pop() ?? path)) return state
+  // A pattern of a kind (`*.videos`) finds files alone.
+  if ((kind === "file" && looked !== undefined) || (kind === "dir" && kindTypes(state.filter.pattern)) || !filterMatches(looked ?? state.filter.pattern, path.split("/").pop() ?? path)) return state
   const found = kind === "dir" ? `${path}/` : path
   const key = pathKey(found, state.caseless)
   if (state.filter.paths.some(one => pathKey(one, state.caseless) === key)) return state
@@ -777,6 +808,13 @@ export function crumbsOf(path: string, drive: string, width: number): Crumb[] {
 export function matchSpans(pattern: string, name: string): Array<[number, number]> {
   const text = pattern.trim()
   if (!text) return []
+  // A pattern of a kind: the extension, where it is one of the kind's.
+  const types = kindTypes(text)
+  if (types) {
+    // A TypeScript declaration, `.d.mts`, is no video though its extension is a video's.
+    const span = name.toLowerCase().endsWith(".d.mts") ? undefined : extensionSpan(name)
+    return span && types.has(name.slice(span[0] + 1).toLowerCase()) ? [span] : []
+  }
   if (!text.includes("*") && !text.includes("?")) {
     const at = name.toLowerCase().indexOf(text.toLowerCase())
     return at < 0 ? [] : [[at, at + text.length]]

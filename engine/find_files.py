@@ -4,7 +4,9 @@ SPEEDY_ROOT is the folder searched, with all it holds. SPEEDY_PATTERN is the pat
 `*` is any text and `?` any one character, whatever the case; a pattern with neither is a part of the name.
 The folders whose names match are found too, and still searched. A pattern with `/` or `\` before or after
 it, `videos/` or `\videos`, looks for folders alone: the folders whose names match what is left. A folder
-found is said with `/` at its end.
+found is said with `/` at its end. `*.imagenes`, `*.videos` and `*.audios` (`*.imagen`, `*.fotos`, `*.video`,
+`*.audio`, `*.musica` too, whatever the case or the accents) find every picture, video or sound: the files
+of those types, by their extensions (a TypeScript declaration, `.d.mts`, is no video), and no folder.
 SPEEDY_MOST is the most files it finds (1000 when not given). SPEEDY_FIRST, a folder under the root, is
 searched before the rest, and the person's own folder after it: what is looked for is most often there, and
 a whole disk takes minutes.
@@ -27,6 +29,7 @@ import os
 import re
 import sys
 import time
+import unicodedata
 
 SAY_EVERY = 0.25
 # Held, how often it looks whether it was let go, and how often it says it is still there.
@@ -47,6 +50,27 @@ def matcher(pattern):
         text = f'*{text}*'
     body = ''.join('.*' if char == '*' else '.' if char == '?' else re.escape(char) for char in text)
     return re.compile(body, re.IGNORECASE | re.DOTALL).fullmatch
+
+
+# The files of a kind, by their extensions: what `*.imagenes`, `*.videos` and `*.audios` find.
+IMAGES = {'png', 'jpg', 'jpeg', 'jfif', 'gif', 'bmp', 'ico', 'tif', 'tiff', 'webp', 'avif', 'heic', 'heif', 'svg'}
+VIDEOS = {'mp4', 'm4v', 'mov', 'avi', 'wmv', 'mkv', 'webm', 'mpg', 'mpeg', '3gp', 'flv', 'f4v', 'ogv', 'ogm', 'm2ts', 'mts',
+          'm2v', 'mpe', 'vob', 'divx', 'xvid', 'asf', 'rm', 'rmvb', '3g2', 'mxf', 'dv', 'wtv'}
+AUDIOS = {'mp3', 'mpa', 'mp2', 'wav', 'm4a', 'aac', 'wma', 'ogg', 'oga', 'opus', 'flac', 'aif', 'aiff', 'mid', 'midi', 'm4b',
+          'mka', 'weba', 'ac3', 'eac3', 'dts', 'amr', 'ape', 'wv', 'tta', 'mpc', 'spx', 'caf', 'au', 'aifc', 'ra'}
+# A TypeScript declaration, `.d.mts`, is no video though its extension is a video's.
+CODE_NOT_VIDEO = '.d.mts'
+KIND_WORDS = {'imagenes': IMAGES, 'imagen': IMAGES, 'fotos': IMAGES, 'foto': IMAGES,
+              'videos': VIDEOS, 'video': VIDEOS, 'audios': AUDIOS, 'audio': AUDIOS, 'musica': AUDIOS}
+
+
+def kind_types(pattern):
+    """The extensions a pattern of a kind (`*.imagenes`, `*.videos`, `*.audios`) finds; None for any other."""
+    text = pattern.strip().lower()
+    if not text.startswith('*.'):
+        return None
+    word = ''.join(char for char in unicodedata.normalize('NFD', text[2:]) if not unicodedata.combining(char))
+    return KIND_WORDS.get(word)
 
 
 def folder_name(pattern):
@@ -155,7 +179,10 @@ def search():
         say([], 0, done=True, cut=False)
         return
     folder = folder_name(pattern)
+    types = kind_types(pattern)
     matches = matcher(folder or pattern)
+    if types is not None:
+        matches = lambda name: '.' in name and name.rpartition('.')[2].lower() in types and not name.lower().endswith(CODE_NOT_VIDEO)
     skipped = unread(root)
     # The folders searched first, then the root; each is left out when the search of the root meets it again.
     key = os.path.normcase
@@ -198,7 +225,7 @@ def search():
                     if entry.is_symlink():
                         continue
                     if entry.is_dir(follow_symlinks=False):
-                        if matches(entry.name):
+                        if types is None and matches(entry.name):
                             found.append(entry.path + '/')
                             total += 1
                         if key(entry.path) not in done and not is_unread(entry.path, entry.name, skipped) and not is_junction(entry):

@@ -111,6 +111,9 @@ describe("what the viewer says reaches the prompt", () => {
     // A video made again in place of the one that did not play: `replaced`, the old path and the new one.
     reader.push(`replaced ${Buffer.from("C:\\V\\a.webm").toString("base64")} ${Buffer.from("C:\\V\\a.mp4").toString("base64")}\r\nreplaced !!! x\r\n`)
     expect(said.slice(4)).toEqual([{ kind: "viewing", path: "C:\\V\\a.mp4", was: "C:\\V\\a.webm" }])
+    // An arrow came to a file of another kind, for a popup of its own: `next` and its path.
+    reader.push(`next ${Buffer.from("C:\\Fotos\\canción.mp3").toString("base64")}\r\nnext !!!\r\n`)
+    expect(said.slice(5)).toEqual([{ kind: "next", path: "C:\\Fotos\\canción.mp3" }])
   })
 })
 

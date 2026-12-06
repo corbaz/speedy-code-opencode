@@ -48,6 +48,26 @@ describe.skipIf(!python)("the search behind the explorer's filter", () => {
     }
   })
 
+  test("*.imagenes, *.videos and *.audios find every picture, video or sound by its extension, and no folder", async () => {
+    const root = mkdtempSync(join(tmpdir(), "speedy-find-"))
+    try {
+      for (const folder of ["fotos/videos", "musica"]) mkdirSync(join(root, folder), { recursive: true })
+      for (const file of ["fotos/a.JPG", "fotos/b.heic", "fotos/videos/c.mkv", "fotos/videos/d.mp4", "musica/e.mp3", "musica/f.tta", "musica/notas.txt", "videos.txt", "fotos/videos/index.d.mts", "fotos/videos/boda.MTS"]) writeFileSync(join(root, file), "")
+      expect(await find(root, "*.imagenes")).toEqual(["fotos/a.JPG", "fotos/b.heic"])
+      // Whatever the case or the accents, and the words alike.
+      expect(await find(root, " *.Imágenes ")).toEqual(["fotos/a.JPG", "fotos/b.heic"])
+      expect(await find(root, "*.fotos")).toEqual(["fotos/a.JPG", "fotos/b.heic"])
+      // A TypeScript declaration is no video, though `.mts` is one's.
+      expect(await find(root, "*.VIDEOS")).toEqual(["fotos/videos/boda.MTS", "fotos/videos/c.mkv", "fotos/videos/d.mp4"])
+      expect(await find(root, "*.audios")).toEqual(["musica/e.mp3", "musica/f.tta"])
+      expect(await find(root, "*.música")).toEqual(["musica/e.mp3", "musica/f.tta"])
+      // Any other pattern is as it was.
+      expect(await find(root, "*.txt")).toEqual(["musica/notas.txt", "videos.txt"])
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   test("held by its file it waits, saying nothing found; let go, it goes on and ends, and removes the file", async () => {
     const root = mkdtempSync(join(tmpdir(), "speedy-find-"))
     const pause = join(mkdtempSync(join(tmpdir(), "speedy-hold-")), "find.pause")

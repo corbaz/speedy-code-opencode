@@ -930,18 +930,23 @@ foreach ($type in $videoTypes) { $kinds[$type] = 'video' }
 $kind = if ($kinds.ContainsKey($extension)) { $kinds[$extension] } else { 'text' }
 
 # ---- The folder's others ---------------------------------------------------------------------------------
-# A picture, a sound or a video opened from the explorer (SPEEDY_SIBLINGS is 1) has the others of its kind in
-# its folder a press away: the arrows at each side of the title, or the keys Left and Right, show the one
-# before or after it by name, as the explorer lists them (numbers by their value, whatever the case), and go
-# round past the last and the first. The popup stays up, and says `viewing ` and the file's absolute path in
-# Base64 (UTF-8), for the explorer to mark it. Hidden ones (a name that starts with a dot) are left out.
+# A picture, a sound or a video opened from the explorer (SPEEDY_SIBLINGS is 1) has the pictures, sounds and
+# videos of its folder, all together, a press away: the arrows at each side of the title, or the keys Left and
+# Right, show the one before or after it by name, as the explorer lists them (numbers by their value, whatever
+# the case), and go round past the last and the first. One of the same kind takes the place of the one shown:
+# the popup stays up, and says `viewing ` and the file's absolute path in Base64 (UTF-8), for the explorer to
+# mark it. One of another kind is the explorer's to show: the popup says `next ` and its path in Base64, a
+# popup of that kind opens, and this one is closed once that one is up; until then its arrows do nothing more.
+# Hidden ones (a name that starts with a dot) are left out.
 $siblings = @()
 $siblingAt = 0
-if ($env:SPEEDY_SIBLINGS -eq '1' -and $kind -in @('image', 'audio', 'video')) {
+$isHanding = $false
+$mediaKinds = @('image', 'audio', 'video')
+if ($env:SPEEDY_SIBLINGS -eq '1' -and $kind -in $mediaKinds) {
   try {
     $byName = { [regex]::Replace($_.Name, '\d+', { param($number) $number.Value.PadLeft(20, '0') }) }
     $siblings = @(Get-ChildItem -LiteralPath ([IO.Path]::GetDirectoryName($path)) -File -ErrorAction Stop |
-      Where-Object { -not $_.Name.StartsWith('.') -and $kinds[$_.Extension.ToLowerInvariant()] -eq $kind } | Sort-Object $byName | ForEach-Object { $_.FullName })
+      Where-Object { -not $_.Name.StartsWith('.') -and $kinds[$_.Extension.ToLowerInvariant()] -in $mediaKinds } | Sort-Object $byName | ForEach-Object { $_.FullName })
     for ($i = 0; $i -lt $siblings.Count; $i++) { if ($siblings[$i] -eq $path) { $siblingAt = $i; break } }
   } catch { $siblings = @() }
 }
@@ -3328,9 +3333,15 @@ function Open-Sound([string]$file) {
 # ends), shown in this popup in place of the one it had: a picture at its own size, a sound or a video from its
 # start, playing. The explorer is told which one it is.
 function Show-Sibling([int]$step) {
-  if ($siblings.Count -lt 2) { return }
+  if ($siblings.Count -lt 2 -or $isHanding) { return }
   $script:siblingAt = ($siblingAt + $step + $siblings.Count) % $siblings.Count
   $file = $siblings[$siblingAt]
+  # One of another kind: a popup of that kind shows it, and closes this one once it is up.
+  if ($kinds[[IO.Path]::GetExtension($file).ToLowerInvariant()] -ne $kind) {
+    $script:isHanding = $true
+    try { Say ('next ' + [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($file))) } catch { }
+    return
+  }
   if ($kind -eq 'image') {
     try { $shown = Read-Picture $file } catch { $shown = $null }
     if (-not $shown) { return }

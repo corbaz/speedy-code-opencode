@@ -20,16 +20,17 @@ async function siblings(folder: string, name: string): Promise<string[]> {
 }
 
 describe.skipIf(!python)("the popup's arrows on macOS", () => {
-  test("a picture, a sound or a video goes through the others of its kind in its folder, by name as the explorer lists them", async () => {
+  test("a picture, a sound or a video goes through the pictures, sounds and videos of its folder, all together, by name as the explorer lists them", async () => {
     const root = mkdtempSync(join(tmpdir(), "speedy-siblings-"))
     try {
       for (const name of ["img10.PNG", "img2.png", "img1.png", ".oculta.png", "foto.jpg", "a.wav", "b.mp3", "notas.txt", "v.mp4"]) {
         writeFileSync(join(root, name), "")
       }
-      // Numbers by their value, whatever the case; a hidden one is left out; pictures of every type together.
-      expect(await siblings(root, "img2.png")).toEqual(["foto.jpg", "img1.png", "img2.png", "img10.PNG"])
-      expect(await siblings(root, "a.wav")).toEqual(["a.wav", "b.mp3"])
-      expect(await siblings(root, "v.mp4")).toEqual(["v.mp4"])
+      // Numbers by their value, whatever the case; a hidden one is left out; pictures, sounds and videos together.
+      const all = ["a.wav", "b.mp3", "foto.jpg", "img1.png", "img2.png", "img10.PNG", "v.mp4"]
+      expect(await siblings(root, "img2.png")).toEqual(all)
+      expect(await siblings(root, "a.wav")).toEqual(all)
+      expect(await siblings(root, "v.mp4")).toEqual(all)
       // A file of any other kind has none.
       expect(await siblings(root, "notas.txt")).toEqual([])
     } finally {
