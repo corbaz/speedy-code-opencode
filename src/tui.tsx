@@ -85,7 +85,7 @@ import { sessionRowsOf } from "./sessions"
 import { agentRowsOf } from "./agents"
 import { FONT_FAMILIES } from "./settings"
 import { statusLine, type Run, type StatusLimit } from "./statusline"
-import { nameOf, narrationRequest, parseMics, parseVoices, type Voice } from "./voices"
+import { nameOf, narrationRequest, parseMics, parseVoices, voiceSample, type Voice } from "./voices"
 
 /** What the status line reads of a session, a message and a model: the host types do not resolve locally. */
 interface SessionShape {
@@ -1176,6 +1176,27 @@ export default Plugin.define({
       setMenus((draft) => {
         draft.open = which
       })
+    }
+
+    /** The voice whose ▶ in the voice menu sounds its sample now; empty while none does. */
+    const [sampling, setSampling] = createSignal("")
+    let sampleRun = 0
+    /**
+     * A voice's ▶ in the voice menu: it says its sample (voiceSample) with that voice, as a narration sounds,
+     * so ⏸ in the footer pauses it and another narration ends it; no popup opens, nothing is kept in the
+     * history, and the voice narrating stays the one picked.
+     */
+    const sampleVoice = async (voice: Voice) => {
+      const mine = ++sampleRun
+      // A narration still being written drops its text: the sample took its place.
+      narrating += 1
+      setSampling(voice.value)
+      try {
+        await stopClips()
+        await narration.narrate({ text: voiceSample(voice), voice: voice.value, isKept: false })
+      } finally {
+        if (mine === sampleRun) setSampling("")
+      }
     }
 
     const pickVoice = async (voice: Voice) => {
@@ -2428,6 +2449,8 @@ export default Plugin.define({
       rows: () => Math.max(10, Math.floor(rowsNow() / 2)),
       close: closeMenu,
       pickVoice: (voice) => void pickVoice(voice),
+      sampleVoice: (voice) => void sampleVoice(voice),
+      sampling,
       readSelection: () => void readSelection(),
       pressClip: (clip) => void pressClip(clip),
       clearClips: () => void clearClips(),

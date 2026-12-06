@@ -32,7 +32,7 @@ reached by name, through `/speedy <word>` or the palette. Both Spanish and Engli
 | `/speedy on` / `/speedy off` | Turns narration on or off |
 | `/speedy stop` | Stops whatever is playing and ends a dictation |
 | `/speedy pausa` / `/speedy seguir` | Pauses and resumes the sound under way |
-| `/speedy voces` | Voice menu: a tab per language, women or men, every voice |
+| `/speedy voces` | Voice menu: a tab per language, women or men, every voice; ▶ left of a voice says a sample with it ("Hola, soy la voz de Jorge y seré tu narrador.", in its language), with no popup, nothing kept, the voice picked unchanged |
 | `/speedy historial` | Audio menu: read the selection, play a kept narration, clear |
 | `/speedy dictado` | Starts and closes the microphone |
 | `/speedy copiar` | Copies the last reply |

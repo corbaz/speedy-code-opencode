@@ -198,6 +198,25 @@ describe("Narration", () => {
     expect(spoken.state.request?.isOnlyMade).toBe(false)
   })
 
+  test("a voice's sample is spoken and not kept: the history's file is not even asked for", async () => {
+    const speaker = gatedSpeaker(["voice x\n"])
+    let asked = 0
+    const narration = new Narration({
+      speak: speaker.speak,
+      controlPath: () => "control.txt",
+      savePath: () => {
+        asked += 1
+        return "audio.mp3"
+      },
+      writeControl: async () => {},
+      onState: () => {},
+    })
+    expect(await narration.narrate({ text: "Hola, soy la voz de Jorge", voice: "x", isKept: false })).toBe(false)
+    expect(asked).toBe(0)
+    expect(speaker.state.request?.savePath).toBeUndefined()
+    expect(speaker.state.request?.text).toBe("Hola, soy la voz de Jorge")
+  })
+
   test("pauses and goes on through the control file", async () => {
     const speaker = gatedSpeaker(["voice x\n", "<gate>", ".\n"])
     const writes: Array<[string, string]> = []

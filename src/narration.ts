@@ -163,7 +163,13 @@ export class Narration {
    * Reads a text aloud. `isOnlyMade`, for the viewer's popup: the narration is made and kept, whole, and not
    * played; it needs the file it is kept in, so one not kept is spoken. It says whether it was only made.
    */
-  async narrate(input: { readonly text: string; readonly voice: string; readonly isOnlyMade?: boolean }): Promise<boolean> {
+  async narrate(input: {
+    readonly text: string
+    readonly voice: string
+    readonly isOnlyMade?: boolean
+    /** False for a voice's sample (▶ in the voice menu): spoken, never kept in the history. */
+    readonly isKept?: boolean
+  }): Promise<boolean> {
     const text = input.text.trim().slice(0, MAX_TEXT)
     if (!text || !input.voice) {
       await this.#session.stop()
@@ -175,7 +181,7 @@ export class Narration {
       initial: "thinking",
       flipOnVoice: true,
       start: (control) => {
-        const savePath = this.#options.savePath({ text, voice: input.voice })
+        const savePath = input.isKept === false ? undefined : this.#options.savePath({ text, voice: input.voice })
         isOnlyMade = input.isOnlyMade === true && savePath !== undefined
         return this.#options.speak({ text, voice: input.voice, speed: SPEED, controlPath: control, savePath, isOnlyMade })
       },

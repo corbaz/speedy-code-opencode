@@ -176,3 +176,24 @@ export function narrationRequest(text: string, lang: string, target: string): { 
       : `Say what this reply tells, in ${target}, in two to four short sentences, in first person, speaking to the reader:\n\n${text}`
   return { system: NARRATION_SYSTEM, text: ask }
 }
+
+/** What a voice says when its ▶ in the voice menu is pressed, by language: as a woman, as a man. */
+const VOICE_SAMPLES: Readonly<Record<string, readonly [female: (name: string) => string, male: (name: string) => string]>> = {
+  es: [(name) => `Hola, soy la voz de ${name} y seré tu narradora.`, (name) => `Hola, soy la voz de ${name} y seré tu narrador.`],
+  en: [(name) => `Hello, I'm the voice of ${name}, and I'll be your narrator.`, (name) => `Hello, I'm the voice of ${name}, and I'll be your narrator.`],
+  fr: [(name) => `Bonjour, je suis la voix de ${name} et je serai ta narratrice.`, (name) => `Bonjour, je suis la voix de ${name} et je serai ton narrateur.`],
+  it: [(name) => `Ciao, sono la voce di ${name} e sarò la tua narratrice.`, (name) => `Ciao, sono la voce di ${name} e sarò il tuo narratore.`],
+  pt: [(name) => `Olá, eu sou a voz de ${name} e serei a sua narradora.`, (name) => `Olá, eu sou a voz de ${name} e serei o seu narrador.`],
+  ru: [(name) => `Привет, я голос ${name}, и я буду твоей рассказчицей.`, (name) => `Привет, я голос ${name}, и я буду твоим рассказчиком.`],
+  zh: [(name) => `你好，我是${name}的声音，我将是你的旁白。`, (name) => `你好，我是${name}的声音，我将是你的旁白。`],
+  ar: [(name) => `مرحبا، أنا صوت ${name} وسأكون راويتك.`, (name) => `مرحبا، أنا صوت ${name} وسأكون راويك.`],
+  hi: [(name) => `नमस्ते, मैं ${name} की आवाज़ हूँ और मैं आपकी कथावाचिका बनूँगी।`, (name) => `नमस्ते, मैं ${name} की आवाज़ हूँ और मैं आपका कथावाचक बनूँगा।`],
+  bn: [(name) => `নমস্কার, আমি ${name}-এর কণ্ঠ, আর আমি হব তোমার কথক।`, (name) => `নমস্কার, আমি ${name}-এর কণ্ঠ, আর আমি হব তোমার কথক।`],
+  ur: [(name) => `ہیلو، میں ${name} کی آواز ہوں اور میں آپ کی راویہ بنوں گی۔`, (name) => `ہیلو، میں ${name} کی آواز ہوں اور میں آپ کا راوی بنوں گا۔`],
+}
+
+/** The sentence a voice says from its ▶: who it is, in its language, as the narrator it will be. */
+export function voiceSample(voice: Pick<Voice, "lang" | "name" | "gender">): string {
+  const [female, male] = VOICE_SAMPLES[voice.lang] ?? VOICE_SAMPLES.es!
+  return (voice.gender === "Male" ? male : female)(voice.name)
+}

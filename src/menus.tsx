@@ -126,7 +126,9 @@ const MALE = "#74c0fc"
 const TAB_WIDTH = 14
 const NAME_WIDTH = 10
 const COUNTRY_WIDTH = 12
-const VOICE_WIDTH = 3 + NAME_WIDTH + 1 + COUNTRY_WIDTH + 2
+/** A voice's ▶, left of its mark: a press says its sample. */
+const SAMPLE_WIDTH = 2
+const VOICE_WIDTH = SAMPLE_WIDTH + 3 + NAME_WIDTH + 1 + COUNTRY_WIDTH + 2
 const COLUMN_GAP = 2
 const PRIORITY_COLOR = "#74c0fc"
 const IMAGE_COLOR = "#74c0fc"
@@ -171,6 +173,10 @@ export interface MenuApi {
   /** The session on screen; empty when none is. */
   readonly sessionNow: () => string
   readonly pickVoice: (voice: Voice) => void
+  /** ▶ beside a voice: says its sample with it, no popup, nothing kept, nothing picked. */
+  readonly sampleVoice: (voice: Voice) => void
+  /** The voice whose sample sounds now; empty while none does. */
+  readonly sampling: () => string
   readonly readSelection: () => void
   readonly pressClip: (clip: HistoryClip) => void
   readonly clearClips: () => void
@@ -383,23 +389,30 @@ function VoiceMenu(props: { api: MenuApi }) {
                   {(voice) => {
                     const isCurrent = () => voice.value === view().current
                     return (
-                      <box flexDirection="row" flexShrink={0} onMouseUp={() => api.pickVoice(voice)}>
-                        <Label
-                          text={isCurrent() ? " ● " : " ♪ "}
-                          color={isCurrent() ? "white" : view().color}
-                          bg={isCurrent() ? "#2b8a3e" : undefined}
-                        />
-                        <Label
-                          text={`${fit(voice.name, NAME_WIDTH)} `}
-                          bold
-                          color={isCurrent() ? "white" : undefined}
-                          bg={isCurrent() ? "#2b8a3e" : undefined}
-                        />
-                        <Label
-                          text={fit(voice.country, COUNTRY_WIDTH)}
-                          color={isCurrent() ? "white" : view().accent}
-                          bg={isCurrent() ? "#2b8a3e" : undefined}
-                        />
+                      <box flexDirection="row" flexShrink={0}>
+                        {/* Left of each voice its ▶: a press says the voice's sample, green while it sounds. */}
+                        <box flexShrink={0} onMouseUp={() => api.sampleVoice(voice)}>
+                          {/* Two cells either way: ▶ after a blank, or its glyph, which brings the blank it spills over. */}
+                          <Label text={menuIcons() === "nerd" ? "▶" : " ▶"} bold color={api.sampling() === voice.value ? "#51cf66" : view().color} />
+                        </box>
+                        <box flexDirection="row" flexShrink={0} onMouseUp={() => api.pickVoice(voice)}>
+                          <Label
+                            text={isCurrent() ? " ● " : " ♪ "}
+                            color={isCurrent() ? "white" : view().color}
+                            bg={isCurrent() ? "#2b8a3e" : undefined}
+                          />
+                          <Label
+                            text={`${fit(voice.name, NAME_WIDTH)} `}
+                            bold
+                            color={isCurrent() ? "white" : undefined}
+                            bg={isCurrent() ? "#2b8a3e" : undefined}
+                          />
+                          <Label
+                            text={fit(voice.country, COUNTRY_WIDTH)}
+                            color={isCurrent() ? "white" : view().accent}
+                            bg={isCurrent() ? "#2b8a3e" : undefined}
+                          />
+                        </box>
                       </box>
                     )
                   }}

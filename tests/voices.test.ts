@@ -10,6 +10,7 @@ import {
   nameOf,
   parseMics,
   parseVoices,
+  voiceSample,
   voiceTitle,
 } from "../src/voices"
 
@@ -129,5 +130,16 @@ describe("narrationRequest", () => {
 
   test("nothing to read asks nothing", () => {
     expect(narrationRequest("  ", "es", "Spanish")).toBeUndefined()
+  })
+})
+
+describe("voiceSample", () => {
+  test("each voice says who it is, in its language, as the narrator it will be", () => {
+    expect(voiceSample({ lang: "es", name: "Jorge", gender: "Male" })).toBe("Hola, soy la voz de Jorge y seré tu narrador.")
+    expect(voiceSample({ lang: "es", name: "Elena", gender: "Female" })).toBe("Hola, soy la voz de Elena y seré tu narradora.")
+    expect(voiceSample({ lang: "en", name: "Guy", gender: "Male" })).toBe("Hello, I'm the voice of Guy, and I'll be your narrator.")
+    expect(voiceSample({ lang: "it", name: "Elsa", gender: "Female" })).toBe("Ciao, sono la voce di Elsa e sarò la tua narratrice.")
+    // A language it has no sentence for says the Spanish one.
+    expect(voiceSample({ lang: "xx", name: "Ana", gender: "Female" })).toBe("Hola, soy la voz de Ana y seré tu narradora.")
   })
 })
