@@ -954,6 +954,13 @@ if ($env:SPEEDY_SIBLINGS -eq '1' -and $kind -in $mediaKinds) {
     $byName = { [regex]::Replace($_.Name, '\d+', { param($number) $number.Value.PadLeft(20, '0') }) }
     $siblings = @(Get-ChildItem -LiteralPath ([IO.Path]::GetDirectoryName($path)) -File -ErrorAction Stop |
       Where-Object { -not $_.Name.StartsWith('.') -and (Get-KindOf $_.Name) -in $mediaKinds } | Sort-Object $byName | ForEach-Object { $_.FullName })
+    # A file a filter found goes to the others it found there alone: their names, SPEEDY_AMONG, in Base64
+    # (UTF-8), one a line, whatever the case.
+    if ($env:SPEEDY_AMONG) {
+      $among = @{}
+      foreach ($name in ([System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:SPEEDY_AMONG)) -split "`n")) { if ($name) { $among[$name] = $true } }
+      $siblings = @($siblings | Where-Object { $among.ContainsKey([IO.Path]::GetFileName($_)) -or $_ -eq $path })
+    }
     for ($i = 0; $i -lt $siblings.Count; $i++) { if ($siblings[$i] -eq $path) { $siblingAt = $i; break } }
   } catch { $siblings = @() }
 }

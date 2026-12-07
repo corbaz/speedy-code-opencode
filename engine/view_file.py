@@ -167,6 +167,13 @@ class Popup:
         is_browsed = os.environ.get('SPEEDY_SIBLINGS') == '1' and self._doc['kind'] in ('image', 'audio', 'video')
         # The file shown may be another by now: a picture made again as a PNG in its place.
         self._siblings = readers.siblings(self._path) if is_browsed else []
+        # A file a filter found goes to the others it found there alone: their names, SPEEDY_AMONG, in Base64
+        # (UTF-8), one a line, whatever the case.
+        among = os.environ.get('SPEEDY_AMONG', '')
+        if among and self._siblings:
+            names = {name.casefold() for name in base64.b64decode(among).decode('utf-8').split(chr(10)) if name}
+            here = os.path.normcase(os.path.abspath(self._path))
+            self._siblings = [one for one in self._siblings if os.path.basename(one).casefold() in names or os.path.normcase(one) == here]
         self._at = next((index for index, one in enumerate(self._siblings) if os.path.normcase(one) == os.path.normcase(os.path.abspath(self._path))), 0)
         self._doc['siblings'] = len(self._siblings) > 1
         # A sound among others may come to a narration: room for Resumen from the start, as a narration has.

@@ -2,6 +2,11 @@ import { describe, expect, test } from "bun:test"
 
 import {
   ROW_MORE,
+  filterTerms,
+  patternMatches,
+  patternSpans,
+  findsFoldersOnly,
+  joinedField,
   badFileName,
   chainOf,
   collapseLabel,
@@ -42,6 +47,7 @@ import {
   treeRows,
   windowTop,
   type ExplorerIO,
+  type ExplorerState,
   type FsEntry,
   toolTip,
   createDoubleClick,
@@ -53,6 +59,42 @@ import { cells, folderCommand } from "../src/footer"
 import { popupPaste, promptInsertion } from "../src/viewer"
 
 describe("explorer helpers", () => {
+  test("patterns joined with && all match a name, with || either does, && first; each part keeps what it finds alone", () => {
+    expect(filterTerms(' boca && *.videos || "gol/" ||  && ')).toEqual([["boca", "*.videos"], ["gol/"]])
+    expect(filterTerms("*.pdf")).toEqual([["*.pdf"]])
+    expect(filterTerms("  ")).toEqual([])
+    // A file's name or a folder's: a kind's part finds files alone, a folder's part folders alone.
+    const names: Array<[string, boolean]> = [["la boca.mp4", false], ["la boca.mp3", false], ["gol", true], ["gol", false], ["boca", true]]
+    const finds = (pattern: string) => names.map(([name, isDir]) => patternMatches(pattern, name, isDir))
+    expect(finds("boca && *.videos || gol/")).toEqual([true, false, true, false, false])
+    expect(finds("boca || gol")).toEqual([true, true, true, true, true])
+    expect(finds("boca && gol")).toEqual([false, false, false, false, false])
+    expect(finds("boca")).toEqual([true, true, false, false, true])
+    // A filter of folders alone: each of its || parts has a folder's.
+    expect([findsFoldersOnly("videos/"), findsFoldersOnly("videos/ || fotos/"), findsFoldersOnly("videos/ || *.pdf"), findsFoldersOnly("*.pdf"), findsFoldersOnly("")]).toEqual([true, true, false, false, false])
+    // What is marked: what each part of the || parts that match found, those that touch made one.
+    expect(patternSpans("boca && *.videos", "la boca.mp4", false)).toEqual([[3, 11]])
+    expect(patternSpans("gol || boca", "gol.txt", false)).toEqual([[0, 3]])
+    expect(patternSpans("gol && boca", "gol de boca.txt", false)).toEqual([[0, 3], [7, 11]])
+    expect(patternSpans("videos/ || x", "mis videos", true)).toEqual([[4, 10]])
+    expect(patternSpans("gol && boca", "gol.txt", false)).toEqual([])
+    // Joined patterns are no path to go to, though a part has a `/`.
+    expect([isPathText("videos/ || fotos/"), isPathText("a && b/"), isPathText("C:/Users"), isPathText("a || b")]).toEqual([false, false, true, false])
+    // && or || at the end of the field's text, for the next pattern; one there already is changed for the other.
+    expect([joinedField("boca", "&&"), joinedField("boca && ", "||"), joinedField("boca ||", "&&"), joinedField("a && b", "&&"), joinedField("", "&&"), joinedField("  ", "||")]).toEqual(["boca && ", "boca || ", "boca && ", "a && b && ", "", "  "])
+    // A filter's rule and tree with joined patterns: folders alone when each part is a folder's.
+    const state = { drives: ["/"], drive: "/", open: [], listed: {}, here: "/Users/ana", caseless: false, top: 0 } as unknown as ExplorerState
+    const filter = { pattern: "videos/ || fotos/", paths: ["/Users/ana/videos/", "/Users/ana/fotos/"], seen: 40, isBusy: false, isCut: false, closed: [] as string[] }
+    expect(filterNote(filter)).toBe(" videos/ || fotos/: 2 carpetas ")
+    expect(filterRows(state, { ...filter, paths: [] }).map((row) => row.name)).toEqual(["/", "(ninguna carpeta coincide)"])
+    // A file or a folder pasted shows when the whole pattern matches its name.
+    const either = { ...filter, pattern: "boca && *.videos || gol/", paths: [] as string[] }
+    expect(filterAdded({ ...state, filter: either }, "/tmp/la boca.mp4").filter?.paths).toEqual(["/tmp/la boca.mp4"])
+    expect(filterAdded({ ...state, filter: either }, "/tmp/boca.txt").filter?.paths).toEqual([])
+    expect(filterAdded({ ...state, filter: either }, "/tmp/gol", "dir").filter?.paths).toEqual(["/tmp/gol/"])
+    expect(filterAdded({ ...state, filter: either }, "/tmp/gol").filter?.paths).toEqual([])
+  })
+
   test("driveOf, chainOf and driveLabel: the disk a folder is on, each folder from the disk down to it, and the disk's name", () => {
     expect(driveOf("C:/Users/test/proyectos", ["C:/", "D:/"], true)).toBe("C:/")
     expect(driveOf("d:/datos", ["C:/", "D:/"], true)).toBe("D:/")
@@ -292,6 +334,8 @@ function fakeIO(tree: typeof TREE = TREE) {
   const held: boolean[] = []
   let shown: (isShown: boolean) => void = () => {}
   let viewing: ((path: string, was?: string) => void) | undefined
+  // The names the popup's arrows go to, for the file each popup shows: undefined, all its folder holds.
+  let among: ((shown: string) => string[] | undefined) | undefined
   let closed: (() => void) | undefined
   // The prompt as the person left it: what is inserted lands at its end, where the cursor is.
   const prompt = { text: "mirá este" }
@@ -320,10 +364,11 @@ function fakeIO(tree: typeof TREE = TREE) {
     },
     openFolder: (folder) => void opened.push(folder),
     // The popup is up when the test says so.
-    view: (path, onShown, onViewing, onClosed) => {
+    view: (path, onShown, onViewing, onClosed, amongOf) => {
       viewed.push(path)
       shown = onShown ?? (() => {})
       viewing = onViewing
+      among = amongOf
       closed = onClosed
     },
     copyFile: async (native) => (files.copied.push(native), true),
@@ -367,6 +412,7 @@ function fakeIO(tree: typeof TREE = TREE) {
     shown: (isShown: boolean) => shown(isShown),
     // What the popup's arrows show, said back; undefined when the explorer asked for no arrows.
     arrowed: () => viewing,
+    among: (shown: string) => among?.(shown),
     // The popup asked for last closes; or what closes it, kept for later.
     closed: () => closed?.(),
     closer: () => closed,
@@ -813,6 +859,27 @@ describe("each file's tools", () => {
     // The popup says the file by its own path, with backslashes.
     fake.arrowed()?.("C:\\Users\\test\\proyectos\\app.exe")
     expect(explorer.state().viewed).toBe("c:/users/test/proyectos/app.exe")
+  })
+
+  test("a file a filter found has the popup's arrows to the others it found in its folder alone; one of a folder opened by hand, to all it holds", async () => {
+    const fake = fakeIO()
+    const explorer = createExplorer(fake.io, "win32")
+    await explorer.open("C:\\Users\\test\\proyectos")
+    explorer.filter("gol")
+    fake.searches[0]!.say({ paths: ["C:/Users/test/proyectos/gol 1.mp4", "C:/Users/test/proyectos/gol 2.mp4", "C:/Users/Public/gol 3.mp4", "C:/Users/test/proyectos/gol/"], seen: 9, done: true, cut: false })
+    explorer.pressFile("C:/Users/test/proyectos/gol 2.mp4")
+    expect(fake.among("C:\\Users\\test\\proyectos\\gol 2.mp4")).toEqual(["gol 1.mp4", "gol 2.mp4"])
+    // A popup of another kind its arrows came to, in another folder: the ones found there.
+    expect(fake.among("C:\\Users\\Public\\gol 3.mp4")).toEqual(["gol 3.mp4"])
+    fake.closed()
+    // A file not found by the filter, in a folder opened by hand: all the folder holds.
+    explorer.pressFile(NOTAS)
+    expect(fake.among("C:\\Users\\test\\proyectos\\notas.txt")).toBeUndefined()
+    fake.closed()
+    // With no filter, all the folder holds too.
+    explorer.clearFilter()
+    explorer.pressFile("C:/Users/test/proyectos/app.exe")
+    expect(fake.among("C:\\Users\\test\\proyectos\\app.exe")).toBeUndefined()
   })
 
   test("the popup closed: its file is no more marked, the folder it is in is the row selected, and a filter stays on", async () => {

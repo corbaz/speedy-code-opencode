@@ -7,6 +7,8 @@ it, `videos/` or `\videos`, looks for folders alone: the folders whose names mat
 found is said with `/` at its end. `*.imagenes`, `*.videos` and `*.audios` (`*.imagen`, `*.fotos`, `*.video`,
 `*.audio`, `*.musica` too, whatever the case or the accents) find every picture, video or sound: the files
 of those types, by their extensions (a TypeScript declaration, `.d.mts`, is no video), and no folder.
+Patterns join with `&&`, all of which a name must match, and `||`, either of which it may, `&&` first, as in a
+shell: `boca && *.videos || gol/` finds the videos with boca in their names and the folders named gol.
 SPEEDY_MOST is the most files it finds (1000 when not given). SPEEDY_FIRST, a folder under the root, is
 searched before the rest, and the person's own folder after it: what is looked for is most often there, and
 a whole disk takes minutes.
@@ -83,6 +85,37 @@ def folder_name(pattern):
     if not name or name in ('.', '..', '~') or any(char in name for char in SEPARATORS + ':'):
         return None
     return name
+
+
+def terms(pattern):
+    """The pattern as its parts: the `||` parts, each the list of its `&&` parts, their spaces and quotes off."""
+    groups = []
+    for part in pattern.split('||'):
+        group = [term.strip().strip('"' + "'").strip() for term in part.split('&&')]
+        group = [term for term in group if term]
+        if group:
+            groups.append(group)
+    return groups
+
+
+def term_test(term):
+    """What tells whether a name, a folder's or a file's, matches one part: a folder's part (`videos/`) folders
+    alone, a kind's (`*.videos`) files alone, any other both."""
+    types = kind_types(term)
+    if types is not None:
+        return lambda name, is_dir: not is_dir and '.' in name and name.rpartition('.')[2].lower() in types and not name.lower().endswith(CODE_NOT_VIDEO)
+    folder = folder_name(term)
+    if folder is not None:
+        matches = matcher(folder)
+        return lambda name, is_dir: is_dir and matches(name) is not None
+    matches = matcher(term)
+    return lambda name, is_dir: matches(name) is not None
+
+
+def tester(pattern):
+    """What tells whether a name matches the whole pattern: all the `&&` parts of one of its `||` parts."""
+    groups = [[term_test(term) for term in group] for group in terms(pattern)]
+    return lambda name, is_dir: any(all(test(name, is_dir) for test in group) for group in groups)
 
 
 def unread(root):
@@ -178,11 +211,7 @@ def search():
     if not root or not pattern.strip():
         say([], 0, done=True, cut=False)
         return
-    folder = folder_name(pattern)
-    types = kind_types(pattern)
-    matches = matcher(folder or pattern)
-    if types is not None:
-        matches = lambda name: '.' in name and name.rpartition('.')[2].lower() in types and not name.lower().endswith(CODE_NOT_VIDEO)
+    matches = tester(pattern)
     skipped = unread(root)
     # The folders searched first, then the root; each is left out when the search of the root meets it again.
     key = os.path.normcase
@@ -225,12 +254,12 @@ def search():
                     if entry.is_symlink():
                         continue
                     if entry.is_dir(follow_symlinks=False):
-                        if types is None and matches(entry.name):
+                        if matches(entry.name, True):
                             found.append(entry.path + '/')
                             total += 1
                         if key(entry.path) not in done and not is_unread(entry.path, entry.name, skipped) and not is_junction(entry):
                             folders.append(entry.path)
-                    elif not folder and matches(entry.name):
+                    elif matches(entry.name, False):
                         found.append(entry.path)
                         total += 1
                 except OSError:

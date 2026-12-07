@@ -28,6 +28,7 @@ import {
   FLASH_COLOR,
   FIELD_HINT,
   MENU_EDGE,
+  joinedField,
   ROW_MORE,
   TOOL_IDLE_COLOR,
   UNFILTER_LABEL,
@@ -75,6 +76,11 @@ const TIP_FILL = "#ffd43b"
 const MATCH_COLOR = "#ffffff"
 // The field's ⏎, which searches for what the field holds; and the cells the magnifier before the field takes.
 const SEARCH_LABEL = " ⏎ "
+// After ⏎, && and ||: each puts itself at the end of the field's text, to join another pattern to it. They
+// join patterns, they search for nothing: another color.
+const AND_LABEL = "&& "
+const OR_LABEL = "|| "
+const JOIN_COLOR = "#a5d8ff"
 const FIELD_MARK_CELLS = 3
 // A menu's frame, and what it stands on: the rows under it do not show through.
 const MENU_FRAME = "#868e96"
@@ -110,6 +116,8 @@ export interface ExplorerPanelApi {
   submit(text: string): void
   /** ⏎ after the field's text: what the field holds is searched for, as Enter does, and ⏎ is green for a second. */
   search(text: string): void
+  /** && or || after ⏎, pressed: it is green for a second (`and:` or `or:`). */
+  flash(key: string): void
   /** A row's menu opened, or closed: Escape closes one that is open. */
   menuShown(isShown: boolean): void
   /** The times Escape closed a row's menu: the panel closes its menu each time it goes up. */
@@ -226,7 +234,16 @@ export function ExplorerPanel(props: { api: ExplorerPanelApi }) {
   // for the cursor. Never past the field's end, before ‖ and × while a filter is on.
   const searchAt = () => {
     const fieldWidth = room() - FIELD_MARK_CELLS - (api.state().filter ? cells(pauseLabel(api.state().filter)) + cells(UNFILTER_LABEL) : 0)
-    return FIELD_MARK_CELLS + Math.max(0, Math.min(cells(fieldText() || FIELD_HINT) + 1, fieldWidth - cells(SEARCH_LABEL)))
+    return FIELD_MARK_CELLS + Math.max(0, Math.min(cells(fieldText() || FIELD_HINT) + 1, fieldWidth - cells(SEARCH_LABEL) - cells(AND_LABEL) - cells(OR_LABEL)))
+  }
+  // && or ||: at the end of what the field holds, a space at each side, and the field takes the keys, for the
+  // next pattern; one at its end already is changed for the other. Nothing is searched for until Enter or ⏎.
+  const join = (operator: "&&" | "||") => {
+    api.flash(operator === "&&" ? "and:" : "or:")
+    const text = joinedField(typed(field), operator)
+    if (field) field.value = text
+    setFieldText(text)
+    setTyping(true)
   }
   // The path's row: each folder from the disk down to the row selected, or to the session's folder. The same
   // pieces are the ones drawn before, so the pointer on one stays on it while the explorer's state moves.
@@ -554,7 +571,7 @@ export function ExplorerPanel(props: { api: ExplorerPanelApi }) {
         {/* ⏎ searches for what the field holds, as Enter does: drawn over the field, right after its text, the
             one ⏎ of the line, green for a second as a press taken. The field keeps the whole line: a press
             anywhere else on it gives it the keys. */}
-        <box position="absolute" top={0} left={searchAt()} zIndex={20} flexShrink={0}>
+        <box position="absolute" top={0} left={searchAt()} zIndex={20} flexShrink={0} flexDirection="row">
           {icon(
             "search",
             { label: () => SEARCH_LABEL, color: () => (api.state().flashed === "search:" ? FLASH_COLOR : VIEWABLE_COLOR), tip: () => "buscar", tipTop: -1 },
@@ -562,6 +579,16 @@ export function ExplorerPanel(props: { api: ExplorerPanelApi }) {
               setTyping(false)
               api.search(typed(field))
             }),
+          )}
+          {icon(
+            "and",
+            { label: () => AND_LABEL, color: () => (api.state().flashed === "and:" ? FLASH_COLOR : JOIN_COLOR), tip: () => "y (&&)", tipTop: -1 },
+            unlessFrozen(() => join("&&")),
+          )}
+          {icon(
+            "or",
+            { label: () => OR_LABEL, color: () => (api.state().flashed === "or:" ? FLASH_COLOR : JOIN_COLOR), tip: () => "o (||)", tipTop: -1 },
+            unlessFrozen(() => join("||")),
           )}
         </box>
       </box>

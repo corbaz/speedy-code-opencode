@@ -121,8 +121,10 @@ export interface ExplorerIO {
    * With `onViewing`, a picture, a sound or a video has arrows to the pictures, sounds and videos of its folder,
    * and hears each one they show (one of another kind is shown by a popup of its own, in this one's place); and a
    * file made again in place of one it could not show, with the old one, `was`. `onClosed` hears the last popup close.
+   * With `among`, the names in the folder of the file a popup shows that its arrows go to (SPEEDY_AMONG): a
+   * filter's files found there, not all the folder holds; undefined, all of them.
    */
-  view(path: string, onShown?: (isShown: boolean) => void, onViewing?: (path: string, was?: string) => void, onClosed?: () => void): void
+  view(path: string, onShown?: (isShown: boolean) => void, onViewing?: (path: string, was?: string) => void, onClosed?: () => void, among?: (shown: string) => string[] | undefined): void
   /** Puts a file on the clipboard as a file, to paste in a folder; whether it went. */
   copyFile(native: string): Promise<boolean>
   /** Puts a text on the clipboard; whether it went. */
@@ -313,9 +315,9 @@ export function filterRows(state: ExplorerState, filter: ExplorerFilter): TreeRo
   const root = make(state.drive)
   const disk = pathKey(state.drive, state.caseless)
   // A filter of folders finds folders alone, whether or not their paths end in `/`.
-  const looked = folderPattern(filter.pattern)
+  const isFolders = findsFoldersOnly(filter.pattern)
   for (const found of filter.paths) {
-    const isDir = looked !== undefined || found.endsWith("/")
+    const isDir = isFolders || found.endsWith("/")
     const path = found.endsWith("/") ? found.slice(0, -1) : found
     if (!isUnder(pathKey(path, state.caseless), disk)) continue
     const names = path.slice(state.drive.length).split("/").filter(Boolean)
@@ -354,7 +356,7 @@ export function filterRows(state: ExplorerState, filter: ExplorerFilter): TreeRo
   const label = /^[A-Za-z]:\/$/.test(state.drive) ? `${driveLabel(state.drive)}\\` : state.drive
   walk(root, label, 0)
   const note = (name: string) => void rows.push({ path: `${state.drive}#${name}`, name, depth: 1, kind: "note", isOpen: false, isHere: false })
-  if (rows.length === 1) note(filter.isBusy ? "buscando…" : looked === undefined ? "(nada coincide)" : "(ninguna carpeta coincide)")
+  if (rows.length === 1) note(filter.isBusy ? "buscando…" : !isFolders ? "(nada coincide)" : "(ninguna carpeta coincide)")
   else if (filter.isCut) note(`… hay más: son los primeros ${filter.paths.length}`)
   // The panel draws every row it is given, and thousands of them stall it: the tree shows the first ones,
   // and says how many files (or folders) more the search found.
@@ -372,7 +374,7 @@ export function filterRows(state: ExplorerState, filter: ExplorerFilter): TreeRo
  * finds folders too, by their names), and the entries seen while it searches.
  */
 export function filterNote(filter: ExplorerFilter): string {
-  const isFolders = folderPattern(filter.pattern) !== undefined
+  const isFolders = findsFoldersOnly(filter.pattern)
   const folders = filter.paths.filter((path) => isFolders || path.endsWith("/")).length
   const files = filter.paths.length - folders
   const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
@@ -697,15 +699,76 @@ export function filterMatches(pattern: string, name: string): boolean {
 }
 
 /**
+ * A filter's pattern as its parts, as find_files.py's terms: `||` parts the patterns either of which may match,
+ * `&&` those all of which must, `&&` first, as in a shell. `boca && *.videos || gol`: [[boca, *.videos], [gol]].
+ * A pattern with neither is one part; each part loses its spaces and quotes, and an empty one is none.
+ */
+export function filterTerms(pattern: string): string[][] {
+  return pattern
+    .split("||")
+    .map((part) => part.split("&&").map(filterPattern).filter(Boolean))
+    .filter((group) => group.length > 0)
+}
+
+/** Whether what was typed in the field joins patterns with `&&` or `||`. */
+export const isFilterExpression = (text: string): boolean => /&&|\|\|/.test(text)
+
+/** Whether one part of a filter's pattern matches a name: a folder's (`videos/`) folders alone, a kind's (`*.videos`) files alone, any other both. */
+function termMatches(term: string, name: string, isDir: boolean): boolean {
+  const folder = folderPattern(term)
+  if (folder !== undefined) return isDir && filterMatches(folder, name)
+  if (kindTypes(term)) return !isDir && filterMatches(term, name)
+  return filterMatches(term, name)
+}
+
+/** Whether a file's or a folder's name matches a filter's whole pattern: all the `&&` parts of one of its `||` parts. */
+export function patternMatches(pattern: string, name: string, isDir: boolean): boolean {
+  return filterTerms(pattern).some((group) => group.every((term) => termMatches(term, name, isDir)))
+}
+
+/** Whether a filter's pattern finds folders alone: each of its `||` parts has a folder's (`videos/`). */
+export function findsFoldersOnly(pattern: string): boolean {
+  const groups = filterTerms(pattern)
+  return groups.length > 0 && groups.every((group) => group.some((term) => folderPattern(term) !== undefined))
+}
+
+/**
+ * What of a name a filter's whole pattern matched, for the tree to mark: what each part of the `||` parts
+ * that match it matched, in order, those that touch made one.
+ */
+export function patternSpans(pattern: string, name: string, isDir: boolean): Array<[number, number]> {
+  const spans = filterTerms(pattern)
+    .filter((group) => group.every((term) => termMatches(term, name, isDir)))
+    .flat()
+    .flatMap((term) => matchSpans(folderPattern(term) ?? term, name))
+    .sort((a, b) => a[0] - b[0] || a[1] - b[1])
+  const joined: Array<[number, number]> = []
+  for (const [start, end] of spans) {
+    const last = joined.at(-1)
+    if (last && start <= last[1]) last[1] = Math.max(last[1], end)
+    else joined.push([start, end])
+  }
+  return joined
+}
+
+/**
+ * What the field's text is with `&&` or `||` at its end, a space at each side, for the next pattern to be
+ * typed after it: one at its end already is changed for this one. An empty field takes none.
+ */
+export function joinedField(text: string, operator: "&&" | "||"): string {
+  const before = text.replace(/\s*(&&|\|\|)\s*$/, "").trimEnd()
+  return before ? `${before} ${operator} ` : text
+}
+
+/**
  * The explorer after a file (or a folder, `kind`) was pasted to `path`: with a filter on, it shows in the
  * filter's tree when its name matches; a folder (said with `/` at its end) in either filter, a file only in
  * one of files.
  */
 export function filterAdded(state: ExplorerState, path: string, kind: "file" | "dir" = "file"): ExplorerState {
   if (!state.filter) return state
-  const looked = folderPattern(state.filter.pattern)
-  // A pattern of a kind (`*.videos`) finds files alone.
-  if ((kind === "file" && looked !== undefined) || (kind === "dir" && kindTypes(state.filter.pattern)) || !filterMatches(looked ?? state.filter.pattern, path.split("/").pop() ?? path)) return state
+  // A pattern of a kind (`*.videos`) finds files alone, one of folders (`videos/`) folders alone.
+  if (!patternMatches(state.filter.pattern, path.split("/").pop() ?? path, kind === "dir")) return state
   const found = kind === "dir" ? `${path}/` : path
   const key = pathKey(found, state.caseless)
   if (state.filter.paths.some(one => pathKey(one, state.caseless) === key)) return state
@@ -772,7 +835,8 @@ export function isRowFlashed(flashed: string, path: string): boolean {
  */
 export function isPathText(text: string): boolean {
   // One name with `/` or `\` before or after it filters folders: `/videos` is not a path, on the Mac too.
-  return folderPattern(text) === undefined && pastedPath(text).includes("/")
+  // Patterns joined by `&&` or `||` are no path either.
+  return !isFilterExpression(text) && folderPattern(text) === undefined && pastedPath(text).includes("/")
 }
 
 /**
@@ -873,14 +937,13 @@ export function matchSpans(pattern: string, name: string): Array<[number, number
  */
 export function namePieces(row: TreeRow, width: number, pattern?: string): Array<{ text: string; isMatch: boolean }> {
   const label = fileNameLabel(row, width)
-  const looked = pattern === undefined ? undefined : folderPattern(pattern)
   if (!pattern || !row.isMatch) return [{ text: label, isMatch: false }]
   const nameAt = row.depth * 2 + 2
   const cut = label.trimEnd()
   const shown = cut.length < nameAt + row.name.trimEnd().length ? cut.length - 1 : label.length
   const pieces: Array<{ text: string; isMatch: boolean }> = []
   let from = 0
-  for (const [start, end] of matchSpans(looked ?? pattern, row.name)) {
+  for (const [start, end] of patternSpans(pattern, row.name, row.kind === "dir")) {
     const [a, b] = [start + nameAt, Math.min(end + nameAt, shown)]
     if (a >= b) continue
     if (a > from) pieces.push({ text: label.slice(from, a), isMatch: false })
@@ -1330,7 +1393,15 @@ export function createExplorer(io: ExplorerIO, platform: string, onChange?: (sta
         if (turn !== viewTurn) return
         set((now) => (now.viewed !== undefined && now.viewed === pathKey(showing, now.caseless) ? pickRow({ ...now, viewed: undefined }, folderOf(showing)) : now))
       }
-      io.view(path, over, onViewing, onClosed)
+      // A file a filter found has arrows to the others it found in its folder, not to all the folder holds: the
+      // filter's files there as they are when each popup opens. A file of a folder opened by hand has all of them.
+      const isFound = state.filter?.paths.some((one) => pathKey(one, state.caseless) === pathKey(path, state.caseless)) === true
+      const among = (shown: string) => {
+        if (!isFound || !state.filter) return undefined
+        const folder = pathKey(folderOf(slashed(shown)), state.caseless)
+        return state.filter.paths.filter((one) => !one.endsWith("/") && pathKey(folderOf(one), state.caseless) === folder).map(nameOf)
+      }
+      io.view(path, over, onViewing, onClosed, among)
     },
     async copyFile(path) {
       forget()

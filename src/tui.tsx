@@ -1650,7 +1650,8 @@ export default Plugin.define({
      * With `onViewing`, a picture, a sound or a video has arrows to the pictures, sounds and videos of its
      * folder; one of another kind is shown by a popup of that kind, `replacing` this one: this one stays up
      * until that one is (and closes then, or when that one ends without ever being up), so nothing blinks
-     * between, and `onClosed` is heard once, when the last of them closes.
+     * between, and `onClosed` is heard once, when the last of them closes. With `among`, the names in the
+     * folder of the file shown that its arrows go to (SPEEDY_AMONG, in Base64, one a line).
      */
     const viewFile = (
       path: string,
@@ -1662,8 +1663,10 @@ export default Plugin.define({
       onViewing?: (path: string, was?: string) => void,
       onClosed?: () => void,
       replacing?: ReturnType<typeof spawn>,
+      among?: (shown: string) => string[] | undefined,
     ): void => {
       tellPlace()
+      const amongHere = onViewing ? among?.(path) : undefined
       // The popup says `shown` once it is up; ended before that, it never was.
       let isTold = false
       const tell = (isShown: boolean) => {
@@ -1692,7 +1695,7 @@ export default Plugin.define({
       try {
         const child = spawn(argv[0] as string, argv.slice(1), {
           // With `control`, the popup's sound obeys that file's `pause` and `play`.
-          env: { ...process.env, ...env, ...(control ? { SPEEDY_CONTROL: control } : {}), ...(saveAs ? { SPEEDY_SHIFT: String(shift) } : {}), ...(onViewing ? { SPEEDY_SIBLINGS: "1" } : {}) },
+          env: { ...process.env, ...env, ...(control ? { SPEEDY_CONTROL: control } : {}), ...(saveAs ? { SPEEDY_SHIFT: String(shift) } : {}), ...(onViewing ? { SPEEDY_SIBLINGS: "1" } : {}), ...(amongHere ? { SPEEDY_AMONG: Buffer.from(amongHere.join(String.fromCharCode(10)), "utf8").toString("base64") } : {}) },
           stdio: ["ignore", "pipe", "ignore"],
           windowsHide: true,
         })
@@ -1711,7 +1714,7 @@ export default Plugin.define({
             if (!onViewing || isHanded) return
             isHanded = true
             onViewing(said.path)
-            return viewFile(said.path, script, failure, "", undefined, "", onViewing, onClosed, child)
+            return viewFile(said.path, script, failure, "", undefined, "", onViewing, onClosed, child, among)
           }
           const field = promptField()
           if (field?.insertText) field.insertText(said.text)
@@ -1964,7 +1967,7 @@ export default Plugin.define({
         })),
       isDir: async (path) => (await stat(path)).isDirectory(),
       openFolder: openSystemFolder,
-      view: (path, onShown, onViewing, onClosed) => viewFile(path, "view_file.ps1", "no pude abrir el archivo", "", onShown, "", onViewing, onClosed),
+      view: (path, onShown, onViewing, onClosed, among) => viewFile(path, "view_file.ps1", "no pude abrir el archivo", "", onShown, "", onViewing, onClosed, undefined, among),
       copyFile: async (native) => {
         const command = fileCopyCommand(process.platform, native)
         return command !== undefined && (await run(command.argv, command.env)).stdout.trim() === "copied"
@@ -2704,6 +2707,7 @@ export default Plugin.define({
         void explorer.submit(text)
         setTimeout(() => promptField()?.focus?.(), 50)
       },
+      flash: (key) => explorer.flash(key),
       menuShown: (isShown) => void setRowMenuOpen(isShown),
       menuCloses: rowMenuCloses,
       pick: (path) => explorer.pick(path),
