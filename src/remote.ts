@@ -7,11 +7,11 @@
  * remote.py, any other to the IO it was given. Nothing here runs a program itself: the `RemoteRunner` does.
  */
 
-import { remoteOf, type ExplorerIO, type FsEntry } from "./explorer"
+import { infoRows, remoteOf, type ExplorerIO, type FsEntry } from "./explorer"
 import type { FileCommand } from "./file-tools"
 
 /** What remote.py is asked: the machines there are, a folder's entries, what a path is, a file's copy here, a search. */
-export type RemoteMode = "hosts" | "mounts" | "list" | "stat" | "fetch" | "find" | "home" | "pause" | "pull" | "push" | "paste" | "mkdir" | "rename" | "trash"
+export type RemoteMode = "hosts" | "mounts" | "list" | "stat" | "fetch" | "find" | "home" | "pause" | "pull" | "push" | "paste" | "mkdir" | "rename" | "trash" | "info"
 
 /** remote.py run for one asking; the machine, the path and the pattern go in by the environment. */
 export function remoteCommand(mode: RemoteMode, pluginRoot: string, python: string, env: Record<string, string> = {}): FileCommand {
@@ -37,9 +37,10 @@ export interface RemoteRunner {
   /**
    * remote.py run for what goes by the environment alone: a search held or let go (`pause`), a file or a folder
    * from the machine here (`pull`), from here to it (`push`), or within it (`paste`), a folder made there (`mkdir`),
-   * a file or a folder renamed there (`rename`) or sent to its Recycle Bin or Trash (`trash`).
+   * a file or a folder renamed there (`rename`) or sent to its Recycle Bin or Trash (`trash`), or all that is
+   * known of one there, for ℹ (`info`: file_info.py run on the machine).
    */
-  run(mode: "pause" | "pull" | "push" | "paste" | "mkdir" | "rename" | "trash", env: Record<string, string>): Promise<unknown>
+  run(mode: "pause" | "pull" | "push" | "paste" | "mkdir" | "rename" | "trash" | "info", env: Record<string, string>): Promise<unknown>
   /** A search of the machine's disk; `token` is what it is held by. */
   find(host: string, pattern: string, most: number, token: string, onLine: (line: string) => void, onEnd: () => void): () => void
 }
@@ -104,6 +105,13 @@ export function withRemotes(io: ExplorerIO, runner: RemoteRunner, platform: stri
       // 🗑 there: to that machine's Recycle Bin or Trash, where it can be got back.
       const answer = await runner.run("trash", { SPEEDY_HOST: remote.host, SPEEDY_PATH: remote.path }).catch(() => undefined)
       return field(answer, "said") === "trashed"
+    },
+    async info(native) {
+      const remote = remoteOf(native)
+      if (!remote) return io.info(native)
+      // ℹ there: file_info.py runs on the machine; the machine's name comes first.
+      const rows = infoRows(await runner.run("info", { SPEEDY_HOST: remote.host, SPEEDY_PATH: remote.path }).catch(() => undefined))
+      return rows.length > 0 ? [["Máquina", remote.host], ...rows] : []
     },
     hold(isHeld) {
       if (!searching) return io.hold?.(isHeld)

@@ -44,7 +44,9 @@ function world(hosts: string[] = ["mac"], home = "/") {
     copyFile: async (native) => (copied.push(native), true),
     copyText: async (text) => (texts.push(text), true),
     insert: async (text) => void inserted.push(text),
-    ask: async (mode) => (dialogs.push(mode), answer.says),
+    ask: async (mode, _native, _kind, _into, _offered, _isCopyOnly, info) => (dialogs.push(info ? `${mode} ${info}` : mode), answer.says),
+    info: async () => [["Nombre", "aquí"]],
+    putApart: async (text) => void inserted.push(text),
     paste: async (verb, native, target) => (pasted.push(`${verb} ${native} -> ${target}`), true),
     rename: async () => false,
     mkdir: async () => false,
@@ -65,6 +67,7 @@ function world(hosts: string[] = ["mac"], home = "/") {
     },
     run: async (mode, env) => {
       ran.push(`${mode} ${Object.entries(env).map(([name, value]) => `${name.replace("SPEEDY_", "")}=${value}`).join(" ")}`)
+      if (mode === "info") return env.SPEEDY_PATH === "/nota.md" ? { rows: [["Nombre", "nota.md"], ["Ruta", "/nota.md"]] } : { error: "not found" }
       return mode === "pause" ? { held: env.SPEEDY_PAUSED === "1" } : { said: across.says }
     },
     find: (host, pattern, most, token, onLine) => {
@@ -250,6 +253,19 @@ describe("another machine's disk, reached by ssh", () => {
     expect(w.viewed.at(-1)).toBe("C:/notas.txt")
     // Its arrows go through the folder's others; a copy of another machine's file stands among none.
     expect(w.arrows).toEqual([false, true])
+  })
+
+  test("ℹ reads a file there by remote.py, which runs file_info.py on the machine; the machine's name comes first", async () => {
+    const w = world()
+    await w.explorer.open("mac:/")
+    await w.explorer.info("mac:/nota.md")
+    expect(w.ran).toEqual(["info HOST=mac PATH=/nota.md"])
+    expect(w.dialogs).toEqual(["info Máquina\tmac\nNombre\tnota.md\nRuta\t/nota.md"])
+    // What it could not read there is said, and no dialog comes up; a file of this machine is read here.
+    await w.explorer.info("mac:/Users")
+    expect(w.toasts.at(-1)).toBe("no pude leer la info de Users.")
+    await w.explorer.info("C:/notas.txt")
+    expect(w.dialogs.at(-1)).toBe("info Nombre\taquí")
   })
 
   test("✏ renames its files there and 🗑 sends them to its Recycle Bin or Trash, by remote.py, once the dialog asked", async () => {

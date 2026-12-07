@@ -17,6 +17,9 @@
 #   SPEEDY_MODE=mkdir: one field, the name of a folder to make in the folder $env:SPEEDY_FILE (the first free of
 #     Nueva carpeta, Nueva carpeta (2)...), and Crear / Cancelar. The name is checked as a rename's is, and no
 #     folder or file of that name may be there. Prints `mkdir <base64 of the UTF-8 name>`, or `cancel`.
+#   SPEEDY_MODE=info: what the explorer read of $env:SPEEDY_FILE (SPEEDY_INFO: Base64 of UTF-8 lines `label<TAB>value`),
+#     each label at the left and its value at its right, a long one on up to three lines, and Copiar / Cerrar.
+#     It is wider, and as tall as its rows. Prints `copy` or `cancel`.
 # Enter accepts a rename or a new folder (a delete only by its button), and Esc or the close mark cancels. The file stays ASCII: PowerShell 5.1 reads a script
 # with no BOM in the system's code page, so its Spanish goes through T, as \u escapes.
 $ErrorActionPreference = 'Stop'
@@ -30,7 +33,7 @@ function T([string]$text) { [regex]::Unescape($text) }
 function Say($line) { [Console]::Out.WriteLine($line); [Console]::Out.Flush() }
 
 $path = $env:SPEEDY_FILE
-$mode = if ($env:SPEEDY_MODE -eq 'delete') { 'delete' } elseif ($env:SPEEDY_MODE -eq 'paste') { 'paste' } elseif ($env:SPEEDY_MODE -eq 'mkdir') { 'mkdir' } else { 'rename' }
+$mode = if ($env:SPEEDY_MODE -in @('delete', 'paste', 'mkdir', 'info')) { [string]$env:SPEEDY_MODE } else { 'rename' }
 $fileName = [IO.Path]::GetFileName($path)
 # A folder (SPEEDY_KIND=dir) is renamed whole, with no extension, and goes to the trash with what it holds.
 $isFolder = $env:SPEEDY_KIND -eq 'dir'
@@ -57,7 +60,8 @@ $line = 2
 # Inside the line, a black band all round, as the viewer has: the title rides black on both sides of the line.
 $margin = 12
 $band = 16
-$width = 520 + 2 * $margin
+# Info is wider: its values are long, a path above all.
+$width = $(if ($mode -eq 'info') { 680 } else { 520 }) + 2 * $margin
 # The bottom line has room for the signature, however long the terminal's name.
 $width = [Math]::Max($width, 2 * $contour + (Get-PopupSignWidth))
 # Renombrar and Borrar are one dialog: the same size, the text from the same top, the same two buttons at
@@ -66,6 +70,54 @@ $height = 250 + 2 * $band
 $buttonWidth = 130
 $buttonHeight = 38
 $gap = 24
+
+# A text in lines no wider than `room` at the dialog's font, `most` of them at most, the last ending in an
+# ellipsis when it is cut: each line the longest start that fits, broken after a space or a slash in it.
+function Split-ToFit([string]$text, [int]$room, [int]$most) {
+  $flags = [System.Windows.Forms.TextFormatFlags]::NoPadding -bor [System.Windows.Forms.TextFormatFlags]::NoPrefix
+  $fits = { param($part) [System.Windows.Forms.TextRenderer]::MeasureText($part, $font, [System.Drawing.Size]::Empty, $flags).Width -le $room }
+  $lines = New-Object System.Collections.Generic.List[string]
+  $rest = $text
+  while ($rest.Length -gt 0) {
+    if (& $fits $rest) { $lines.Add($rest); break }
+    $cut = $rest.Length - 1
+    if ($lines.Count -eq $most - 1) {
+      while ($cut -gt 1 -and -not (& $fits ($rest.Substring(0, $cut) + [char]0x2026))) { $cut-- }
+      $lines.Add($rest.Substring(0, $cut) + [char]0x2026)
+      break
+    }
+    while ($cut -gt 1 -and -not (& $fits $rest.Substring(0, $cut))) { $cut-- }
+    $soft = $rest.Substring(0, $cut).LastIndexOfAny([char[]]' \/')
+    if ($soft -gt 0) { $cut = $soft + 1 }
+    $lines.Add($rest.Substring(0, $cut).TrimEnd())
+    $rest = $rest.Substring($cut).TrimStart(' ')
+  }
+  , $lines.ToArray()
+}
+
+# Info's rows: the label's column as wide as its longest label, the values in the rest, each row as tall as
+# its value's lines; the dialog as tall as all of them, with its buttons under them.
+$infoLine = 22
+$infoRows = @()
+$labelWidth = 0
+if ($mode -eq 'info') {
+  $infoText = try { [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([string]$env:SPEEDY_INFO)) } catch { '' }
+  $pairs = @($infoText -split "`n" | Where-Object { $_.Contains("`t") } | ForEach-Object {
+    $tab = $_.IndexOf("`t")
+    , @($_.Substring(0, $tab), $_.Substring($tab + 1).TrimEnd("`r"))
+  })
+  foreach ($pair in $pairs) { $labelWidth = [Math]::Max($labelWidth, [System.Windows.Forms.TextRenderer]::MeasureText($pair[0], $font).Width) }
+  $labelWidth = [Math]::Min($labelWidth + 14, 200)
+  $valueWidth = $width - 2 * ($contour + $line + $margin) - 2 * $gap - $labelWidth
+  $y = $gap
+  foreach ($pair in $pairs) {
+    [string[]]$lines = Split-ToFit $pair[1] $valueWidth 3
+    if ($lines.Count -eq 0) { $lines = @('') }
+    $infoRows += [pscustomobject]@{ Label = $pair[0]; Lines = $lines; Y = $y }
+    $y += $lines.Count * $infoLine + 6
+  }
+  $height = 2 * ($contour + $line + $band) + $y + 14 + $buttonHeight + $gap
+}
 
 $form = New-Object System.Windows.Forms.Form
 $form.FormBorderStyle = 'None'
@@ -97,7 +149,7 @@ $form.Controls.Add($frame)
 
 # The title, the move mark and the close mark ride the top line, on black, as the viewer's do.
 $title = New-Object System.Windows.Forms.Label
-$title.Text = ' ' + $(if ($mode -eq 'delete') { 'Borrar' } elseif ($mode -eq 'paste' -or $isPasteName) { 'Pegar' } elseif ($mode -eq 'mkdir') { 'Nueva carpeta' } else { 'Renombrar' }) + ' '
+$title.Text = ' ' + $(if ($mode -eq 'delete') { 'Borrar' } elseif ($mode -eq 'paste' -or $isPasteName) { 'Pegar' } elseif ($mode -eq 'mkdir') { 'Nueva carpeta' } elseif ($mode -eq 'info') { 'Info' } else { 'Renombrar' }) + ' '
 $title.AutoSize = $true
 $title.Font = $bold
 $title.ForeColor = $frame.BackColor
@@ -307,6 +359,20 @@ if ($mode -eq 'rename') {
   })
   $cancel.Add_Click({ Finish 'cancel' })
   if ($env:SPEEDY_ONLY -eq 'copy') { Choose 'copy'; $chosen.Since = [DateTime]::MinValue }
+  $form.Add_Shown({ $form.Activate(); [void]$cancel.Focus() })
+} elseif ($mode -eq 'info') {
+  # Each label dim at the left, its value at its right, on its lines. Copiar says `copy`: the mod puts it all
+  # in the prompt and on the clipboard.
+  foreach ($row in $infoRows) {
+    (New-Text $row.Label $gap $row.Y $dim $font).UseMnemonic = $false
+    for ($at = 0; $at -lt $row.Lines.Count; $at++) {
+      (New-Text $row.Lines[$at] ($gap + $labelWidth) ($row.Y + $at * $infoLine) $ink $font).UseMnemonic = $false
+    }
+  }
+  $accept = New-Action 'Copiar' $ink $black 0
+  $cancel = New-Action 'Cerrar' $field $ink 1
+  $accept.Add_Click({ Finish 'copy' })
+  $cancel.Add_Click({ Finish 'cancel' })
   $form.Add_Shown({ $form.Activate(); [void]$cancel.Focus() })
 } else {
   [void](New-Text (T '\u00bfMandar a la papelera?') $gap $gap $ink $bold)

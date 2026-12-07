@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import { dialogAnswer, dialogCommand, fileCopyCommand, findCommand, mkdirCommand, newNameOf, pasteCommand, renameCommand, trashCommand } from "../src/file-tools"
+import { dialogAnswer, dialogCommand, fileCopyCommand, findCommand, infoCommand, mkdirCommand, newNameOf, pasteCommand, renameCommand, trashCommand } from "../src/file-tools"
 import { POWERSHELL } from "../src/powershell"
 
 const NATIVE = "C:\\Users\\me\\notas.txt"
@@ -50,6 +50,19 @@ describe("the commands behind each file's tools", () => {
     expect(remove.env.SPEEDY_MODE).toBe("delete")
     expect(remove.argv.join(" ")).toContain('return "delete"')
     expect(dialogCommand("linux", "delete", "/a", "/plugin")).toBeUndefined()
+  })
+
+  test("ℹ shows in the same dialog, its rows in Base64 in the environment; file_info.py reads them", () => {
+    const rows = "Nombre\tnotas año.txt\nTamaño\t13 bytes"
+    const windows = dialogCommand("win32", "info", NATIVE, "C:/plugin", "file", "", "", "", false, rows)!
+    expect(windows.env).toEqual({ SPEEDY_FILE: NATIVE, SPEEDY_MODE: "info", SPEEDY_KIND: "file", SPEEDY_INFO: Buffer.from(rows, "utf8").toString("base64") })
+    expect(dialogCommand("win32", "rename", NATIVE, "C:/plugin")?.env.SPEEDY_INFO).toBeUndefined()
+    // macOS: the popup first; the AppleScript dialog after it shows the rows as text, Copiar or Cerrar.
+    const mac = dialogCommand("darwin", "info", "/Users/me/a.md", "/plugin", "file", "/venv/bin/python", "", "", false, rows)!
+    expect(mac.env).toMatchObject({ SPEEDY_MODE: "info", SPEEDY_INFO: Buffer.from(rows, "utf8").toString("base64") })
+    expect(mac.argv.join(" ")).toContain('with title "Info" buttons {"Copiar", "Cerrar"}')
+    expect(mac.argv.at(-1)).toBe("Nombre: notas año.txt\nTamaño: 13 bytes")
+    expect(infoCommand("C:\\a b.txt", "C:\\plugin\\", "py")).toEqual({ argv: ["py", "C:\\plugin/engine/file_info.py"], env: { SPEEDY_FILE: "C:\\a b.txt", PYTHONIOENCODING: "utf-8" } })
   })
 
   test("📥 asks in the same dialog, the folder it goes into in the environment; paste.py then copies or moves", () => {

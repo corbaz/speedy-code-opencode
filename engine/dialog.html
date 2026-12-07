@@ -2,7 +2,8 @@
 <!-- The explorer's dialog on macOS, drawn as dialog.ps1 draws it on Windows: a wide black contour, a line of
      color, a black band inside it, the title on the top line, the move mark and the close mark. Renombrar,
      Borrar and Pegar are one dialog: one size, the same two buttons at the same place; Pegar has a third at
-     their left, Copiar, until one is chosen, and then asks whether for sure. dialog.py opens it and answers;
+     their left, Copiar, until one is chosen, and then asks whether for sure. Info is wider, as tall as its
+     rows: what the explorer read of the file, a label and its value each, and Copiar / Cerrar. dialog.py opens it and answers;
      popup.css is the frame. -->
 <html lang="es">
 <head>
@@ -33,6 +34,14 @@
   /* What is pasted, under a new name where its own is taken: why it is asked, and the problem under it. */
   body:not(.pastename) .for-pastename { display: none; }
   body.pastename #problem { top: 116px; }
+  /* Info: each label dim at the left, its value at its right on up to three lines, the buttons under them at
+     the right, as dialog.ps1 has them in its wider dialog. More rows than room scroll. */
+  body:not(.info) .for-info, body.info .paper > :not(.for-info):not(#accept):not(#cancel) { display: none; }
+  #rows { left: 24px; right: 24px; top: 24px; bottom: 76px; overflow-y: auto; display: grid; grid-template-columns: max-content 1fr; column-gap: 14px; row-gap: 6px; align-content: start; line-height: 22px; }
+  #rows .value { overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  body.info .action { top: auto; bottom: 24px; }
+  body.info #accept { left: 340px; }
+  body.info #cancel { left: 482px; }
 </style>
 </head>
 <body class="rename">
@@ -55,6 +64,7 @@
     <span class="for-paste strong one-line" id="asking" style="top:24px">¿Copiar o mover?</span>
     <span class="for-paste strong blue one-line" id="pasted" style="top:52px"></span>
     <span class="for-paste dim one-line" id="where" style="top:80px"></span>
+    <div class="for-info" id="rows"></div>
     <div class="action for-paste" id="other">Copiar</div>
     <div class="action" id="accept"></div>
     <div class="action" id="cancel">Cancelar</div>
@@ -105,10 +115,26 @@
     // A rename with a folder to paste into: the new name of what is pasted, where its own is taken there.
     isPasteName = mode === 'rename' && Boolean(asked.target)
     document.body.className = mode + (isFolder ? ' dir' : '') + (isPasteName ? ' pastename' : '')
-    $('title').textContent = mode === 'delete' ? 'Borrar' : mode === 'paste' || isPasteName ? 'Pegar' : mode === 'mkdir' ? 'Nueva carpeta' : 'Renombrar'
+    $('title').textContent = mode === 'delete' ? 'Borrar' : mode === 'paste' || isPasteName ? 'Pegar' : mode === 'mkdir' ? 'Nueva carpeta' : mode === 'info' ? 'Info' : 'Renombrar'
     $('cancel').onclick = () => finish('cancel')
     $('close').onclick = () => finish('cancel')
-    if (mode === 'paste') {
+    if (mode === 'info') {
+      // What the explorer read of the file, row by row. Copiar says `copy`: the mod puts it all in the prompt
+      // and on the clipboard.
+      for (const [label, value] of asked.rows) {
+        const name = document.createElement('span')
+        name.className = 'dim'
+        name.textContent = label
+        const text = document.createElement('span')
+        text.className = 'value'
+        text.textContent = value
+        text.title = value
+        $('rows').append(name, text)
+      }
+      $('accept').textContent = 'Copiar'
+      $('accept').onclick = () => finish('copy')
+      $('cancel').textContent = 'Cerrar'
+    } else if (mode === 'paste') {
       // Copiar or Mover first; the one chosen is then asked again, for sure, and only that answers. A press
       // within half a second of the choice is the same press twice, and is not an answer.
       let verb = '', since = 0

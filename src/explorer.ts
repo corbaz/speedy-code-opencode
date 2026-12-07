@@ -140,7 +140,14 @@ export interface ExplorerIO {
    * A dialog: `into` is the folder a paste goes into; a rename with `into` asks the new name of what is pasted
    * there, its fields at `offered`; a paste with `offered` shows that name, and `isCopyOnly` asks Copiar alone.
    */
-  ask(mode: "rename" | "delete" | "paste" | "mkdir", native: string, kind?: "file" | "dir", into?: string, offered?: string, isCopyOnly?: boolean): Promise<string>
+  ask(mode: DialogMode, native: string, kind?: "file" | "dir", into?: string, offered?: string, isCopyOnly?: boolean, info?: string): Promise<string>
+  /**
+   * What is known of a file, a folder or a disk (`native`), for ℹ: its rows, each [label, value], as
+   * file_info.py reads them; none where nothing could be read.
+   */
+  info(native: string): Promise<Array<[string, string]>>
+  /** Writes `text` into the prompt on lines of its own, as a popup's Copiar does. */
+  putApart(text: string): Promise<void>
   /**
    * Copies or moves a file or a folder to `nativeTarget`, its own name included, writing over nothing; whether
    * it did. `kept`: it was copied, but what was to move could not be removed where it was.
@@ -522,12 +529,32 @@ export function badFileName(name: string): string {
 }
 
 /** What each file's tool does. */
-export type FileToolKind = "open" | "mkdir" | "copy" | "path" | "rename" | "trash" | "paste" | "work"
+export type FileToolKind = "open" | "mkdir" | "copy" | "path" | "rename" | "trash" | "paste" | "work" | "info"
+
+/** What the explorer's dialog asks, or shows: ✏'s new name, 🗑's whether for sure, 📥's, 📁's, and ℹ's rows. */
+export type DialogMode = "rename" | "delete" | "paste" | "mkdir" | "info"
 
 /**
- * Each row's tools, in its menu: what a press does, its emoji, its Nerd Fonts glyph and its color. 📁, the
- * first, makes a folder there; 📍, the last, is a folder's alone: the session goes to work there. Both are for
- * this machine's folders alone.
+ * What file_info.py said of a file or a folder (or remote.py, which runs it on another machine), its JSON
+ * read: its rows, each [label, value], a value on one line. None where it said none.
+ */
+export function infoRows(said: unknown): Array<[string, string]> {
+  const rows = said && typeof said === "object" && !Array.isArray(said) ? (said as { rows?: unknown }).rows : undefined
+  if (!Array.isArray(rows)) return []
+  return rows
+    .filter((row): row is [string, string] => Array.isArray(row) && row.length === 2 && typeof row[0] === "string" && typeof row[1] === "string")
+    .map(([label, value]) => [label.replace(/\s+/g, " "), value.replace(/[\t\r\n]+/g, " ")])
+}
+
+/** ℹ's rows as Copiar puts them in the prompt: `label: value`, a line each. */
+export function infoText(rows: ReadonlyArray<readonly [string, string]>): string {
+  return rows.map(([label, value]) => `${label}: ${value}`).join("\n")
+}
+
+/**
+ * Each row's tools, in its menu: what a press does, its emoji, its Nerd Fonts glyph and its color. 📁 makes a
+ * folder there; 📍 is a folder's alone: the session goes to work there. Both are for this machine's folders
+ * alone. ℹ, the last, shows all that is known of a file, a folder or a disk.
  */
 export const FILE_TOOLS: ReadonlyArray<readonly [FileToolKind, string, string, string]> = [
   ["open", "📂", "", "#ffd43b"],
@@ -538,6 +565,7 @@ export const FILE_TOOLS: ReadonlyArray<readonly [FileToolKind, string, string, s
   ["rename", "✏", "", "#b197fc"],
   ["trash", "🗑", "", "#ff8787"],
   ["work", "📍", "\uf041", "#51cf66"],
+  ["info", "ℹ", "\uf05a", "#a5d8ff"],
 ]
 
 /**
@@ -564,6 +592,8 @@ export function toolTip(kind: FileToolKind, isFolder: boolean, isDisk = false, c
       return clipKind === "dir" ? "Pegar carpeta" : clipKind === "file" ? "Pegar archivo" : "Pegar"
     case "work":
       return "Cambiar espacio de trabajo"
+    case "info":
+      return isDisk ? "Info del disco" : isFolder ? "Info de la carpeta" : "Info del archivo"
   }
 }
 
@@ -577,8 +607,9 @@ export interface ToolItem {
 }
 
 /**
- * The menu of a row's tools, one under the other, each with what it does: a file's five (📂 opens it, as a double click does); a folder's seven, 📍
- * on this machine alone (`isFar`: a folder of another one); a disk's root as a folder's, 📋, ✏ and 🗑 grey there.
+ * The menu of a row's tools, one under the other, each with what it does: a file's six (📂 opens it, as a double click does); a folder's eight, 📍
+ * on this machine alone (`isFar`: a folder of another one); a disk's root as a folder's, 📋, ✏ and 🗑 grey there. ℹ, the last, is
+ * the Info of a file, a folder or a disk.
  * 📥 is grey until 📋 took a file or a folder (`clip`, and which of the two). A grey one says why at its right.
  * `width` is the cells of the longest text, which all are filled to, so the menu's lines are one width.
  */
@@ -598,7 +629,7 @@ export function toolMenu(
       ? `${toolTip(kind, true).split(" ")[0]}: ${toolTip(kind, true, true)}`
       : isEmpty
         ? "Pegar: primero copiá algo"
-        : toolTip(kind, row.isFolder, false, clip?.kind)
+        : toolTip(kind, row.isFolder, kind === "info" && row.isDisk === true, clip?.kind)
     // An emoji, or a glyph with the cell it spills over: two cells, the tool's own.
     const icon = icons === "nerd" ? `${glyph}\u00a0` : isEmpty ? PASTE_IDLE_MARK : emoji
     return [{ kind, icon: icon + " ".repeat(Math.max(0, 2 - cells(icon))), text, color, ...(isOff || isEmpty ? { isIdle: true as const } : {}) }]
@@ -1013,6 +1044,12 @@ export interface Explorer {
    */
   rename(path: string): Promise<void>
   /**
+   * ℹ: all that is known of a file, a folder or a disk, in the dialog, a row each (io.info reads it, here or
+   * on another machine); Copiar puts it in the prompt, on lines of its own, and on the clipboard. What 📋 took
+   * is kept.
+   */
+  info(path: string): Promise<void>
+  /**
    * 📁: the dialog asks the new folder's name, then the folder is made where the row is: in a folder, inside
    * it; on a file, in the folder it is in. That folder is read again and opened, to show it.
    */
@@ -1337,6 +1374,22 @@ export function createExplorer(io: ExplorerIO, platform: string, onChange?: (sta
       await io.insert(native, " ")
       if (isCopied) io.toast(`la ruta ${native} está en el prompt y en el portapapeles`)
       else io.toast(`la ruta ${native} está en el prompt; no pude copiarla al portapapeles.`, true)
+    },
+    async info(path) {
+      forget()
+      flash(`info:${path}`)
+      const name = slashed(path).split("/").filter(Boolean).pop() ?? path
+      const native = nativeOf(path, platform)
+      const rows = await io.info(native).catch(() => [])
+      if (rows.length === 0) return io.toast(`no pude leer la info de ${name}.`, true)
+      const kind = (await io.isDir(path).catch(() => false)) ? "dir" : "file"
+      const answer = await ask("info", native, kind, "", "", false, rows.map(([label, value]) => `${label}\t${value}`).join("\n"))
+      if (answer !== "copy") return
+      const text = infoText(rows)
+      const isCopied = await io.copyText(text)
+      await io.putApart(text)
+      if (isCopied) io.toast(`la info de ${name} está en el prompt y en el portapapeles`)
+      else io.toast(`la info de ${name} está en el prompt; no pude copiarla al portapapeles.`, true)
     },
     async rename(path) {
       forget()

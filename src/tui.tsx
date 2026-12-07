@@ -27,11 +27,11 @@ import {
   type FooterControl,
   type SpeechState,
 } from "./footer"
-import { dialogAnswer, dialogCommand, fileCopyCommand, findCommand, mkdirCommand, pasteCommand, renameCommand, trashCommand } from "./file-tools"
+import { dialogAnswer, dialogCommand, fileCopyCommand, findCommand, infoCommand, mkdirCommand, pasteCommand, renameCommand, trashCommand } from "./file-tools"
 import { CLIPBOARD_READ, POWERSHELL } from "./powershell"
 import { shotCommand, shotName, shotSaid, shotTold } from "./shot"
-import { createViewerReader, isInDraft, mediaSaid, popupCheckCommand, popupKind, promptInsertion, viewerCommand, type ViewerScript } from "./viewer"
-import { EMPTY_EXPLORER, createExplorer, type ExplorerIO, type ExplorerState } from "./explorer"
+import { createViewerReader, isInDraft, mediaSaid, popupCheckCommand, popupKind, popupPaste, promptInsertion, viewerCommand, type ViewerScript } from "./viewer"
+import { EMPTY_EXPLORER, createExplorer, infoRows, type ExplorerIO, type ExplorerState } from "./explorer"
 import { remoteAnswer, remoteCommand, withRemotes } from "./remote"
 import { EXPLORER_PANEL, ExplorerPanel, type ExplorerPanelApi } from "./explorer-panel"
 import { behindOrigin, takeUpdate, type Git } from "./update"
@@ -1975,10 +1975,20 @@ export default Plugin.define({
       insert: async (text, separator) => {
         if (!isInDraft(promptField()?.plainText ?? "", text)) await insertInPrompt(text, separator, false)
       },
-      ask: async (mode, native, kind, into, offered, isCopyOnly) => {
+      ask: async (mode, native, kind, into, offered, isCopyOnly, info) => {
         tellPlace()
-        const command = dialogCommand(process.platform, mode, native, PLUGIN_ROOT, kind, pythonPath(), into, offered, isCopyOnly)
+        const command = dialogCommand(process.platform, mode, native, PLUGIN_ROOT, kind, pythonPath(), into, offered, isCopyOnly, info)
         return command ? dialogAnswer((await run(command.argv, command.env)).stdout) : "cancel"
+      },
+      info: async (native) => {
+        const command = infoCommand(native, PLUGIN_ROOT, pythonPath())
+        return infoRows(remoteAnswer((await run(command.argv, command.env)).stdout))
+      },
+      // What ℹ's Copiar took stands apart in the prompt, as a popup's Copiar puts it.
+      putApart: async (text) => {
+        const field = promptField()
+        if (field?.insertText) field.insertText(popupPaste(text))
+        else await typeIntoPrompt(popupPaste(text))
       },
       paste: async (verb, native, target) => {
         const command = pasteCommand(verb, native, target, PLUGIN_ROOT, pythonPath())
@@ -2669,6 +2679,7 @@ export default Plugin.define({
         else if (kind === "copy") void explorer.copyFile(path)
         else if (kind === "path") void explorer.copyPath(path)
         else if (kind === "rename") void explorer.rename(path)
+        else if (kind === "info") void explorer.info(path)
         else if (kind === "paste") void explorer.paste(path)
         else if (kind === "mkdir") void explorer.newFolder(path)
         else if (kind === "work") {

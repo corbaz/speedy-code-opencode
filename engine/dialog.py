@@ -8,9 +8,15 @@
     there) it only asks whether for sure.
   SPEEDY_MODE=mkdir: the name of a folder to make in the folder SPEEDY_FILE. Prints `mkdir <base64 of the UTF-8
     name>`, or `cancel`.
+  SPEEDY_MODE=info: what the explorer read of SPEEDY_FILE (SPEEDY_INFO: Base64 of UTF-8 lines `label<TAB>value`),
+    each label at the left and its value at its right, and Copiar / Cerrar. Wider, and as tall as its rows.
+    Prints `copy` or `cancel`.
 
 Exits 3 with nothing printed when pywebview is missing: the mod then asks with the system's dialog.
 """
+import base64
+import binascii
+import math
 import os
 import re
 import sys
@@ -19,7 +25,30 @@ import popup
 
 # One size for Renombrar, Borrar and Pegar, the one dialog.ps1 has.
 WIDTH, HEIGHT = 544, 282
-TITLES = {'rename': 'Renombrar', 'delete': 'Borrar', 'paste': 'Pegar', 'mkdir': 'Nueva carpeta'}
+TITLES = {'rename': 'Renombrar', 'delete': 'Borrar', 'paste': 'Pegar', 'mkdir': 'Nueva carpeta', 'info': 'Info'}
+# Info is wider, as dialog.ps1's: its values are long, a path above all. Each row is a line of 22 pixels, or up
+# to three for a long value, with 6 between rows; the frame, the room over the rows and the buttons under them
+# take the rest.
+INFO_WIDTH = 704
+INFO_FRAME = 2 * 38 + 24 + 14 + 38 + 24
+
+
+def info_rows(text):
+    """The rows SPEEDY_INFO holds, each [label, value]; none where it is not Base64 of such lines."""
+    try:
+        lines = base64.b64decode(text or '', validate=True).decode('utf-8').split('\n')
+    except (binascii.Error, ValueError):
+        return []
+    return [line.rstrip('\r').split('\t', 1) for line in lines if '\t' in line]
+
+
+def info_height(rows):
+    """The dialog's height for its rows: a value's lines guessed from its letters, at 8 pixels each, in the
+    width the labels leave it."""
+    label = min(200, 14 + 8 * max((len(row[0]) for row in rows), default=0))
+    room = INFO_WIDTH - 68 - 48 - label
+    lines = sum(min(3, max(1, math.ceil(8 * len(row[1]) / room))) for row in rows)
+    return INFO_FRAME + 22 * lines + 6 * len(rows)
 
 
 class Api:
@@ -33,7 +62,8 @@ class Api:
 
     def asked(self):
         return {'name': os.path.basename(self._path), 'folder': self._path, 'mode': self._mode, 'kind': self._kind, 'target': self._target,
-                'only': os.environ.get('SPEEDY_ONLY', ''), 'suggested': os.environ.get('SPEEDY_NAME', '')}
+                'only': os.environ.get('SPEEDY_ONLY', ''), 'suggested': os.environ.get('SPEEDY_NAME', ''),
+                'rows': info_rows(os.environ.get('SPEEDY_INFO', '')) if self._mode == 'info' else []}
 
     def exists(self, name):
         # A new folder's name is looked for in the folder it goes into; a rename's beside the file, and the new
@@ -67,7 +97,8 @@ def main():
     mode = mode if mode in TITLES else 'rename'
     kind = 'dir' if os.environ.get('SPEEDY_KIND') == 'dir' else 'file'
     screen = popup.popup_screen(webview)[0]
-    popup.open_window(webview, TITLES[mode], 'dialog.html', Api(path.rstrip('/') or path, mode, kind, os.environ.get('SPEEDY_TARGET', '')), WIDTH, HEIGHT, screen)
+    width, height = (INFO_WIDTH, info_height(info_rows(os.environ.get('SPEEDY_INFO', '')))) if mode == 'info' else (WIDTH, HEIGHT)
+    popup.open_window(webview, TITLES[mode], 'dialog.html', Api(path.rstrip('/') or path, mode, kind, os.environ.get('SPEEDY_TARGET', '')), width, height, screen)
     return 0
 
 

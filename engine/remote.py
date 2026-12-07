@@ -8,6 +8,8 @@ those of Windows in the explorer of a Mac.
                       leaves them out where the machine is reached by ssh, and its disks are shown once.
     remote.py list    a folder's entries: {"entries": [{"name", "kind": "dir" | "file", "isLink"}]}.
     remote.py stat    what a path is: {"kind": "dir" | "file" | ""}, empty when nothing is there.
+    remote.py info    what the explorer's Info shows of a file or a folder there: file_info.py itself runs on
+                      the machine, and its answer is said again, {"rows": [[label, value], ...]}.
     remote.py home    where the machine's disk opens: {"home": the person's folder there}, and `/` on Windows,
                       whose disks are under its root.
     remote.py fetch   a file copied here, into a folder of its own under the temporary one, for the viewer
@@ -405,6 +407,13 @@ def ask(host, script, path):
         return None
 
 
+def info_there(host, path):
+    """file_info.py run there on a path: its answer, or None when the machine was not reached."""
+    with open(os.path.join(HERE, 'file_info.py'), encoding='utf-8') as file:
+        source = file.read()
+    return ask(host, THERE + "os.environ['SPEEDY_FILE'] = PATH\n" + source, path)
+
+
 def fetch(host, path):
     """The file there copied here; its path here, or None."""
     for old in os.listdir(base()):
@@ -624,6 +633,10 @@ def main():
         said = 'trashed' if isinstance(answer, dict) and answer.get('said') == 'trashed' else 'error'
         say({'said': said})
         return 0 if said == 'trashed' else 1
+    if mode == 'info':
+        answer = info_there(host, path)
+        say(answer if answer is not None else {'error': 'not reached'})
+        return 0 if isinstance(answer, dict) and 'rows' in answer else 1
     if mode in ('list', 'stat'):
         answer = ask(host, LIST if mode == 'list' else STAT, path)
         say(answer if answer is not None else {'error': 'not reached'})

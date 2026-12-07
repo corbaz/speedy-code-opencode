@@ -7,6 +7,7 @@
  * `undefined`, and the tool says it could not.
  */
 
+import type { DialogMode } from "./explorer"
 import { POWERSHELL } from "./powershell"
 import { fromBase64Utf8 } from "./viewer"
 
@@ -51,7 +52,7 @@ export function fileCopyCommand(platform: string, native: string): FileCommand |
  */
 export function dialogCommand(
   platform: string,
-  mode: "rename" | "delete" | "paste" | "mkdir",
+  mode: DialogMode,
   native: string,
   root: string,
   kind: "file" | "dir" = "file",
@@ -59,6 +60,7 @@ export function dialogCommand(
   into = "",
   offered = "",
   isCopyOnly = false,
+  info = "",
 ): FileCommand | undefined {
   // The folder a paste goes into, for the dialog to name; a rename with it asks the new name of what is pasted
   // there, its fields at `offered`. A paste with `offered` shows that name, and `isCopyOnly` asks Copiar alone.
@@ -66,6 +68,8 @@ export function dialogCommand(
     ...(mode === "paste" || (mode === "rename" && into) ? { SPEEDY_TARGET: into } : {}),
     ...(offered ? { SPEEDY_NAME: offered } : {}),
     ...(isCopyOnly ? { SPEEDY_ONLY: "copy" } : {}),
+    // ℹ's rows, `label<TAB>value` a line each, in Base64 of UTF-8.
+    ...(info ? { SPEEDY_INFO: Buffer.from(info, "utf8").toString("base64") } : {}),
   }
   if (platform === "win32") {
     return {
@@ -75,9 +79,20 @@ export function dialogCommand(
     }
   }
   if (platform !== "darwin") return undefined
-  const name = offered || (native.split("/").pop() ?? native)
+  const name = mode === "info" ? info.replace(/\t/g, ": ") : offered || (native.split("/").pop() ?? native)
   const script =
-    mode === "paste"
+    mode === "info"
+      ? [
+          "on run argv",
+          "try",
+          'if button returned of (display dialog (item 1 of argv) with title "Info" buttons {"Copiar", "Cerrar"} default button "Cerrar" cancel button "Cerrar") is "Copiar" then return "copy"',
+          'return "cancel"',
+          "on error",
+          'return "cancel"',
+          "end try",
+          "end run",
+        ]
+      : mode === "paste"
       ? [
           "on run argv",
           "try",
@@ -131,6 +146,14 @@ export function dialogCommand(
   return {
     argv: ["/bin/sh", "-c", ask, "sh", "osascript", ...script.flatMap((line) => ["-e", line]), name, ...(mode === "paste" ? [into] : [])],
     env: { SPEEDY_FILE: native, SPEEDY_MODE: mode, SPEEDY_KIND: kind, ...where, SPEEDY_PYTHON: python, SPEEDY_POPUP: `${root}/engine/dialog.py` },
+  }
+}
+
+/** ℹ: file_info.py reads all that is known of a file, a folder or a disk, and says it in one JSON line. */
+export function infoCommand(native: string, pluginRoot: string, python: string): FileCommand {
+  return {
+    argv: [python, `${pluginRoot.replace(/[\\/]+$/, "")}/engine/file_info.py`],
+    env: { SPEEDY_FILE: native, PYTHONIOENCODING: "utf-8" },
   }
 }
 

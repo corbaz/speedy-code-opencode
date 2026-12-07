@@ -19,6 +19,8 @@ import {
   isRowFlashed,
   menuPlace,
   toolMenu,
+  infoRows,
+  infoText,
   createExplorer,
   driveLabel,
   driveOf,
@@ -48,7 +50,7 @@ import {
   kindTypes,
 } from "../src/explorer"
 import { cells, folderCommand } from "../src/footer"
-import { promptInsertion } from "../src/viewer"
+import { popupPaste, promptInsertion } from "../src/viewer"
 
 describe("explorer helpers", () => {
   test("driveOf, chainOf and driveLabel: the disk a folder is on, each folder from the disk down to it, and the disk's name", () => {
@@ -204,6 +206,8 @@ describe("explorer helpers", () => {
       ["rename", "✏", 2, "Renombrar carpeta", "#b197fc"],
       ["trash", "🗑", 2, "Borrar carpeta", "#ff8787"],
       ["work", "📍", 2, "Cambiar espacio de trabajo", "#51cf66"],
+      // ℹ, the last of every menu, is its Info.
+      ["info", "ℹ", 2, "Info de la carpeta", "#a5d8ff"],
     ])
     expect(dir.items.filter((item) => item.isIdle).map((item) => item.kind)).toEqual(["paste"])
     expect(dir.width).toBe(cells("Cambiar espacio de trabajo"))
@@ -218,15 +222,17 @@ describe("explorer helpers", () => {
       ["path", "🔗", "Copiar path"],
       ["rename", "✏", "Renombrar archivo"],
       ["trash", "🗑", "Borrar archivo"],
+      ["info", "ℹ", "Info del archivo"],
     ])
     expect(toolMenu({ isFolder: false }, undefined, "nerd").items[0]?.icon).toBe(" ")
     // A disk's root has a folder's, to paste into it and to copy its path: 📋, ✏ and 🗑 are grey there, and say why.
     const disk = toolMenu({ isFolder: true, isDisk: true }, { kind: "file" }, "nerd")
     expect(disk.items.filter((item) => item.isIdle).map((item) => item.text.trimEnd())).toEqual(["Copiar: no se hace con un disco", "Renombrar: no se hace con un disco", "Borrar: no se hace con un disco"])
+    expect(disk.items.at(-1)?.text.trimEnd()).toBe("Info del disco")
     // Nerd Fonts: each glyph with the cell it spills over.
-    expect(disk.items.map((item) => item.icon)).toEqual(["\uea80\u00a0", "\uf0c5\u00a0", "\uf0ea\u00a0", "\uf0c1\u00a0", "\uf044\u00a0", "\uf1f8\u00a0", "\uf041\u00a0"])
+    expect(disk.items.map((item) => item.icon)).toEqual(["\uea80\u00a0", "\uf0c5\u00a0", "\uf0ea\u00a0", "\uf0c1\u00a0", "\uf044\u00a0", "\uf1f8\u00a0", "\uf041\u00a0", "\uf05a\u00a0"])
     // 📍 is on a folder of this machine alone; 📁 makes a folder on another machine too.
-    expect(toolMenu({ isFolder: true, isFar: true }, undefined, "emoji").items.map((item) => item.kind)).toEqual(["mkdir", "copy", "paste", "path", "rename", "trash"])
+    expect(toolMenu({ isFolder: true, isFar: true }, undefined, "emoji").items.map((item) => item.kind)).toEqual(["mkdir", "copy", "paste", "path", "rename", "trash", "info"])
     // The row whose tool was just pressed, or whose file is being opened, is green; another row is not.
     expect([isRowFlashed(`path:${row.path}`, row.path), isRowFlashed(`view:${row.path}`, row.path), isRowFlashed("path:C:/otro.txt", row.path), isRowFlashed("", row.path)]).toEqual([true, true, false, false])
     expect(isRowFlashed("collapse:", "")).toBe(false)
@@ -262,6 +268,8 @@ const noTools = {
   copyText: async () => false,
   insert: async () => {},
   ask: async () => "cancel",
+  info: async () => [],
+  putApart: async () => {},
   paste: async () => false,
   rename: async () => false,
   mkdir: async () => false,
@@ -277,7 +285,9 @@ function fakeIO(tree: typeof TREE = TREE) {
   const viewed: string[] = []
   const files = { copied: [] as string[], texts: [] as string[], renamed: [] as string[], trashed: [] as string[], pasted: [] as string[], made: [] as string[] }
   // What each dialog was asked, the names offered, and the answers: those of `queue` one after the other, then `answer`.
-  const dialog = { answer: "cancel", asked: [] as string[], offered: [] as string[], queue: [] as string[] }
+  const dialog = { answer: "cancel", asked: [] as string[], offered: [] as string[], queue: [] as string[], infos: [] as string[] }
+  // What file_info.py says of a file, and the paths it was asked.
+  const information = { rows: [["Nombre", "notas.txt"], ["Tipo", "Texto"], ["Tamaño", "13 bytes"]] as Array<[string, string]>, asked: [] as string[] }
   const toasts: string[] = []
   const held: boolean[] = []
   let shown: (isShown: boolean) => void = () => {}
@@ -321,10 +331,15 @@ function fakeIO(tree: typeof TREE = TREE) {
     insert: async (text, separator) => {
       prompt.text += promptInsertion(prompt.text, text, separator)
     },
-    ask: async (mode, native, kind, into, offered, isCopyOnly) => {
+    ask: async (mode, native, kind, into, offered, isCopyOnly, info) => {
       dialog.asked.push(`${mode} ${native}${kind === "dir" ? " dir" : ""}${into ? ` into ${into}` : ""}${isCopyOnly ? " only copy" : ""}`)
       dialog.offered.push(offered ?? "")
+      dialog.infos.push(info ?? "")
       return dialog.queue.shift() ?? dialog.answer
+    },
+    info: async (native) => (information.asked.push(native), information.rows),
+    putApart: async (text) => {
+      prompt.text += popupPaste(text)
     },
     hold: (isHeld) => void held.push(isHeld),
     paste: async (verb, native, target) => (files.pasted.push(`${verb} ${native} -> ${target}`), true),
@@ -342,6 +357,7 @@ function fakeIO(tree: typeof TREE = TREE) {
     viewed,
     files,
     dialog,
+    information,
     toasts,
     prompt,
     existing,
@@ -1221,6 +1237,36 @@ describe("each tool's label, beside it while the pointer is on it", () => {
     expect([toolTip("copy", false), toolTip("rename", false), toolTip("trash", false)]).toEqual(["Copiar archivo", "Renombrar archivo", "Borrar archivo"])
     expect([toolTip("paste", true), toolTip("paste", true, false, "dir"), toolTip("paste", true, false, "file")]).toEqual(["Pegar", "Pegar carpeta", "Pegar archivo"])
     expect([toolTip("trash", true, true), toolTip("mkdir", true, true)]).toEqual(["no se hace con un disco", "Crear carpeta"])
+  })
+
+  test("ℹ shows what file_info.py read in the dialog, a row each; Copiar puts it in the prompt, apart, and on the clipboard", async () => {
+    const { io, dialog, information, files, prompt, toasts } = fakeIO()
+    const explorer = createExplorer(io, "win32")
+    await explorer.open("C:/Users/test/proyectos")
+    // Cerrar: the dialog showed the rows, `label<TAB>value` a line each, and nothing went anywhere.
+    await explorer.info("C:/Users/test/proyectos/notas.txt")
+    expect(information.asked).toEqual(["C:\\Users\\test\\proyectos\\notas.txt"])
+    expect(dialog.asked).toEqual(["info C:\\Users\\test\\proyectos\\notas.txt"])
+    expect(dialog.infos).toEqual(["Nombre\tnotas.txt\nTipo\tTexto\nTamaño\t13 bytes"])
+    expect(explorer.state().flashed).toBe("info:C:/Users/test/proyectos/notas.txt")
+    expect([files.texts, prompt.text]).toEqual([[], "mirá este"])
+    // Copiar: on the clipboard, and in the prompt on lines of its own.
+    dialog.answer = "copy"
+    await explorer.info("C:/Users/test/proyectos/notas.txt")
+    expect(files.texts).toEqual(["Nombre: notas.txt\nTipo: Texto\nTamaño: 13 bytes"])
+    expect(prompt.text).toBe("mirá este\nNombre: notas.txt\nTipo: Texto\nTamaño: 13 bytes\n")
+    expect(toasts.at(-1)).toBe("la info de notas.txt está en el prompt y en el portapapeles")
+    // A folder's and a disk's too; what could not be read is said, and no dialog comes up.
+    await explorer.info("C:/")
+    expect(dialog.asked.at(-1)).toBe("info C:\\ dir")
+    information.rows = []
+    await explorer.info("C:/Users/test/proyectos/facturas")
+    expect(dialog.asked.length).toBe(3)
+    expect(toasts.at(-1)).toBe("no pude leer la info de facturas.")
+    // What 📋 took is kept: ℹ only looks.
+    expect(infoRows({ rows: [["Nombre", "a\tb\nc.txt"], ["solo"], [1, 2]] })).toEqual([["Nombre", "a b c.txt"]])
+    expect([infoRows({ error: "no path" }), infoRows(undefined), infoRows([])]).toEqual([[], [], []])
+    expect(infoText([["Nombre", "a.txt"], ["Tipo", "Texto"]])).toBe("Nombre: a.txt\nTipo: Texto")
   })
 
   test("📋 remembers whether it took a folder or a file, and 📥 forgets it once it moved it", async () => {
