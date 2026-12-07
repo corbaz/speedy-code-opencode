@@ -122,9 +122,10 @@ export interface ExplorerIO {
    * and hears each one they show (one of another kind is shown by a popup of its own, in this one's place); and a
    * file made again in place of one it could not show, with the old one, `was`. `onClosed` hears the last popup close.
    * With `among`, the names in the folder of the file a popup shows that its arrows go to (SPEEDY_AMONG): a
-   * filter's files found there, not all the folder holds; undefined, all of them.
+   * filter's files found there, not all the folder holds; undefined, all of them. With `onInfo`, the popup has Info
+   * at the left of its bottom line (SPEEDY_HAS_INFO), and hears its press with the file shown.
    */
-  view(path: string, onShown?: (isShown: boolean) => void, onViewing?: (path: string, was?: string) => void, onClosed?: () => void, among?: (shown: string) => string[] | undefined): void
+  view(path: string, onShown?: (isShown: boolean) => void, onViewing?: (path: string, was?: string) => void, onClosed?: () => void, among?: (shown: string) => string[] | undefined, onInfo?: (shown: string) => void): void
   /** Puts a file on the clipboard as a file, to paste in a folder; whether it went. */
   copyFile(native: string): Promise<boolean>
   /** Puts a text on the clipboard; whether it went. */
@@ -145,9 +146,10 @@ export interface ExplorerIO {
   ask(mode: DialogMode, native: string, kind?: "file" | "dir", into?: string, offered?: string, isCopyOnly?: boolean, info?: string): Promise<string>
   /**
    * What is known of a file, a folder or a disk (`native`), for ℹ: its rows, each [label, value], as
-   * file_info.py reads them; none where nothing could be read.
+   * file_info.py reads them; none where nothing could be read. Brief, for the viewer's Info: what a file manager
+   * says of it alone (its name, when it was modified, its kind, its size, its path).
    */
-  info(native: string): Promise<Array<[string, string]>>
+  info(native: string, isBrief?: boolean): Promise<Array<[string, string]>>
   /** Writes `text` into the prompt on lines of its own, as a popup's Copiar does. */
   putApart(text: string): Promise<void>
   /**
@@ -1109,9 +1111,9 @@ export interface Explorer {
   /**
    * ℹ: all that is known of a file, a folder or a disk, in the dialog, a row each (io.info reads it, here or
    * on another machine); Copiar puts it in the prompt, on lines of its own, and on the clipboard. What 📋 took
-   * is kept.
+   * is kept. Brief, the viewer's Info: only what a file manager says of it, its row not flashed.
    */
-  info(path: string): Promise<void>
+  info(path: string, isBrief?: boolean): Promise<void>
   /**
    * 📁: the dialog asks the new folder's name, then the folder is made where the row is: in a folder, inside
    * it; on a file, in the folder it is in. That folder is read again and opened, to show it.
@@ -1401,7 +1403,9 @@ export function createExplorer(io: ExplorerIO, platform: string, onChange?: (sta
         const folder = pathKey(folderOf(slashed(shown)), state.caseless)
         return state.filter.paths.filter((one) => !one.endsWith("/") && pathKey(folderOf(one), state.caseless) === folder).map(nameOf)
       }
-      io.view(path, over, onViewing, onClosed, among)
+      // Info on the popup: what a file manager says of the file shown, in the dialog over it.
+      const onInfo = (shown: string) => void explorer.info(slashed(shown), true)
+      io.view(path, over, onViewing, onClosed, among, onInfo)
     },
     async copyFile(path) {
       forget()
@@ -1446,12 +1450,12 @@ export function createExplorer(io: ExplorerIO, platform: string, onChange?: (sta
       if (isCopied) io.toast(`la ruta ${native} está en el prompt y en el portapapeles`)
       else io.toast(`la ruta ${native} está en el prompt; no pude copiarla al portapapeles.`, true)
     },
-    async info(path) {
+    async info(path, isBrief = false) {
       forget()
-      flash(`info:${path}`)
+      if (!isBrief) flash(`info:${path}`)
       const name = slashed(path).split("/").filter(Boolean).pop() ?? path
       const native = nativeOf(path, platform)
-      const rows = await io.info(native).catch(() => [])
+      const rows = await io.info(native, isBrief).catch(() => [])
       if (rows.length === 0) return io.toast(`no pude leer la info de ${name}.`, true)
       const kind = (await io.isDir(path).catch(() => false)) ? "dir" : "file"
       const answer = await ask("info", native, kind, "", "", false, rows.map(([label, value]) => `${label}\t${value}`).join("\n"))

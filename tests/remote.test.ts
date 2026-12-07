@@ -16,6 +16,8 @@ function world(hosts: string[] = ["mac"], home = "/") {
   const viewed: string[] = []
   // Whether each file shown was given the popup's arrows to its folder's others.
   const arrows: boolean[] = []
+  // Info of each popup, to press with the file it shows.
+  const infos: Array<((shown: string) => void) | undefined> = []
   const copied: string[] = []
   const texts: string[] = []
   const inserted: string[] = []
@@ -37,9 +39,10 @@ function world(hosts: string[] = ["mac"], home = "/") {
     // A folder of this machine, to take with 📋 and paste there with 📥.
     isDir: async (path) => path === "C:/" || path === "C:/fotos",
     openFolder: () => {},
-    view: (path, _onShown, onViewing) => {
+    view: (path, _onShown, onViewing, _onClosed, _among, onInfo) => {
       viewed.push(path)
       arrows.push(onViewing !== undefined)
+      infos.push(onInfo)
     },
     copyFile: async (native) => (copied.push(native), true),
     copyText: async (text) => (texts.push(text), true),
@@ -67,7 +70,7 @@ function world(hosts: string[] = ["mac"], home = "/") {
     },
     run: async (mode, env) => {
       ran.push(`${mode} ${Object.entries(env).map(([name, value]) => `${name.replace("SPEEDY_", "")}=${value}`).join(" ")}`)
-      if (mode === "info") return env.SPEEDY_PATH === "/nota.md" ? { rows: [["Nombre", "nota.md"], ["Ruta", "/nota.md"]] } : { error: "not found" }
+      if (mode === "info") return env.SPEEDY_PATH === "/nota.md" ? { rows: env.SPEEDY_BRIEF ? [["Nombre", "nota.md"], ["Path", "mac:/nota.md"]] : [["Nombre", "nota.md"], ["Ruta", "/nota.md"]] } : { error: "not found" }
       return mode === "pause" ? { held: env.SPEEDY_PAUSED === "1" } : { said: across.says }
     },
     find: (host, pattern, most, token, onLine) => {
@@ -79,7 +82,7 @@ function world(hosts: string[] = ["mac"], home = "/") {
   }
   const explorer = createExplorer(withRemotes(own, runner, "win32"), "win32")
   const rows = () => treeRows(explorer.state()).map((row) => `${"  ".repeat(row.depth)}${row.name}`)
-  return { explorer, rows, viewed, arrows, copied, texts, inserted, toasts, dialogs, asked, searches, pasted, answer, ran, tokens, across }
+  return { explorer, rows, viewed, arrows, infos, copied, texts, inserted, toasts, dialogs, asked, searches, pasted, answer, ran, tokens, across }
 }
 
 /** Lets what a press started (a file fetched, then shown) end. */
@@ -266,6 +269,19 @@ describe("another machine's disk, reached by ssh", () => {
     expect(w.toasts.at(-1)).toBe("no pude leer la info de Users.")
     await w.explorer.info("C:/notas.txt")
     expect(w.dialogs.at(-1)).toBe("info Nombre\taquí")
+  })
+
+  test("the viewer's Info on a file there is of that file, not of its copy here: brief, with no row of the machine's", async () => {
+    const w = world()
+    await w.explorer.open("mac:/")
+    w.explorer.pressFile("mac:/nota.md")
+    await settle()
+    expect(w.viewed.at(-1)).toBe("C:\\Temp\\speedy-remote\\ab12\\nota.md")
+    w.infos.at(-1)?.("C:\\Temp\\speedy-remote\\ab12\\nota.md")
+    await settle()
+    await settle()
+    expect(w.ran.at(-1)).toBe("info HOST=mac PATH=/nota.md BRIEF=1")
+    expect(w.dialogs.at(-1)).toBe("info Nombre\tnota.md\nPath\tmac:/nota.md")
   })
 
   test("✏ renames its files there and 🗑 sends them to its Recycle Bin or Trash, by remote.py, once the dialog asked", async () => {

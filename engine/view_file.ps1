@@ -34,6 +34,8 @@
 # text, it also says "copied " and that text in Base64 (UTF-8, LF line ends), for the mod to put it in the
 # prompt. When Copiar takes a picture (an image file, or an SVG's Preview drawn as a PNG), it says
 # "attach " and the picture file's absolute path in Base64 (UTF-8), for the mod to attach it to the prompt.
+# A file of the explorer's (SPEEDY_HAS_INFO is 1) has Info at the left of the bottom line: it says "info " and the
+# path of the file shown in Base64 (UTF-8), for the mod to show what a file manager says of it over this popup.
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 
@@ -41,11 +43,13 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 . (Join-Path $PSScriptRoot 'owner.ps1')
 
 # The window in front as the popup starts, the terminal most of the time: once a sound ends, the keys go
-# back to it, so typing goes on at the prompt while the popup stays open.
+# back to it, so typing goes on at the prompt while the popup stays open. Info lets the dialog it asks for come
+# to the front over this popup (AllowSetForegroundWindow: the press was this popup's, not the dialog's).
 Add-Type -Namespace SpeedyCode -Name Front -MemberDefinition @'
 [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
 [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
 [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr window);
+[DllImport("user32.dll")] public static extern bool AllowSetForegroundWindow(int process);
 '@
 $frontBefore = [SpeedyCode.Front]::GetForegroundWindow()
 
@@ -2898,6 +2902,16 @@ $copyBelow = $null
 if ($kind -notin @('audio', 'video')) { $copy = New-TopLabel 'Copiar'; $copyBelow = New-TopLabel 'Copiar' }
 $copyLabels = @($copy, $copyBelow | Where-Object { $_ })
 
+# Info, at the left of the bottom line, on a file of the explorer's (SPEEDY_HAS_INFO is 1): it says "info" and the
+# path of the file shown in Base64 (UTF-8), for the mod to show in a popup over this one what a file manager says
+# of it (its name, when it was modified, its kind, its size, its path), with Copiar.
+$info = $null
+if ($env:SPEEDY_HAS_INFO -eq '1') {
+  $info = New-TopLabel 'Info'
+  Set-ToolTip $info (T 'Nombre, fecha, tipo, tama\u00f1o y path')
+  $info.Add_Click({ try { [void][SpeedyCode.Front]::AllowSetForegroundWindow(-1); Say ('info ' + [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes([IO.Path]::GetFullPath($script:path)))) } catch { } })
+}
+
 # The arrows at each side of the title, with two or more of the file's kind in its folder.
 function New-ArrowLabel([int]$glyph, [string]$tip, [int]$step) {
   $label = New-Object System.Windows.Forms.Label
@@ -2959,7 +2973,7 @@ $frame.Controls.Add($inside)
 $form.Controls.Add($frame)
 
 $lineMiddle = $contour + [int]($line / 2)
-$topLabels = @($title, $close, $closeBelow, $move, $moveBelow) + @($switch.Values) + $copyLabels + $arrows
+$topLabels = @($title, $close, $closeBelow, $move, $moveBelow) + @($switch.Values) + $copyLabels + $arrows + @($info | Where-Object { $_ })
 foreach ($label in $topLabels) { $form.Controls.Add($label); $label.BringToFront() }
 # At the right of the bottom line: whose popup it is, and the time.
 $sign = Add-PopupSign $form $contour $line
@@ -2993,6 +3007,8 @@ function Set-TopLine {
   $closeBelow.Location = New-Object System.Drawing.Point($close.Location.X, ($bottomMiddle - [int]($closeBelow.PreferredHeight / 2)))
   $moveBelow.Location = New-Object System.Drawing.Point($move.Location.X, ($bottomMiddle - [int]($moveBelow.PreferredHeight / 2)))
   if ($copyBelow) { $copyBelow.Location = New-Object System.Drawing.Point(($moveBelow.Location.X - $copyBelow.PreferredWidth - 6), ($bottomMiddle - [int]($copyBelow.PreferredHeight / 2))) }
+  # Info at the left of the bottom line, on every popup of a file of the explorer's, small or large.
+  if ($info) { $info.Location = New-Object System.Drawing.Point(($contour + 12), ($bottomMiddle - [int]($info.PreferredHeight / 2))) }
   # The signature keeps to the left of what a large popup repeats on its bottom line.
   $leftmost = if ($copyBelow) { $copyBelow.Location.X } else { $moveBelow.Location.X }
   Set-PopupSign $form $sign $(if ($isLarge) { $width - $contour - 12 - $leftmost + 8 } else { 0 })
@@ -3007,7 +3023,7 @@ function Set-PopupSize([int]$width, [int]$height) {
   foreach ($label in $arrows) { $sides += $label.PreferredWidth + 2 }
   $width = [Math]::Max($width, 2 * $contour + $title.PreferredWidth + 2 * $sides)
   # The bottom line has room for the signature.
-  $width = [Math]::Max($width, 2 * $contour + (Get-PopupSignWidth))
+  $width = [Math]::Max($width, 2 * $contour + (Get-PopupSignWidth) + $(if ($info) { $info.PreferredWidth + 16 } else { 0 }))
   $form.ClientSize = New-Object System.Drawing.Size($width, $height)
   if (-not $state.Moved) { $form.Location = New-Object System.Drawing.Point(([int]($area.X + ($area.Width - $width) / 2)), ([int]($area.Y + ($area.Height - $height) / 2))) }
   Set-TopLine

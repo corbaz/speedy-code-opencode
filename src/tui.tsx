@@ -1664,6 +1664,7 @@ export default Plugin.define({
       onClosed?: () => void,
       replacing?: ReturnType<typeof spawn>,
       among?: (shown: string) => string[] | undefined,
+      onInfo?: (shown: string) => void,
     ): void => {
       tellPlace()
       const amongHere = onViewing ? among?.(path) : undefined
@@ -1695,7 +1696,7 @@ export default Plugin.define({
       try {
         const child = spawn(argv[0] as string, argv.slice(1), {
           // With `control`, the popup's sound obeys that file's `pause` and `play`.
-          env: { ...process.env, ...env, ...(control ? { SPEEDY_CONTROL: control } : {}), ...(saveAs ? { SPEEDY_SHIFT: String(shift) } : {}), ...(onViewing ? { SPEEDY_SIBLINGS: "1" } : {}), ...(amongHere ? { SPEEDY_AMONG: Buffer.from(amongHere.join(String.fromCharCode(10)), "utf8").toString("base64") } : {}) },
+          env: { ...process.env, ...env, ...(control ? { SPEEDY_CONTROL: control } : {}), ...(saveAs ? { SPEEDY_SHIFT: String(shift) } : {}), ...(onViewing ? { SPEEDY_SIBLINGS: "1" } : {}), ...(amongHere ? { SPEEDY_AMONG: Buffer.from(amongHere.join(String.fromCharCode(10)), "utf8").toString("base64") } : {}), ...(onInfo ? { SPEEDY_HAS_INFO: "1" } : {}) },
           stdio: ["ignore", "pipe", "ignore"],
           windowsHide: true,
         })
@@ -1709,12 +1710,14 @@ export default Plugin.define({
           if (said.kind === "mention") return void insertInPrompt(said.text, " ")
           // An arrow showed another of the folder's: the explorer marks it.
           if (said.kind === "viewing") return onViewing?.(said.path, said.was)
+          // Info pressed: what a file manager says of the file shown, in the dialog over the popup.
+          if (said.kind === "info") return onInfo?.(said.path)
           // An arrow came to a file of another kind: a popup of that kind shows it, in place of this one.
           if (said.kind === "next") {
             if (!onViewing || isHanded) return
             isHanded = true
             onViewing(said.path)
-            return viewFile(said.path, script, failure, "", undefined, "", onViewing, onClosed, child, among)
+            return viewFile(said.path, script, failure, "", undefined, "", onViewing, onClosed, child, among, onInfo)
           }
           const field = promptField()
           if (field?.insertText) field.insertText(said.text)
@@ -1967,7 +1970,7 @@ export default Plugin.define({
         })),
       isDir: async (path) => (await stat(path)).isDirectory(),
       openFolder: openSystemFolder,
-      view: (path, onShown, onViewing, onClosed, among) => viewFile(path, "view_file.ps1", "no pude abrir el archivo", "", onShown, "", onViewing, onClosed, undefined, among),
+      view: (path, onShown, onViewing, onClosed, among, onInfo) => viewFile(path, "view_file.ps1", "no pude abrir el archivo", "", onShown, "", onViewing, onClosed, undefined, among, onInfo),
       copyFile: async (native) => {
         const command = fileCopyCommand(process.platform, native)
         return command !== undefined && (await run(command.argv, command.env)).stdout.trim() === "copied"
@@ -1983,8 +1986,8 @@ export default Plugin.define({
         const command = dialogCommand(process.platform, mode, native, PLUGIN_ROOT, kind, pythonPath(), into, offered, isCopyOnly, info)
         return command ? dialogAnswer((await run(command.argv, command.env)).stdout) : "cancel"
       },
-      info: async (native) => {
-        const command = infoCommand(native, PLUGIN_ROOT, pythonPath())
+      info: async (native, isBrief) => {
+        const command = infoCommand(native, PLUGIN_ROOT, pythonPath(), isBrief)
         return infoRows(remoteAnswer((await run(command.argv, command.env)).stdout))
       },
       // What ℹ's Copiar took stands apart in the prompt, as a popup's Copiar puts it.

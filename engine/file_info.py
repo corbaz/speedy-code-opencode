@@ -6,6 +6,8 @@ its name, its kind, its extension, where it is, its size, its dates (created, mo
 attributes and owner. A folder adds what it holds, counted for a few seconds at most; a disk, its free
 space. A picture adds its size in pixels; a sound or a video its length, its streams and, for a sound, its
 title and artist, by ffmpeg where there is one; a text its lines. `{"error": why}` when nothing is there.
+With SPEEDY_BRIEF set, only what a file manager's columns say, for the viewer's Info: its name, when it was
+modified, its kind, its size and its path.
 Nothing is written anywhere. Standard library only, Python 3.8 or later: it runs on the other machine too.
 """
 import json
@@ -318,6 +320,21 @@ def owner_of(info):
         return ''
 
 
+def brief(path):
+    """What the viewer's Info shows of a file, as a file manager's columns do: its name, when it was modified
+    (`06/12/2026 18:41`), its kind, its size (none for a folder) and its path; raises OSError when nothing is there."""
+    native = os.path.abspath(path)
+    facts = os.stat(native)
+    is_dir = stat.S_ISDIR(facts.st_mode)
+    name = os.path.basename(native.rstrip('\\/')) or native
+    rows = [('Nombre', name), ('Fecha de modificación', time.strftime('%d/%m/%Y %H:%M', time.localtime(facts.st_mtime)))]
+    rows.append(('Tipo', 'Carpeta' if is_dir else kind_name(name, extension_of(name))))
+    if not is_dir:
+        rows.append(('Tamaño', short_size(facts.st_size)))
+    rows.append(('Path', native))
+    return rows
+
+
 def info(path):
     """The rows known of a path; raises OSError when nothing is there."""
     now = time.time()
@@ -431,7 +448,7 @@ def info(path):
 def main():
     path = os.environ.get('SPEEDY_FILE', '')
     try:
-        rows = info(path) if path else None
+        rows = (brief(path) if os.environ.get('SPEEDY_BRIEF') else info(path)) if path else None
     except OSError as error:
         rows = None
         print(json.dumps({'error': error.strerror or str(error)}))

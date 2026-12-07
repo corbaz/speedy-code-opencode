@@ -7,12 +7,12 @@ const python = Bun.which("python3") ?? Bun.which("python")
 const script = join(import.meta.dir, "..", "engine", "file_info.py")
 
 /** What file_info.py says of a path: its rows by label, or its error. */
-async function infoOf(path: string): Promise<{ rows: Record<string, string>; error?: string; code: number }> {
-  const child = Bun.spawn([python ?? "python", script], { env: { ...process.env, SPEEDY_FILE: path }, stdout: "pipe", stderr: "pipe" })
+async function infoOf(path: string, more: Record<string, string> = {}): Promise<{ rows: Record<string, string>; labels: string[]; error?: string; code: number }> {
+  const child = Bun.spawn([python ?? "python", script], { env: { ...process.env, SPEEDY_FILE: path, PYTHONIOENCODING: "utf-8", ...more }, stdout: "pipe", stderr: "pipe" })
   const out = await new Response(child.stdout).text()
   const code = await child.exited
   const said = JSON.parse(out.trim().split("\n").at(-1) ?? "{}") as { rows?: Array<[string, string]>; error?: string }
-  return { rows: Object.fromEntries(said.rows ?? []), error: said.error, code }
+  return { rows: Object.fromEntries(said.rows ?? []), labels: (said.rows ?? []).map(([label]) => label), error: said.error, code }
 }
 
 /** A PNG's first bytes: its signature and the header that holds its size. */
@@ -47,6 +47,23 @@ describe.skipIf(!python)("what the explorer's ℹ shows of a file or a folder", 
       // Nothing there: it says so, and exits 1.
       const none = await infoOf(join(root, "no está.txt"))
       expect([none.code, none.rows, typeof none.error]).toEqual([1, {}, "string"])
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test("brief, for the viewer's Info: a file manager's columns alone, its name, when it was modified, its kind, its size and its path", async () => {
+    const root = mkdtempSync(join(tmpdir(), "speedy-info-"))
+    try {
+      writeFileSync(join(root, "notas año.txt"), "hola\r\nñandú\r\n")
+      const text = await infoOf(join(root, "notas año.txt"), { SPEEDY_BRIEF: "1" })
+      expect(text.code).toBe(0)
+      expect(text.labels).toEqual(["Nombre", "Fecha de modificación", "Tipo", "Tamaño", "Path"])
+      expect(text.rows).toMatchObject({ Nombre: "notas año.txt", Tipo: "Texto", Tamaño: "15 bytes", Path: join(root, "notas año.txt") })
+      expect(text.rows["Fecha de modificación"]).toMatch(/^\d\d\/\d\d\/\d{4} \d\d:\d\d$/)
+      // A folder has no size counted; nothing there is said, as whole.
+      expect((await infoOf(root, { SPEEDY_BRIEF: "1" })).labels).toEqual(["Nombre", "Fecha de modificación", "Tipo", "Path"])
+      expect((await infoOf(join(root, "no está.txt"), { SPEEDY_BRIEF: "1" })).code).toBe(1)
     } finally {
       rmSync(root, { recursive: true, force: true })
     }

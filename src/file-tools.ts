@@ -149,11 +149,15 @@ export function dialogCommand(
   }
 }
 
-/** ℹ: file_info.py reads all that is known of a file, a folder or a disk, and says it in one JSON line. */
-export function infoCommand(native: string, pluginRoot: string, python: string): FileCommand {
+/**
+ * ℹ: file_info.py reads all that is known of a file, a folder or a disk, and says it in one JSON line. Brief, the
+ * viewer's Info: only what a file manager says of it (SPEEDY_BRIEF), its name, when it was modified, its kind, its
+ * size and its path.
+ */
+export function infoCommand(native: string, pluginRoot: string, python: string, isBrief = false): FileCommand {
   return {
     argv: [python, `${pluginRoot.replace(/[\\/]+$/, "")}/engine/file_info.py`],
-    env: { SPEEDY_FILE: native, PYTHONIOENCODING: "utf-8" },
+    env: { SPEEDY_FILE: native, PYTHONIOENCODING: "utf-8", ...(isBrief ? { SPEEDY_BRIEF: "1" } : {}) },
   }
 }
 

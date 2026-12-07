@@ -329,7 +329,7 @@ function fakeIO(tree: typeof TREE = TREE) {
   // What each dialog was asked, the names offered, and the answers: those of `queue` one after the other, then `answer`.
   const dialog = { answer: "cancel", asked: [] as string[], offered: [] as string[], queue: [] as string[], infos: [] as string[] }
   // What file_info.py says of a file, and the paths it was asked.
-  const information = { rows: [["Nombre", "notas.txt"], ["Tipo", "Texto"], ["Tamaño", "13 bytes"]] as Array<[string, string]>, asked: [] as string[] }
+  const information = { rows: [["Nombre", "notas.txt"], ["Tipo", "Texto"], ["Tamaño", "13 bytes"]] as Array<[string, string]>, asked: [] as string[], briefs: [] as boolean[] }
   const toasts: string[] = []
   const held: boolean[] = []
   let shown: (isShown: boolean) => void = () => {}
@@ -337,6 +337,8 @@ function fakeIO(tree: typeof TREE = TREE) {
   // The names the popup's arrows go to, for the file each popup shows: undefined, all its folder holds.
   let among: ((shown: string) => string[] | undefined) | undefined
   let closed: (() => void) | undefined
+  // Info on the popup, pressed with the file shown.
+  let infoOf: ((shown: string) => void) | undefined
   // The prompt as the person left it: what is inserted lands at its end, where the cursor is.
   const prompt = { text: "mirá este" }
   const existing = new Set<string>()
@@ -364,12 +366,13 @@ function fakeIO(tree: typeof TREE = TREE) {
     },
     openFolder: (folder) => void opened.push(folder),
     // The popup is up when the test says so.
-    view: (path, onShown, onViewing, onClosed, amongOf) => {
+    view: (path, onShown, onViewing, onClosed, amongOf, onInfo) => {
       viewed.push(path)
       shown = onShown ?? (() => {})
       viewing = onViewing
       among = amongOf
       closed = onClosed
+      infoOf = onInfo
     },
     copyFile: async (native) => (files.copied.push(native), true),
     copyText: async (text) => (files.texts.push(text), true),
@@ -382,7 +385,7 @@ function fakeIO(tree: typeof TREE = TREE) {
       dialog.infos.push(info ?? "")
       return dialog.queue.shift() ?? dialog.answer
     },
-    info: async (native) => (information.asked.push(native), information.rows),
+    info: async (native, isBrief) => (information.asked.push(native), information.briefs.push(isBrief === true), information.rows),
     putApart: async (text) => {
       prompt.text += popupPaste(text)
     },
@@ -413,6 +416,7 @@ function fakeIO(tree: typeof TREE = TREE) {
     // What the popup's arrows show, said back; undefined when the explorer asked for no arrows.
     arrowed: () => viewing,
     among: (shown: string) => among?.(shown),
+    pressInfo: (shown: string) => infoOf?.(shown),
     // The popup asked for last closes; or what closes it, kept for later.
     closed: () => closed?.(),
     closer: () => closed,
@@ -1334,6 +1338,28 @@ describe("each tool's label, beside it while the pointer is on it", () => {
     expect(infoRows({ rows: [["Nombre", "a\tb\nc.txt"], ["solo"], [1, 2]] })).toEqual([["Nombre", "a b c.txt"]])
     expect([infoRows({ error: "no path" }), infoRows(undefined), infoRows([])]).toEqual([[], [], []])
     expect(infoText([["Nombre", "a.txt"], ["Tipo", "Texto"]])).toBe("Nombre: a.txt\nTipo: Texto")
+  })
+
+  test("the viewer's Info shows what a file manager says of the file shown in the dialog; Copiar puts it in the prompt and on the clipboard", async () => {
+    const fake = fakeIO()
+    const { io, dialog, information, files, prompt } = fake
+    const explorer = createExplorer(io, "win32")
+    await explorer.open("C:/Users/test/proyectos")
+    explorer.pressFile("C:/Users/test/proyectos/notas.txt")
+    information.rows = [["Nombre", "notas.txt"], ["Fecha de modificación", "06/12/2026 18:41"], ["Tipo", "Texto"], ["Tamaño", "13 bytes"], ["Path", "C:\\Users\\test\\proyectos\\notas.txt"]]
+    dialog.answer = "copy"
+    // The popup says the file it shows, as Windows writes it: the explorer reads it brief.
+    fake.pressInfo("C:\\Users\\test\\proyectos\\notas.txt")
+    await new Promise((done) => setTimeout(done, 0))
+    expect(information.asked.at(-1)).toBe("C:\\Users\\test\\proyectos\\notas.txt")
+    expect(information.briefs.at(-1)).toBe(true)
+    expect(dialog.asked.at(-1)).toBe("info C:\\Users\\test\\proyectos\\notas.txt")
+    expect(dialog.infos.at(-1)).toBe("Nombre\tnotas.txt\nFecha de modificación\t06/12/2026 18:41\nTipo\tTexto\nTamaño\t13 bytes\nPath\tC:\\Users\\test\\proyectos\\notas.txt")
+    expect(files.texts.at(-1)).toBe("Nombre: notas.txt\nFecha de modificación: 06/12/2026 18:41\nTipo: Texto\nTamaño: 13 bytes\nPath: C:\\Users\\test\\proyectos\\notas.txt")
+    expect(prompt.text).toBe("mirá este\nNombre: notas.txt\nFecha de modificación: 06/12/2026 18:41\nTipo: Texto\nTamaño: 13 bytes\nPath: C:\\Users\\test\\proyectos\\notas.txt\n")
+    // ℹ of the row's menu stays whole.
+    await explorer.info("C:/Users/test/proyectos/notas.txt")
+    expect(information.briefs.at(-1)).toBe(false)
   })
 
   test("📋 remembers whether it took a folder or a file, and 📥 forgets it once it moved it", async () => {

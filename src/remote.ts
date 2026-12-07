@@ -106,12 +106,12 @@ export function withRemotes(io: ExplorerIO, runner: RemoteRunner, platform: stri
       const answer = await runner.run("trash", { SPEEDY_HOST: remote.host, SPEEDY_PATH: remote.path }).catch(() => undefined)
       return field(answer, "said") === "trashed"
     },
-    async info(native) {
+    async info(native, isBrief = false) {
       const remote = remoteOf(native)
-      if (!remote) return io.info(native)
-      // ℹ there: file_info.py runs on the machine; the machine's name comes first.
-      const rows = infoRows(await runner.run("info", { SPEEDY_HOST: remote.host, SPEEDY_PATH: remote.path }).catch(() => undefined))
-      return rows.length > 0 ? [["Máquina", remote.host], ...rows] : []
+      if (!remote) return io.info(native, isBrief)
+      // ℹ there: file_info.py runs on the machine; the machine's name comes first. Brief, its path says it.
+      const rows = infoRows(await runner.run("info", { SPEEDY_HOST: remote.host, SPEEDY_PATH: remote.path, ...(isBrief ? { SPEEDY_BRIEF: "1" } : {}) }).catch(() => undefined))
+      return rows.length > 0 && !isBrief ? [["Máquina", remote.host], ...rows] : rows
     },
     hold(isHeld) {
       if (!searching) return io.hold?.(isHeld)
@@ -138,12 +138,13 @@ export function withRemotes(io: ExplorerIO, runner: RemoteRunner, platform: stri
       const kind = await kindOf(remote.host, remote.path)
       return kind === "dir" || kind === "file"
     },
-    view(path, onShown, onViewing, onClosed, among) {
+    view(path, onShown, onViewing, onClosed, among, onInfo) {
       const remote = remoteOf(path)
-      // A file of another machine is a copy here, among none of its folder's: no arrows.
-      if (!remote) return io.view(path, onShown, onViewing, onClosed, among)
+      // A file of another machine is a copy here, among none of its folder's: no arrows. Its Info is of the file
+      // there, not of the copy.
+      if (!remote) return io.view(path, onShown, onViewing, onClosed, among, onInfo)
       void fetched(remote.host, remote.path).then((file) => {
-        if (file) return io.view(file, onShown, undefined, onClosed)
+        if (file) return io.view(file, onShown, undefined, onClosed, undefined, onInfo && (() => onInfo(path)))
         onShown?.(false)
         onClosed?.()
         io.toast(`no pude traer ${nameOf(remote.path)} de ${remote.host}.`, true)

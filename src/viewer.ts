@@ -132,6 +132,7 @@ export type ViewerSaid =
   | { kind: "save-failed" }
   | { kind: "viewing"; path: string; was?: string }
   | { kind: "next"; path: string }
+  | { kind: "info"; path: string }
 
 /**
  * One line the viewer said, read: `copied` and `attach` ask something of the prompt, `saved` and `save-failed`
@@ -158,6 +159,11 @@ export function viewerSaid(line: string): ViewerSaid | undefined {
     return path ? { kind: "saved", path } : undefined
   }
   if (line === "save-failed") return { kind: "save-failed" }
+  // `info`: Info pressed at the left of the bottom line, on the file shown.
+  if (line.startsWith("info ")) {
+    const path = fromBase64Utf8(line.slice("info ".length))
+    return path ? { kind: "info", path } : undefined
+  }
   if (line.startsWith("attach ")) {
     const file = fromBase64Utf8(line.slice("attach ".length))
     return file ? { kind: "mention", text: fileMention(file) } : undefined

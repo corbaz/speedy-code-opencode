@@ -63,6 +63,7 @@ describe("the commands behind each file's tools", () => {
     expect(mac.argv.join(" ")).toContain('with title "Info" buttons {"Copiar", "Cerrar"}')
     expect(mac.argv.at(-1)).toBe("Nombre: notas año.txt\nTamaño: 13 bytes")
     expect(infoCommand("C:\\a b.txt", "C:\\plugin\\", "py")).toEqual({ argv: ["py", "C:\\plugin/engine/file_info.py"], env: { SPEEDY_FILE: "C:\\a b.txt", PYTHONIOENCODING: "utf-8" } })
+    expect(infoCommand("C:\\a b.txt", "C:\\plugin\\", "py", true).env).toEqual({ SPEEDY_FILE: "C:\\a b.txt", PYTHONIOENCODING: "utf-8", SPEEDY_BRIEF: "1" })
   })
 
   test("📥 asks in the same dialog, the folder it goes into in the environment; paste.py then copies or moves", () => {

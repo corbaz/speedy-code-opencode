@@ -13,6 +13,8 @@ It says `shown` once it is up, then `.` every tenth of a second, so the mod wake
 reading, the write fails and it closes. Copiar says `copied <base64 of the UTF-8 text>` for a text and
 `attach <base64 of the path>` for a picture; a sound says `media playing`, `media paused` and `media ended`,
 and obeys SPEEDY_CONTROL, a file that says `pause` or `play`.
+A file of the explorer's (SPEEDY_HAS_INFO is 1) has Info at the left of the bottom line: it says `info` and the
+path of the file shown in Base64, for the mod to show what a file manager says of it over this popup.
 
 The page (view_file.html) and what it shows come from a server of this popup's own, on this machine only and
 under a path made for this run: a page reads a picture, a sound or a PDF's page by an address, as any page does.
@@ -176,6 +178,8 @@ class Popup:
             self._siblings = [one for one in self._siblings if os.path.basename(one).casefold() in names or os.path.normcase(one) == here]
         self._at = next((index for index, one in enumerate(self._siblings) if os.path.normcase(one) == os.path.normcase(os.path.abspath(self._path))), 0)
         self._doc['siblings'] = len(self._siblings) > 1
+        # Info, at the left of the bottom line, for a file of the explorer's (SPEEDY_HAS_INFO is 1).
+        self._doc['info'] = os.environ.get('SPEEDY_HAS_INFO') == '1'
         # A sound among others may come to a narration: room for Resumen from the start, as a narration has.
         if self._doc['siblings'] and self._doc['kind'] == 'audio' and not self._doc.get('narration'):
             self._doc['width'] += 100
@@ -712,6 +716,11 @@ class Popup:
         self._played = self._summary_sound
         self._window.evaluate_js('playAnother(' + json.dumps(os.path.basename(self._summary_sound)) + ')')
         return {'ok': True}
+
+    def info(self):
+        """Info pressed: the mod shows what a file manager says of the file shown, in a popup over this one
+        (`info` and its path in Base64)."""
+        popup.say('info ' + base64.b64encode(os.path.abspath(self._path).encode('utf-8')).decode('ascii'))
 
     def sibling(self, step):
         """Another picture, sound or video of the file's folder, `step` away (-1 the one before, 1 the one after,

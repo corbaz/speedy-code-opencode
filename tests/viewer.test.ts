@@ -26,6 +26,8 @@ describe("a capture's preview", () => {
   test("Guardar says where it wrote the capture, or that it could not", () => {
     expect(viewerSaid(`saved ${Buffer.from("C:/Users/me/Pictures/speedy-code/captura año.png", "utf8").toString("base64")}`)).toEqual({ kind: "saved", path: "C:/Users/me/Pictures/speedy-code/captura año.png" })
     expect(viewerSaid("save-failed")).toEqual({ kind: "save-failed" })
+    // Info pressed, on the file shown.
+    expect(viewerSaid(`info ${Buffer.from("C:\\fotos\\año.png", "utf8").toString("base64")}`)).toEqual({ kind: "info", path: "C:\\fotos\\año.png" })
   })
 })
 

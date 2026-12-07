@@ -407,11 +407,15 @@ def ask(host, script, path):
         return None
 
 
-def info_there(host, path):
-    """file_info.py run there on a path: its answer, or None when the machine was not reached."""
+def info_there(host, path, is_brief=False):
+    """file_info.py run there on a path: its answer, or None when the machine was not reached. Brief, only what
+    the viewer's Info shows, its path as the explorer writes it, `mac:/Users/ana/a.txt`."""
     with open(os.path.join(HERE, 'file_info.py'), encoding='utf-8') as file:
         source = file.read()
-    return ask(host, THERE + "os.environ['SPEEDY_FILE'] = PATH\n" + source, path)
+    answer = ask(host, THERE + "os.environ['SPEEDY_FILE'] = PATH\n" + ("os.environ['SPEEDY_BRIEF'] = '1'\n" if is_brief else '') + source, path)
+    if is_brief and isinstance(answer, dict) and isinstance(answer.get('rows'), list):
+        answer['rows'] = [[label, f'{host}:{path}' if label == 'Path' else value] for label, value in answer['rows']]
+    return answer
 
 
 def fetch(host, path):
@@ -634,7 +638,7 @@ def main():
         say({'said': said})
         return 0 if said == 'trashed' else 1
     if mode == 'info':
-        answer = info_there(host, path)
+        answer = info_there(host, path, bool(os.environ.get('SPEEDY_BRIEF')))
         say(answer if answer is not None else {'error': 'not reached'})
         return 0 if isinstance(answer, dict) and 'rows' in answer else 1
     if mode in ('list', 'stat'):

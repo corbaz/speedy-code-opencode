@@ -21,6 +21,8 @@
   .label { font-size: 13.33px; padding: 0 .35em; color: var(--ink); cursor: pointer; }
   .label.on { background: var(--ink); color: #000; }
   .copy { right: calc(var(--contour) + 74px); }
+  /* Info, at the left of the bottom line, on every popup of a file of the explorer's. */
+  #info-below { left: calc(var(--contour) + 14px); right: auto; }
   /* Resumen's Escuchar, left of Copiar: placed by setTopLine. */
   .listen.busy { color: var(--dim, #adb5bd); cursor: default; }
   .listen.failed { color: #ff6b6b; }
@@ -117,6 +119,7 @@
   <div id="copy" class="on-line label copy hidden">Copiar</div>
   <!--marks-->
   <div id="copy-below" class="on-line below label copy hidden">Copiar</div>
+  <div id="info-below" class="on-line below label hidden" title="Nombre, fecha, tipo, tamaño y path">Info</div>
   <div id="move-below" class="on-line below mark pywebview-drag-region hidden"><svg viewBox="0 0 16 16"><path d="M8 0l2.6 3.2H8.9v3.9h3.9V5.4L16 8l-3.2 2.6V8.9H8.9v3.9h1.7L8 16l-2.6-3.2h1.7V8.9H3.2v1.7L0 8l3.2-2.6v1.7h3.9V3.2H5.4z"/></svg></div>
   <div id="close-below" class="on-line below mark hidden"><svg viewBox="0 0 13 13"><path d="M1 1l11 11M12 1L1 12"/></svg></div>
   <div id="inside">
@@ -668,6 +671,7 @@
     $('close-below').classList.toggle('hidden', !isLarge)
     $('move-below').classList.toggle('hidden', !isLarge)
     $('copy-below').classList.toggle('hidden', !isLarge || !doc.copy)
+    $('info-below').classList.toggle('hidden', !doc.info)
     $('listen').style.right = `${Math.round(innerWidth - $('copy').getBoundingClientRect().left + 6)}px`
     // A small popup still leaves the top line room: the title, and at each side as much as the right holds.
     const sides = 26 + 26 + 2 + 24 + 40 + (doc.copy ? $('copy').offsetWidth + 6 : 0) + (doc.listen ? $('listen').offsetWidth + 6 : 0) + (doc.siblings ? $('following').offsetWidth + 2 : 0) + [...$('switch').children].reduce((sum, label) => sum + label.offsetWidth + 4, 0)
@@ -675,7 +679,7 @@
     const sign = $('popup-sign')
     const below = doc.copy ? $('copy-below') : $('move-below')
     if (sign) sign.style.right = isLarge ? `${Math.round(innerWidth - below.getBoundingClientRect().left + 8)}px` : ''
-    const needed = Math.ceil(Math.max(2 * 24 + title.width + 2 * sides, 2 * 24 + (sign ? sign.offsetWidth + 24 : 0)))
+    const needed = Math.ceil(Math.max(2 * 24 + title.width + 2 * sides, 2 * 24 + (sign ? sign.offsetWidth + 24 : 0) + (doc.info ? $('info-below').offsetWidth + 22 : 0)))
     if (innerWidth < needed) api.resize(needed, innerHeight)
   }
 
@@ -924,6 +928,7 @@
     for (const view of doc.views) addView(view)
     for (const id of ['close', 'close-below']) $(id).addEventListener('click', () => api.close())
     for (const id of ['copy', 'copy-below']) $(id).addEventListener('click', copyView)
+    $('info-below').addEventListener('click', () => api.info())
     document.addEventListener('keydown', onKey)
     document.addEventListener('mousedown', event => { if (!$('zoom-menu').contains(event.target)) hideZoomMenu() })
     document.addEventListener('contextmenu', event => event.preventDefault())
