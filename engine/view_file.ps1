@@ -2908,6 +2908,12 @@ $copyLabels = @($copy, $copyBelow | Where-Object { $_ })
 $info = $null
 if ($env:SPEEDY_HAS_INFO -eq '1') {
   $info = New-TopLabel 'Info'
+  # Its text in the label's middle, as the signature beside it: drawn at the top, "Info", with no letter below
+  # the line, sat higher than the rest on the frame's line. Placed one lower, its letters stand where the
+  # signature's do.
+  $info.Size = $info.PreferredSize
+  $info.AutoSize = $false
+  $info.TextAlign = [System.Drawing.ContentAlignment]::MiddleLeft
   Set-ToolTip $info (T 'Nombre, fecha, tipo, tama\u00f1o y path')
   $info.Add_Click({ try { [void][SpeedyCode.Front]::AllowSetForegroundWindow(-1); Say ('info ' + [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes([IO.Path]::GetFullPath($script:path)))) } catch { } })
 }
@@ -3008,7 +3014,7 @@ function Set-TopLine {
   $moveBelow.Location = New-Object System.Drawing.Point($move.Location.X, ($bottomMiddle - [int]($moveBelow.PreferredHeight / 2)))
   if ($copyBelow) { $copyBelow.Location = New-Object System.Drawing.Point(($moveBelow.Location.X - $copyBelow.PreferredWidth - 6), ($bottomMiddle - [int]($copyBelow.PreferredHeight / 2))) }
   # Info at the left of the bottom line, on every popup of a file of the explorer's, small or large.
-  if ($info) { $info.Location = New-Object System.Drawing.Point(($contour + 12), ($bottomMiddle - [int]($info.PreferredHeight / 2))) }
+  if ($info) { $info.Location = New-Object System.Drawing.Point(($contour + 12), ($bottomMiddle - [int]($info.Height / 2) + 1)) }
   # The signature keeps to the left of what a large popup repeats on its bottom line.
   $leftmost = if ($copyBelow) { $copyBelow.Location.X } else { $moveBelow.Location.X }
   Set-PopupSign $form $sign $(if ($isLarge) { $width - $contour - 12 - $leftmost + 8 } else { 0 })
@@ -3023,7 +3029,7 @@ function Set-PopupSize([int]$width, [int]$height) {
   foreach ($label in $arrows) { $sides += $label.PreferredWidth + 2 }
   $width = [Math]::Max($width, 2 * $contour + $title.PreferredWidth + 2 * $sides)
   # The bottom line has room for the signature.
-  $width = [Math]::Max($width, 2 * $contour + (Get-PopupSignWidth) + $(if ($info) { $info.PreferredWidth + 16 } else { 0 }))
+  $width = [Math]::Max($width, 2 * $contour + (Get-PopupSignWidth) + $(if ($info) { $info.Width + 16 } else { 0 }))
   $form.ClientSize = New-Object System.Drawing.Size($width, $height)
   if (-not $state.Moved) { $form.Location = New-Object System.Drawing.Point(([int]($area.X + ($area.Width - $width) / 2)), ([int]($area.Y + ($area.Height - $height) / 2))) }
   Set-TopLine

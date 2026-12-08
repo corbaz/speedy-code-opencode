@@ -120,6 +120,12 @@ if ($env:SPEEDY_HAS_INFO -eq '1') {
   $info.ForeColor = $ink
   $info.BackColor = $black
   $info.Cursor = [System.Windows.Forms.Cursors]::Hand
+  # Its text in the label's middle, as the signature beside it: drawn at the top, "Info", with no letter below
+  # the line, sat higher than the rest on the frame's line. Placed one lower, its letters stand where the
+  # signature's do.
+  $info.Size = $info.PreferredSize
+  $info.AutoSize = $false
+  $info.TextAlign = [System.Drawing.ContentAlignment]::MiddleLeft
   $infoTip = New-Object System.Windows.Forms.ToolTip
   $infoTip.SetToolTip($info, "Nombre, fecha, tipo, tama$([char]0xF1)o y path")
   $info.Add_Click({
@@ -143,7 +149,7 @@ $height = [int][Math]::Round($image.Height * $scale)
 # Each side as wide as the marks at the right.
 $popupWidth = [Math]::Max($width + $extraWidth, 2 * $contour + $title.PreferredWidth + 2 * ($close.PreferredWidth + $move.PreferredWidth + 2 + 24 + $saveWidth))
 # The bottom line has room for the signature, and Info at its left.
-$popupWidth = [Math]::Max($popupWidth, 2 * $contour + (Get-PopupSignWidth) + $(if ($info) { $info.PreferredWidth + 16 } else { 0 }))
+$popupWidth = [Math]::Max($popupWidth, 2 * $contour + (Get-PopupSignWidth) + $(if ($info) { $info.Width + 16 } else { 0 }))
 $popupHeight = $height + $extraHeight
 $form = New-Object System.Windows.Forms.Form
 $form.FormBorderStyle = 'None'
@@ -203,7 +209,7 @@ if ($save) { $save.Location = New-Object System.Drawing.Point(($move.Location.X 
 if ($info) {
   $form.Controls.Add($info)
   $info.BringToFront()
-  $info.Location = New-Object System.Drawing.Point(($contour + 12), ($popupHeight - $lineMiddle - [int]($info.PreferredHeight / 2)))
+  $info.Location = New-Object System.Drawing.Point(($contour + 12), ($popupHeight - $lineMiddle - [int]($info.Height / 2) + 1))
 }
 $close.Add_Click({ $form.Close() })
 
