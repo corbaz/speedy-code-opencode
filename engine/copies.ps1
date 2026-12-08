@@ -10,7 +10,8 @@
 # checked gives the keys back to the terminal and says "paste <id>": the mod pastes it, the popup stays up, and
 # each box checked pastes one more; unchecked, it says "unpaste <id>" and the mod takes that image out of the
 # prompt. $env:SPEEDY_CHECKED names the ids already in the prompt: their boxes open checked. A card's 🗑 says
-# "delete <id>" and the card goes. "Borrar
+# "delete <id>" and the card goes. Its info mark, at the 🗑's left, says "info <id>": the mod shows over the
+# popup, in a dialog, that image's name, date, kind, size and path, the popup still up. "Borrar
 # historial" says "clear" and the list empties. The refresh mark reads the history again, and so does the popup
 # by itself once the history holds other images, so an image copied (or a capture of 📸) while it is up comes
 # in. The close mark or Esc closes it. It says "shown" once it is up, then "." every tenth of a second, so the
@@ -114,6 +115,9 @@ function Send-KeysBack {
 $unchecked = [string][char]0x2610
 $checkedMark = [string][char]0x2611
 $bin = [char]::ConvertFromUtf32(0x1F5D1)
+# The info mark (a circled i), in the color the explorer's info has.
+$about = [string][char]0x24D8
+$aboutColor = [System.Drawing.ColorTranslator]::FromHtml('#a5d8ff')
 
 function New-Mark($text, $color, $font = 'Segoe UI', [float]$size = 11) {
   $mark = New-Object System.Windows.Forms.Label
@@ -264,16 +268,28 @@ function Add-Cards {
     $trash.BackColor = $cardColor
     $trash.TextAlign = 'MiddleRight'
     $trash.Text = $bin
+    # The info mark, at the trash's left: added before it, it is docked after it, so it stands at its left.
+    $aboutMark = New-Object System.Windows.Forms.Label
+    $aboutMark.Dock = 'Right'
+    $aboutMark.AutoSize = $false
+    $aboutMark.Width = 30
+    $aboutMark.Font = New-Object System.Drawing.Font('Segoe UI Symbol', 15, [System.Drawing.FontStyle]::Bold)
+    $aboutMark.ForeColor = $aboutColor
+    $aboutMark.BackColor = $cardColor
+    $aboutMark.TextAlign = 'MiddleRight'
+    $aboutMark.Text = $about
     $caption.Controls.Add($info)
     $caption.Controls.Add($number)
     $caption.Controls.Add($check)
+    $caption.Controls.Add($aboutMark)
     $caption.Controls.Add($trash)
     $tips.SetToolTip($check, 'Pegar sin cerrar')
+    $tips.SetToolTip($aboutMark, "Info: nombre, fecha, tipo, tama$([char]0xF1)o y path")
     $tips.SetToolTip($trash, 'Borrar esta imagen')
     $card.Controls.Add($box)
     $card.Controls.Add($caption)
     $edge.Controls.Add($card)
-    foreach ($part in @($edge, $card, $box, $caption, $info, $number, $check, $trash)) {
+    foreach ($part in @($edge, $card, $box, $caption, $info, $number, $check, $aboutMark, $trash)) {
       $part.Tag = $one.Id
       $part.Cursor = [System.Windows.Forms.Cursors]::Hand
       $part.Add_MouseEnter({ Set-Hover $this.Tag $true })
@@ -301,6 +317,11 @@ function Add-Cards {
       Say "paste $id"
     })
     $trash.Add_Click({ Remove-Card $this.Tag })
+    # The popup stays up; the dialog the mod opens may come to the front over it.
+    $aboutMark.Add_Click({
+      try { [void]$ownerNative::AllowSetForegroundWindow(-1) } catch { }
+      Say "info $($this.Tag)"
+    })
     $list.Controls.Add($edge)
   }
   if ($images.Count -eq 0) { Add-Empty }

@@ -25,6 +25,8 @@
   /* The box that pastes the image and keeps the popup up, and the 🗑 that forgets it: large enough to hit. */
   .caption .check { color: var(--ink); font-size: 26px; line-height: 30px; cursor: pointer; }
   .caption .bin { color: var(--red); font-size: 20px; cursor: pointer; }
+  /* ⓘ, at the 🗑's left: the image's name, date, kind, size and path, in a dialog over the popup. */
+  .caption .about { color: #a5d8ff; font-size: 20px; font-weight: bold; cursor: pointer; }
   .empty { color: var(--dim); padding: 8px 4px; }
   /* 🗑 Borrar Historial and ⟳ Recargar Imágenes: at the left of the top line, as the marks are at its right. */
   #tools { left: calc(var(--contour) + 12px); display: flex; align-items: center; }
@@ -109,7 +111,16 @@
         show(shownImages)
         api.fit(shownImages.length)
       }
-      caption.append(check, number, info, bin)
+      const about = document.createElement('span')
+      about.className = 'about'
+      about.title = 'Info: nombre, fecha, tipo, tamaño y path'
+      about.textContent = 'ⓘ'
+      // The popup stays up: the mod opens the dialog over it.
+      about.onclick = event => {
+        event.stopPropagation()
+        api.info(one.id)
+      }
+      caption.append(check, number, info, about, bin)
       card.append(picture, caption)
       card.onclick = () => api.pick(one.id)
       $('list').append(card)

@@ -18,6 +18,10 @@
   #save[hidden] { display: none; }
   #save.done { background: var(--ink); color: #000; }
   #save.failed { color: var(--red); }
+  /* Info, at the left of the bottom line, as the file viewer has it: light on black. */
+  #info-below { top: auto; bottom: calc(var(--contour) + 1px); transform: translateY(50%); left: calc(var(--contour) + 14px);
+                font-size: 13.33px; padding: 0 .35em; color: var(--ink); cursor: pointer; }
+  #info-below[hidden] { display: none; }
 </style>
 </head>
 <body>
@@ -25,6 +29,7 @@
   <div id="title" class="on-line"></div>
   <!--marks-->
   <div id="save" class="on-line" hidden>Guardar</div>
+  <div id="info-below" class="on-line" title="Nombre, fecha, tipo, tamaño y path" hidden>Info</div>
   <div class="picture"><img id="image" alt=""></div>
 <script>
   const $ = id => document.getElementById(id)
@@ -44,6 +49,11 @@
         save.className = `on-line ${isSaved ? 'done' : 'failed'}`
         save.textContent = isSaved ? 'Guardada' : 'No se pudo guardar'
       }
+    }
+    // Info: the mod shows the image's name, date, kind, size and path over the popup.
+    if (asked.info) {
+      $('info-below').hidden = false
+      $('info-below').onclick = () => api.info()
     }
     const image = $('image')
     image.width = asked.width

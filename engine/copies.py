@@ -6,7 +6,8 @@ A card pressed hides the popup, hands the keys back to the terminal and says `pi
 image as 🖼️ pastes. A card's box checked hands the keys back and says `paste <id>`: the mod pastes it, the popup
 stays up, and each box checked pastes one more; unchecked, it says `unpaste <id>` and the mod takes that image out
 of the prompt. SPEEDY_CHECKED names the ids already in the prompt: their boxes open checked. A card's 🗑️ says
-`delete <id>` and the card goes.
+`delete <id>` and the card goes. Its ⓘ, at the 🗑's left, says `info <id>`: the mod shows over the popup, in
+a dialog, that image's name, date, kind, size and path, the popup still up.
 "🗑️ Borrar Historial" says `clear` and the list empties; "⟳ Recargar Imágenes" beside it reads
 the history again, and so does the popup by itself once the history holds other images, so an image kept while
 it is up (one pasted, a capture of 📸) comes in. The close mark or Esc closes it. It
@@ -162,6 +163,9 @@ class Api:
 
     def forget(self, image_id):
         popup.say(f'delete {int(image_id)}')
+
+    def info(self, image_id):
+        popup.say(f'info {int(image_id)}')
 
     def shown(self):
         """The page is drawn. Standing by, it waits unseen for the wake file; else it is up: True."""

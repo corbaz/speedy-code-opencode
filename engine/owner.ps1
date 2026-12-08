@@ -23,6 +23,7 @@ try {
     @('IsWindowVisible', 'user32.dll', [bool], [Type[]]@([IntPtr])),
     @('SetWindowLongPtrW', 'user32.dll', [IntPtr], [Type[]]@([IntPtr], [int], [IntPtr])),
     @('SetForegroundWindow', 'user32.dll', [bool], [Type[]]@([IntPtr])),
+    @('AllowSetForegroundWindow', 'user32.dll', [bool], [Type[]]@([int])),
     @('GetWindowThreadProcessId', 'user32.dll', [uint32], [Type[]]@([IntPtr], [uint32].MakeByRefType()))
   )
   foreach ($call in $ownerCalls) {

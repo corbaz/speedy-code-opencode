@@ -31,7 +31,7 @@ import { dialogAnswer, dialogCommand, fileCopyCommand, findCommand, infoCommand,
 import { CLIPBOARD_READ, POWERSHELL } from "./powershell"
 import { shotCommand, shotName, shotSaid, shotTold } from "./shot"
 import { createViewerReader, isInDraft, mediaSaid, popupCheckCommand, popupKind, popupPaste, promptInsertion, viewerCommand, type ViewerScript } from "./viewer"
-import { EMPTY_EXPLORER, createExplorer, infoRows, type ExplorerIO, type ExplorerState } from "./explorer"
+import { EMPTY_EXPLORER, createExplorer, infoRows, slashed, type ExplorerIO, type ExplorerState } from "./explorer"
 import { remoteAnswer, remoteCommand, withRemotes } from "./remote"
 import { EXPLORER_PANEL, ExplorerPanel, type ExplorerPanelApi } from "./explorer-panel"
 import { behindOrigin, takeUpdate, type Git } from "./update"
@@ -1442,7 +1442,8 @@ export default Plugin.define({
     /**
      * Starts the popup of the images copied, standing by on a wake file of its own. A card pressed says
      * `pick <id>` once the popup is gone, and that image is pasted as 🖼️ pastes; a box checked says `paste <id>`,
-     * unchecked `unpaste <id>`; a card's 🗑 says `delete <id>`, "Borrar Historial" says `clear`.
+     * unchecked `unpaste <id>`; a card's 🗑 says `delete <id>`, "Borrar Historial" says `clear`. A card's ⓘ says
+     * `info <id>`: that image's name, date, kind, size and path, in a dialog over the popup, which stays up.
      */
     const startCopies = (wake = join(DATA_ROOT, "control", `copies-${crypto.randomUUID()}.wake`)): CopiesRun => {
       let tell: (isShown: boolean) => void = () => {}
@@ -1483,6 +1484,15 @@ export default Plugin.define({
             if (said?.kind === "shown") tell(true)
             else if (said?.kind === "clear") void clearCopies("images")
             else if (said?.kind === "delete") void forgetCopy("images", said.id)
+            else if (said?.kind === "info") {
+              const id = said.id
+              void (async () => {
+                await refreshCopies()
+                const shown = menus.copiedImages.find((one) => one.id === id)
+                if (shown) await explorer.info(slashed(shown.path), true)
+                else toast("esa imagen ya no está guardada", "error")
+              })().catch(() => undefined)
+            }
             else if (said?.kind === "unpaste") {
               const id = said.id
               pastes = pastes.then(() => unpasteCopy(id)).catch(() => undefined)
@@ -1834,7 +1844,7 @@ export default Plugin.define({
       await keepPasted()
       // Its preview, after the paste: the popup takes the keys as it comes up. With the popup of images copied
       // up, none: the capture comes into it as the newest card, and a second window over it would hide it.
-      if (!copiesPopup) viewFile(file, "view.ps1", "no pude mostrar la captura", "", undefined, name)
+      if (!copiesPopup) viewFile(file, "view.ps1", "no pude mostrar la captura", "", undefined, name, undefined, undefined, undefined, undefined, imageInfo)
     }
 
     /** Whether macOS has the popups (pywebview in the engine's Python): asked once. */
@@ -1867,7 +1877,9 @@ export default Plugin.define({
       return true
     }
 
-    const viewImage = (image: KeptImage) => viewFile(image.path, "view.ps1", "no pude abrir la imagen")
+    /** Info in a pasted image's popup, or a capture's: its name, date, kind, size and path, in the dialog over it. */
+    const imageInfo = (shown: string) => void explorer.info(slashed(shown), true)
+    const viewImage = (image: KeptImage) => viewFile(image.path, "view.ps1", "no pude abrir la imagen", "", undefined, "", undefined, undefined, undefined, undefined, imageInfo)
 
     /** Pastes a kept image again: it goes on the clipboard, then the host pastes. */
     const pasteImage = async (image: KeptImage) => {

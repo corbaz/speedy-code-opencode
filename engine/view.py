@@ -3,8 +3,9 @@
 The popup stands in the middle of the screen the pointer is on, in the picture's own proportions, up to 80% of
 that screen's working area and never larger than the picture. With SPEEDY_SAVE, a capture just taken: that is
 the name it is saved under, and the title; Guardar copies the picture to ~/Pictures/speedy-code and says
-`saved <the path, UTF-8 in Base64>`, or `save-failed`; the capture's file goes as the popup closes. The
-close mark or Esc closes it. It says
+`saved <the path, UTF-8 in Base64>`, or `save-failed`; the capture's file goes as the popup closes. With
+SPEEDY_HAS_INFO=1, Info at the left of the bottom line says `info <the image's path, UTF-8 in Base64>`: the mod
+shows over the popup, in a dialog, its name, date, kind, size and path. The close mark or Esc closes it. It says
 `shown` once it is up, then `.` every tenth of a second, so the mod wakes to end it; with no one reading,
 the write fails and it closes.
 
@@ -28,6 +29,13 @@ EXTRA_HEIGHT = 2 * (CONTOUR + LINE) + BAND + MARGIN
 MARKS_WIDTH = 2 * (26 + 26 + 2) + 48
 # The room Guardar takes at the marks' left, for a capture.
 SAVE_WIDTH = 96
+# The room Info takes at the left of the bottom line, beside the signature.
+INFO_WIDTH = 60
+
+
+def has_info():
+    """Whether the popup has Info at the left of its bottom line: SPEEDY_HAS_INFO=1."""
+    return os.environ.get('SPEEDY_HAS_INFO') == '1'
 
 
 def popup_size(image_width, image_height, area_width, area_height, title_width, left=0):
@@ -54,7 +62,11 @@ class Api:
         kind = mimetypes.guess_type(self._path)[0] or 'image/png'
         with open(self._path, 'rb') as file:
             data = base64.b64encode(file.read()).decode('ascii')
-        return {'name': self._save_as or os.path.basename(self._path), 'save': bool(self._save_as), 'source': f'data:{kind};base64,{data}', 'width': self._width, 'height': self._height}
+        return {'name': self._save_as or os.path.basename(self._path), 'save': bool(self._save_as), 'info': has_info(), 'source': f'data:{kind};base64,{data}', 'width': self._width, 'height': self._height}
+
+    def info(self):
+        """Info: the image shown, for the mod to show its name, date, kind, size and path over the popup."""
+        popup.say('info ' + base64.b64encode(os.path.abspath(self._path).encode('utf-8')).decode('ascii'))
 
     def save(self):
         """Guardar: the capture to the person's pictures, under its name. It says where, and whether it went."""
@@ -110,8 +122,8 @@ def main():
     # Guardar's room, at both sides of the title as the marks' is.
     side = (MARKS_WIDTH + 2 * SAVE_WIDTH) / 2 if save_as else 0
     width, height, shown_width, shown_height = popup_size(picture.pixelsWide(), picture.pixelsHigh(), area_width, area_height, title_width, side)
-    # The bottom line has room for the signature.
-    width = max(width, 2 * CONTOUR + popup.sign_width())
+    # The bottom line has room for the signature, and Info at its left.
+    width = max(width, 2 * CONTOUR + popup.sign_width() + (INFO_WIDTH if has_info() else 0))
     popup.open_window(webview, name, 'view.html', Api(path, shown_width, shown_height, save_as), width, height, screen)
     return 0
 

@@ -92,6 +92,9 @@ describe("the clipboard's history", () => {
     expect(copiesSaid("paste 7\r")).toEqual({ kind: "paste", id: 7 })
     expect(copiesSaid("delete 3")).toEqual({ kind: "delete", id: 3 })
     expect(copiesSaid("unpaste 5")).toEqual({ kind: "unpaste", id: 5 })
+    // A card's ⓘ: that image's info, the popup still up.
+    expect(copiesSaid("info 4\r")).toEqual({ kind: "info", id: 4 })
+    expect(copiesSaid("info")).toBeUndefined()
   })
 
   /** A field as the prompt's: its text, the cursor, and marks; a backspace right after a virtual mark takes it whole. */

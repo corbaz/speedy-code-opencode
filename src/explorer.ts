@@ -1451,8 +1451,11 @@ export function createExplorer(io: ExplorerIO, platform: string, onChange?: (sta
       else io.toast(`la ruta ${native} está en el prompt; no pude copiarla al portapapeles.`, true)
     },
     async info(path, isBrief = false) {
-      forget()
-      if (!isBrief) flash(`info:${path}`)
+      // From a popup's Info (brief) the tree is left as it is: the file shown stays marked.
+      if (!isBrief) {
+        forget()
+        flash(`info:${path}`)
+      }
       const name = slashed(path).split("/").filter(Boolean).pop() ?? path
       const native = nativeOf(path, platform)
       const rows = await io.info(native, isBrief).catch(() => [])

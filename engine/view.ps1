@@ -11,6 +11,9 @@
 # "saved <the path, UTF-8 in Base64>"; where it could not, "save-failed". A capture's file is this popup's
 # own: it goes as the popup closes. $env:SPEEDY_SHIFT counts the previews already up: this one opens that
 # many steps down and to the right of the middle, so each is seen.
+# With $env:SPEEDY_HAS_INFO = 1, "Info" at the left of the bottom line says "info <the image's path, UTF-8 in
+# Base64>": the mod shows over the popup, in a dialog, its name, date, kind, size and path. The press lets that
+# dialog come to the front (AllowSetForegroundWindow: the press was this popup's, not the dialog's).
 # The close mark or Esc closes it. It says "shown" once it is up, then "." every tenth of a second, so the
 # mod wakes to end it; with no one reading, the write fails and it closes.
 $ErrorActionPreference = 'Stop'
@@ -107,6 +110,26 @@ if ($env:SPEEDY_SAVE) {
 }
 $saveWidth = if ($save) { $save.PreferredWidth + 6 } else { 0 }
 
+# Info, at the left of the bottom line, as the file viewer has it: light on black.
+$info = $null
+if ($env:SPEEDY_HAS_INFO -eq '1') {
+  $info = New-Object System.Windows.Forms.Label
+  $info.Text = ' Info '
+  $info.AutoSize = $true
+  $info.Font = New-Object System.Drawing.Font('Segoe UI', 10, [System.Drawing.FontStyle]::Bold)
+  $info.ForeColor = $ink
+  $info.BackColor = $black
+  $info.Cursor = [System.Windows.Forms.Cursors]::Hand
+  $infoTip = New-Object System.Windows.Forms.ToolTip
+  $infoTip.SetToolTip($info, "Nombre, fecha, tipo, tama$([char]0xF1)o y path")
+  $info.Add_Click({
+    try {
+      try { [void]$ownerNative::AllowSetForegroundWindow(-1) } catch { }
+      Say ('info ' + [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes([IO.Path]::GetFullPath($env:SPEEDY_IMAGE))))
+    } catch { }
+  })
+}
+
 # Read into memory, not with FromFile, which holds the file till the popup closes: clearing the history
 # could not delete the image shown.
 $image = [System.Drawing.Image]::FromStream((New-Object System.IO.MemoryStream(, [System.IO.File]::ReadAllBytes($env:SPEEDY_IMAGE))))
@@ -119,8 +142,8 @@ $height = [int][Math]::Round($image.Height * $scale)
 # size, centered, with black beside it.
 # Each side as wide as the marks at the right.
 $popupWidth = [Math]::Max($width + $extraWidth, 2 * $contour + $title.PreferredWidth + 2 * ($close.PreferredWidth + $move.PreferredWidth + 2 + 24 + $saveWidth))
-# The bottom line has room for the signature.
-$popupWidth = [Math]::Max($popupWidth, 2 * $contour + (Get-PopupSignWidth))
+# The bottom line has room for the signature, and Info at its left.
+$popupWidth = [Math]::Max($popupWidth, 2 * $contour + (Get-PopupSignWidth) + $(if ($info) { $info.PreferredWidth + 16 } else { 0 }))
 $popupHeight = $height + $extraHeight
 $form = New-Object System.Windows.Forms.Form
 $form.FormBorderStyle = 'None'
@@ -175,8 +198,13 @@ $title.Location = New-Object System.Drawing.Point(([int](($popupWidth - $title.P
 $close.Location = New-Object System.Drawing.Point(($popupWidth - $contour - $close.PreferredWidth - 12), ($lineMiddle - [int]($close.PreferredHeight / 2)))
 $move.Location = New-Object System.Drawing.Point(($close.Location.X - $move.PreferredWidth - 2), ($lineMiddle - [int]($move.PreferredHeight / 2)))
 if ($save) { $save.Location = New-Object System.Drawing.Point(($move.Location.X - $save.PreferredWidth - 6), ($lineMiddle - [int]($save.PreferredHeight / 2))) }
-# At the right of the bottom line: whose popup it is, and the time.
+# At the right of the bottom line: whose popup it is, and the time. Info at its left.
 [void](Add-PopupSign $form $contour $line)
+if ($info) {
+  $form.Controls.Add($info)
+  $info.BringToFront()
+  $info.Location = New-Object System.Drawing.Point(($contour + 12), ($popupHeight - $lineMiddle - [int]($info.PreferredHeight / 2)))
+}
 $close.Add_Click({ $form.Close() })
 
 $form.Add_KeyDown({ if ($_.KeyCode -eq 'Escape') { $form.Close() } })

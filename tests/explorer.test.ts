@@ -1346,6 +1346,9 @@ describe("each tool's label, beside it while the pointer is on it", () => {
     const explorer = createExplorer(io, "win32")
     await explorer.open("C:/Users/test/proyectos")
     explorer.pressFile("C:/Users/test/proyectos/notas.txt")
+    fake.shown(true)
+    const viewed = explorer.state().viewed
+    expect(viewed).toBeDefined()
     information.rows = [["Nombre", "notas.txt"], ["Fecha de modificación", "06/12/2026 18:41"], ["Tipo", "Texto"], ["Tamaño", "13 bytes"], ["Path", "C:\\Users\\test\\proyectos\\notas.txt"]]
     dialog.answer = "copy"
     // The popup says the file it shows, as Windows writes it: the explorer reads it brief.
@@ -1357,6 +1360,8 @@ describe("each tool's label, beside it while the pointer is on it", () => {
     expect(dialog.infos.at(-1)).toBe("Nombre\tnotas.txt\nFecha de modificación\t06/12/2026 18:41\nTipo\tTexto\nTamaño\t13 bytes\nPath\tC:\\Users\\test\\proyectos\\notas.txt")
     expect(files.texts.at(-1)).toBe("Nombre: notas.txt\nFecha de modificación: 06/12/2026 18:41\nTipo: Texto\nTamaño: 13 bytes\nPath: C:\\Users\\test\\proyectos\\notas.txt")
     expect(prompt.text).toBe("mirá este\nNombre: notas.txt\nFecha de modificación: 06/12/2026 18:41\nTipo: Texto\nTamaño: 13 bytes\nPath: C:\\Users\\test\\proyectos\\notas.txt\n")
+    // The file shown stays marked green in the tree: Info only looks.
+    expect(explorer.state().viewed).toBe(viewed)
     // ℹ of the row's menu stays whole.
     await explorer.info("C:/Users/test/proyectos/notas.txt")
     expect(information.briefs.at(-1)).toBe(false)

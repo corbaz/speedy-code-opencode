@@ -171,12 +171,12 @@ export function wakeText(checked: readonly number[], folder: string, branch: str
 
 export function copiesSaid(
   line: string,
-): { kind: "shown" } | { kind: "clear" } | { kind: "pick" | "paste" | "unpaste" | "delete"; id: number } | undefined {
+): { kind: "shown" } | { kind: "clear" } | { kind: "pick" | "paste" | "unpaste" | "delete" | "info"; id: number } | undefined {
   const said = line.trim()
   if (said === "shown") return { kind: "shown" }
   if (said === "clear") return { kind: "clear" }
-  const told = /^(pick|paste|unpaste|delete) (\d+)$/.exec(said)
-  return told ? { kind: told[1] as "pick" | "paste" | "unpaste" | "delete", id: Number(told[2]) } : undefined
+  const told = /^(pick|paste|unpaste|delete|info) (\d+)$/.exec(said)
+  return told ? { kind: told[1] as "pick" | "paste" | "unpaste" | "delete" | "info", id: Number(told[2]) } : undefined
 }
 
 /**
