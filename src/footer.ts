@@ -53,6 +53,7 @@ export const FOOTER_RANKS: Readonly<Record<string, number>> = {
   divider: 0,
   agent: 1,
   settings: 1,
+  config: 1,
   closeall: 1,
   reload: 2,
   history: 3,
@@ -371,6 +372,7 @@ export const PANEL_LABELS: Readonly<Record<string, string>> = {
   sessions: " ☰ Historial de Chats ",
   reload: " 🔄 Recargar Plugins ",
   settings: " ⚙️ configuración ",
+  config: " 🔧 Configuración De OpenCode ",
   closeall: " 🧹 cerrar ventanas ",
   socials: " Redes Sociales ",
 }
@@ -396,6 +398,7 @@ const TIPS: Readonly<Record<string, string>> = {
   sessions: "Historial de Chats",
   reload: "Recargar Plugins",
   settings: "configuración",
+  config: "configuración de OpenCode",
   closeall: "cerrar ventanas",
   exit: "salir",
 }
@@ -514,6 +517,8 @@ export function footerControls(input: FooterInput): FooterControl[] {
   controls.push(separator("reload"))
   controls.push(control("reload", "reload", " 🔄 ", "#adb5bd"))
   controls.push(control("settings", "settings", " ⚙️ ", "#adb5bd"))
+  // Beside speedy's ⚙️, OpenCode's own settings (/settings), as 🔧 opens /config in Claude Code and agy.
+  controls.push(control("config", "config", " 🔧 ", "#adb5bd"))
   // 🧹 closes every popup and panel the mod has open but the explorer: right before ×, as in Claude Code.
   controls.push(control("closeall", "closeall", " 🧹 ", CLOSE_ALL_COLOR))
   // `×` is in every font, in one color and one cell: `✕` came from a fallback font.

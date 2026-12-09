@@ -2163,6 +2163,8 @@ export default Plugin.define({
           return openMenu("history")
         case "settings":
           return openMenu("settings")
+        case "config":
+          return context.keymap.dispatch("opencode.settings")
         case "more":
           return openMenu("more")
       }

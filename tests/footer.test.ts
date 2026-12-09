@@ -198,6 +198,7 @@ describe("footerControls", () => {
       "sep:reload",
       "reload",
       "settings",
+      "config",
       "closeall",
       "exit",
     ])
@@ -232,6 +233,7 @@ describe("footerControls", () => {
       sessions: "Historial de Chats",
       reload: "Recargar Plugins",
       settings: "Configuración",
+      config: "Configuración de OpenCode",
       closeall: "Cerrar Ventanas",
       shot: "Captura de Pantalla",
       exit: "Salir",
@@ -280,6 +282,7 @@ describe("footerControls", () => {
       "sep:reload",
       "reload",
       "settings",
+      "config",
       "closeall",
       "exit",
     ])

@@ -148,6 +148,8 @@ Palette commands mirror the main ones: `speedy-code: configuración`, `voces`,
 - A reply in another language is translated before it is read, and a long
   one is told in a few sentences, with the voice chosen.
 - An image pasted from the footer is kept: a chip over the prompt shows it. **Info**, at the left of the image popup's bottom line (a chip's, a capture's), shows over it that image's name (Nombre), date (Fecha de modificación), kind (Tipo), size (Tamaño) and path (Path), a row each; **Copiar** puts them in the prompt and on the clipboard.
+- 🔧, right of ⚙️, opens OpenCode's own settings (its `/settings`), as 🔧 opens `/config` in Claude Code and
+  agy. In the ⋯ panel as **🔧 Configuración de OpenCode**.
 - 🧹, left of ×, closes every popup and panel at once (the menus above the prompt, the popup of images copied,
   the previews of 📸, the narrator's window), all but the explorer. In the ⋯ panel as **🧹 cerrar ventanas** when
   the footer is narrow.
