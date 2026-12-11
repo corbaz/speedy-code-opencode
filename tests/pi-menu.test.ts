@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
+import { cells } from "../src/footer"
 import { MENU_WIDTH, MenuView, type Row } from "../pi/menu"
 import { plainOf } from "../pi/paint"
 
@@ -63,5 +64,13 @@ describe("a menu of speedy's in Pi", () => {
     view.move(-1)
     expect(view.selected).toBe(3)
     expect(view.lines()[4]).toContain("\x1b[48;2;52;58;64m")
+  })
+
+  test("in a window narrower than a menu's least width, no line is wider than the window", () => {
+    const view = new MenuView({ key: "k", title: "Uno", color: "#51cf66", build: () => rows([]) })
+    for (const columns of [8, 12, 19, 20]) {
+      view.layOut(columns, 10)
+      for (const line of view.lines()) expect(cells(plainOf(line))).toBeLessThanOrEqual(columns)
+    }
   })
 })

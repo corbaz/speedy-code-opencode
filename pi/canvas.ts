@@ -30,6 +30,9 @@ const codes = (style: Style): string =>
 const sameStyle = (one: Style, other: Style): boolean =>
   one.fg === other.fg && one.bg === other.bg && !one.bold === !other.bold && !one.dim === !other.dim && !one.italic === !other.italic && !one.underline === !other.underline && !one.inverse === !other.inverse
 
+// eslint-disable-next-line no-control-regex
+const CONTROLS = /[\x00-\x1f\x7f-\x9f]/g
+
 export class Canvas {
   private readonly rows: Cell[][]
 
@@ -47,7 +50,8 @@ export class Canvas {
   put(x: number, y: number, text: string, style: Style = {}): number {
     const row = this.rows[y]
     let at = x
-    for (const { segment } of graphemes.segment(piText(text))) {
+    // A name is drawn, never obeyed: what it holds of control bytes (an escape, a bell, a line end) is left out.
+    for (const { segment } of graphemes.segment(piText(text).replace(CONTROLS, ""))) {
       const size = cells(segment)
       if (size === 0) {
         // A mark that joins the sign before it.

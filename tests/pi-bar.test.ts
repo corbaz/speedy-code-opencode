@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import { cells, footerControls } from "../src/footer"
-import { barView, hasModes, hitAt, MODE_COMMAND, MORE_ID, piControls, piText } from "../pi/bar"
+import { MODES_SETTLE_MS, asksModes, barView, hasModes, hitAt, MODE_COMMAND, MORE_ID, piControls, piText } from "../pi/bar"
 import { plainOf } from "../pi/paint"
 
 const INPUT = { narrator: true, speech: "idle", listening: "off", model: "glm-5.3", effort: "high", voice: "Victor", language: "ES" } as const
@@ -33,7 +33,8 @@ describe("the bar Pi draws under its editor", () => {
     expect(hitAt(view, (model?.from ?? 0) + 1)?.id).toBe("model")
     expect(hitAt(view, 0)).toBeUndefined()
     // A divider is drawn and does nothing.
-    const bar = view.hits.find((hit) => hit.control.name === "bar")
+    const bar = view.hits.find((hit) => hit.control.name === "bar" || hit.control.name === "divider")
+    expect(bar).toBeDefined()
     expect(hitAt(view, bar?.from ?? -1)?.id).toBeUndefined()
     // Control after control, no gap and no overlap.
     for (let index = 1; index < view.hits.length; index++) expect(view.hits[index]?.from).toBe(view.hits[index - 1]?.to)
@@ -57,7 +58,8 @@ describe("the bar Pi draws under its editor", () => {
     for (const hit of view.hits) expect(view.line).toContain(`\x1b[${3 + hit.from + 1}G`)
     expect(view.line.endsWith(`\x1b[${3 + (view.hits.at(-1)?.to ?? 0) + 1}G`)).toBe(true)
     expect(plainOf(view.line)).toBe(plainOf(barView(controls, 200).line))
-    expect(barView(controls, 200).line).not.toContain("G")
+    // No column is named without an origin (the escape, not a letter G some label may hold).
+    expect(barView(controls, 200).line).not.toMatch(/\x1b\[\d+G/)
   })
 
   test("in a narrow window what does not fit goes to ⋯, drawn last and clickable", () => {
@@ -101,5 +103,15 @@ describe("the bar Pi draws under its editor", () => {
     expect(hasModes([{ name: "model" }, { name: "settings" }])).toBe(false)
     expect(hasModes([])).toBe(false)
     expect(MODE_COMMAND).toBe("gentle:yolo")
+  })
+
+  test("the host is asked for its modes until it has them, or the session's start is well past", () => {
+    expect(asksModes(undefined, 0)).toBe(true)
+    // Not there yet: the extension that brings them may register after this one.
+    expect(asksModes(false, 500)).toBe(true)
+    expect(asksModes(false, MODES_SETTLE_MS + 1)).toBe(false)
+    expect(asksModes(true, 500)).toBe(false)
+    // Never known (the call failed) is asked again, however late.
+    expect(asksModes(undefined, MODES_SETTLE_MS + 1)).toBe(true)
   })
 })

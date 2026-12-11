@@ -6,7 +6,7 @@ import { PLUGIN_ROOT, appName, pythonPath } from "../pi/env"
 
 describe("speedy's own files in Pi", () => {
   test("the plugin's folder is the one that holds the engine", () => {
-    expect(existsSync(join(PLUGIN_ROOT, "engine", "speak.py")) || existsSync(join(PLUGIN_ROOT, "engine"))).toBe(true)
+    expect(existsSync(join(PLUGIN_ROOT, "engine", "listen.py"))).toBe(true)
     expect(existsSync(join(PLUGIN_ROOT, "pi", "index.ts"))).toBe(true)
   })
 

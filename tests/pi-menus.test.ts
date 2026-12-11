@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test"
 
+import { cells } from "../src/footer"
 import { EFFORT_TONES } from "../src/footer"
 import { answerText } from "../pi/answer"
 import { DEFAULT_PICKS } from "../src/settings"
 import type { Voice } from "../src/voices"
-import { EFFORT_LEVELS, copiedMenu, effortMenu, historyMenu, micMenu, textsMenu, voiceMenu, type VoiceMenuInput } from "../pi/menus"
+import { EFFORT_LEVELS, copiedMenu, effortMenu, focusMenu, historyMenu, micMenu, textsMenu, voiceMenu, type VoiceMenuInput } from "../pi/menus"
 
 describe("the answer Pi's assistant ended", () => {
   test("is the text of its message, its blocks joined, its thinking and its tool calls left out", () => {
@@ -24,8 +25,11 @@ describe("the answer Pi's assistant ended", () => {
     expect(answerText({ role: "user", content: [{ type: "text", text: "hola" }] })).toBe("")
     expect(answerText({ role: "toolResult", content: [{ type: "text", text: "salida" }] })).toBe("")
     expect(answerText({ role: "assistant", content: [{ type: "toolCall", name: "bash" }] })).toBe("")
-    expect(answerText({ role: "assistant", content: "texto suelto" })).toBe("texto suelto")
     expect(answerText(undefined)).toBe("")
+  })
+
+  test("an assistant's message whose content is a plain text is that text", () => {
+    expect(answerText({ role: "assistant", content: "texto suelto" })).toBe("texto suelto")
   })
 })
 
@@ -187,5 +191,23 @@ describe("the menus of what was copied", () => {
     rows.at(-1)?.spans[0]?.action?.()
     expect(said).toEqual([6, 7, 0])
     expect(copiedMenu(() => ({ images: [], systemName: "Windows", paste: () => {}, clear: () => {} })).build(100)[0]?.spans[0]?.text).toContain("Todavía no copiaste ninguna imagen")
+  })
+})
+
+describe("the menus' own measures", () => {
+  test("the effort menu's title has the color of the level in use, thinking off too", () => {
+    const off = effortMenu({ current: "off", pick: () => {} })
+    const row = off.build(80).find((one) => one.spans.some((span) => span.text === "off"))
+    expect(off.color).toBe(row?.spans.find((span) => span.text === "off")?.color as string)
+    expect(effortMenu({ current: "high", pick: () => {} }).color).not.toBe(off.color)
+  })
+
+  test("Foco's lines fit the room they are given, narrow too, and count cells, not letters", () => {
+    for (const width of [6, 14, 30, 60]) {
+      // What each state shows, and the note under them: one span a row. The choices are as long as their names.
+      const told = focusMenu({ current: "off", pick: () => {} }).build(width).filter((row) => row.spans.length === 1)
+      expect(told.length).toBeGreaterThan(2)
+      for (const row of told) expect(cells(row.spans[0]?.text ?? "")).toBeLessThanOrEqual(width)
+    }
   })
 })

@@ -9,6 +9,7 @@ export type Key =
   | { readonly kind: "text"; readonly text: string }
 
 const NONE: Key = { kind: "none" }
+const LAST_CODE_POINT = 0x10ffff
 const ENTER = 13
 const ESCAPE = 27
 const ERASERS = [8, 127]
@@ -17,6 +18,8 @@ const WRITES = 1 | 64 | 128
 
 /** A key by its code and its modifiers (as sent: one more than their bits). */
 function keyOf(code: number, modifiers: number, text?: string): Key {
+  // A code no sign has (a sequence that is not a key's): nothing, where String.fromCodePoint would throw.
+  if (!Number.isInteger(code) || code < 0 || code > LAST_CODE_POINT) return NONE
   if (code === ENTER) return { kind: "confirm" }
   if (code === ESCAPE) return { kind: "cancel" }
   if (ERASERS.includes(code)) return { kind: "erase" }
@@ -27,14 +30,15 @@ function keyOf(code: number, modifiers: number, text?: string): Key {
   return { kind: "text", text: String.fromCodePoint(code) }
 }
 
-const fromCodes = (codes: string | undefined): string | undefined =>
-  codes
-    ? codes
-        .split(":")
-        .filter((one) => one !== "")
-        .map((one) => String.fromCodePoint(Number(one)))
-        .join("")
-    : undefined
+const fromCodes = (codes: string | undefined): string | undefined => {
+  if (!codes) return undefined
+  const points = codes
+    .split(":")
+    .filter((one) => one !== "")
+    .map(Number)
+  // One code that is no sign's makes the whole text none: the key's own code is read instead.
+  return points.every((one) => one >= 0 && one <= LAST_CODE_POINT) ? points.map((one) => String.fromCodePoint(one)).join("") : undefined
+}
 
 /** What a chunk the terminal sent means to a field: Enter, Escape, the eraser, a text to write, or nothing. */
 export function readKey(data: string): Key {
@@ -49,6 +53,7 @@ export function readKey(data: string): Key {
     if (kitty[4] === "3") return NONE
     const modifiers = Number(kitty[3] || 1)
     const isShifted = ((modifiers - 1) & 1) !== 0
+    if (kitty[5] && fromCodes(kitty[5]) === undefined) return NONE
     return keyOf(Number(isShifted && kitty[2] ? kitty[2] : kitty[1]), modifiers, fromCodes(kitty[5]))
   }
   const other = /^\x1b\[27;(\d+);(\d+)~$/.exec(data)
@@ -71,3 +76,40 @@ export function isEscape(data: string): boolean {
 export function splitKeys(data: string): string[] {
   return data.match(/\x1b\[200~[\s\S]*?\x1b\[201~|\x1b\[[0-9;:<=>?]*[ -/]*[@-~]|\x1bO[@-~]|\x1b|[\x00-\x1f\x7f]|[^\x00-\x1f\x7f]+/g) ?? []
 }
+
+const PASTE_START = "\x1b[200~"
+const PASTE_END = "\x1b[201~"
+
+/**
+ * What a key writes in a prompt, when it writes: a letter, or a pasted text as it was copied, its lines too. A
+ * control, an arrow or a command writes nothing.
+ */
+export function typedText(data: string): string | undefined {
+  if (data.startsWith(PASTE_START) && data.endsWith(PASTE_END) && data.length >= PASTE_START.length + PASTE_END.length) {
+    return data.slice(PASTE_START.length, -PASTE_END.length)
+  }
+  const key = readKey(data)
+  return key.kind === "text" ? key.text : undefined
+}
+
+/** A paste that never ends is not waited for beyond this: what came is given as it is. */
+const PASTE_MOST = 1 << 20
+
+/**
+ * The keys of the chunks a terminal sends, one after another: as splitKeys, and a pasted text that comes in
+ * pieces is held until its end, so it is one key and the line ends inside it confirm nothing.
+ */
+export function createKeys(): (data: string) => string[] {
+  let held = ""
+  return (data) => {
+    const all = held + data
+    held = ""
+    const start = all.lastIndexOf(PASTE_START)
+    if (start >= 0 && all.indexOf(PASTE_END, start) < 0 && all.length - start <= PASTE_MOST) {
+      held = all.slice(start)
+      return splitKeys(all.slice(0, start))
+    }
+    return splitKeys(all)
+  }
+}
+

@@ -13,7 +13,7 @@ import { aside } from "./aside"
 import { pythonPath } from "./env"
 import { ExplorerView, type PanelPointer } from "./explorer-view"
 import type { PiComponent, PiMouseEvent, PiOverlayHandle } from "./host"
-import { splitKeys } from "./keys"
+import { createKeys } from "./keys"
 import { plainOf } from "./paint"
 import type { Shell } from "./shell"
 import type { Viewers } from "./viewer"
@@ -166,6 +166,8 @@ export function createExplorerPart(shell: Shell, viewers: Viewers, host: { name:
 
   const toPanel = (event: PiMouseEvent): PanelPointer => ({ type: event.type, button: event.button, x: event.x, y: event.y, ctrl: event.ctrl, wheelDelta: event.wheelDelta })
 
+  // The panel's keys, one by one: a pasted text that comes in pieces is held until it is whole.
+  const keysOf = createKeys()
   const component: PiComponent = {
     render(cells) {
       // The screen changed its width, or the host's rail came or went: the panel is laid out again for it.
@@ -185,7 +187,7 @@ export function createExplorerPart(shell: Shell, viewers: Viewers, host: { name:
       return view.render(cells, drawn)
     },
     handleInput(data) {
-      for (const key of splitKeys(data)) view.key(key)
+      for (const key of keysOf(data)) view.key(key)
       shell.redraw()
     },
     handleMouse(event) {

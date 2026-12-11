@@ -1,7 +1,7 @@
 /**
  * A menu of speedy's in Pi: a frame in the menu's color with its title on it and ✕ to close it, a row per line,
  * as Claude Code's, OpenCode's and agy's menus are. This file lays the rows out, paints them, and says what a
- * cell does; the overlay that shows it and takes the keys is in index.ts.
+ * cell does; the overlay that shows it and takes the keys is in app.ts (`openMenu`).
  */
 
 import { cells } from "../src/footer"
@@ -10,6 +10,10 @@ import { cut, tint } from "./paint"
 
 /** The most cells a menu takes, unless it is `wide`. */
 export const MENU_WIDTH = 100
+/** The least a menu is drawn in, where the window has that much. */
+const MENU_LEAST = 20
+/** The least cells a frame with a title and ✕ takes: `╭─ t  ✕ ─╮`. */
+const TITLED_LEAST = 11
 export const CLOSE_COLOR = "#ff6b6b"
 /** What fills the row ↑ ↓ marked. */
 export const SELECTED_FILL = "#343a40"
@@ -59,7 +63,8 @@ export class MenuView {
   /** Builds the rows again for a window `columns` wide that leaves the menu `most` lines. */
   layOut(columns: number, most: number, icons: IconSet = "emoji"): void {
     this.icons = icons
-    this.width = Math.max(20, Math.min(columns, this.spec.wide ? columns : MENU_WIDTH))
+    // Never wider than the window: Pi refuses a line longer than the room it gave.
+    this.width = Math.max(1, Math.min(columns, Math.max(MENU_LEAST, this.spec.wide ? columns : MENU_WIDTH)))
     this.rows = this.spec.build(this.width - 4).slice(0, Math.max(1, most - 2))
     if (this.selected !== undefined && this.rows[this.selected]?.action === undefined) this.selected = undefined
   }
@@ -68,11 +73,14 @@ export class MenuView {
   lines(): string[] {
     const frame = this.spec.color
     const inner = this.width - 2
+    // A window too narrow for a frame's sides and a cell between them draws no menu.
+    if (inner < 2) return []
     const title = ` ${cut(iconText(this.spec.title, this.icons), Math.max(1, inner - 8))} `
+    // The title and ✕ need their cells: in less, the frame alone.
     const top =
-      tint(`╭─${title}${"─".repeat(Math.max(0, inner - 5 - cells(title)))} `, frame) +
-      tint("✕", CLOSE_COLOR, true) +
-      tint(" ─╮", frame)
+      this.width < TITLED_LEAST
+        ? tint(`╭${"─".repeat(inner)}╮`, frame)
+        : tint(`╭─${title}${"─".repeat(Math.max(0, inner - 5 - cells(title)))} `, frame) + tint("✕", CLOSE_COLOR, true) + tint(" ─╮", frame)
     const body = this.rows.map((row, index) => {
       const fill = index === this.selected ? SELECTED_FILL : undefined
       let used = 0

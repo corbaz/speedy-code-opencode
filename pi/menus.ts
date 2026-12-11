@@ -9,10 +9,13 @@ import { copiedMeta, copiedNumber, textLine, thumbRows, type CopiedImage, type C
 import { clipParts, type HistoryClip } from "../src/history"
 import { LANGUAGES, type Picks } from "../src/settings"
 import { micName, voiceTitle, type Voice } from "../src/voices"
+import { FLASH_COLOR, PLAIN_COLOR } from "./bar"
 import { MUTED, TEXT, type MenuSpec, type Row } from "./menu"
 import { cut } from "./paint"
 
-const USED = "#51cf66"
+const USED = FLASH_COLOR
+/** The tone of one of Pi's thinking levels: the footer names `none` what Pi names `off`. */
+const effortTone = (level: string): string => EFFORT_TONES[level === "off" ? "none" : level] ?? PLAIN_COLOR
 
 /** A row of a list of choices: ● on the one in use, its name in its color, and `(en uso)` beside it. */
 function choice(name: string, color: string, isUsed: boolean, pick: () => void): Row {
@@ -34,9 +37,9 @@ export function effortMenu(input: { current: string; pick: (level: string) => vo
   return {
     key: "effort",
     title: "Esfuerzo",
-    color: EFFORT_TONES[input.current] ?? "#adb5bd",
+    color: effortTone(input.current),
     build: () => [
-      ...EFFORT_LEVELS.map((level) => choice(level, EFFORT_TONES[level === "off" ? "none" : level] ?? "#adb5bd", level === input.current, () => input.pick(level))),
+      ...EFFORT_LEVELS.map((level) => choice(level, effortTone(level), level === input.current, () => input.pick(level))),
       { spans: [{ text: "" }] },
       { spans: [{ text: "Pi lo ajusta a lo que el modelo admite; shift+tab también lo cambia.", color: MUTED }] },
     ],
@@ -54,12 +57,25 @@ export const PI_FOCUS_STATES: ReadonlyArray<readonly ["off" | "on", string, stri
   ["on", "Foco activado", "La salida de cada herramienta queda plegada: ves tu prompt, cada paso en pocas líneas y la respuesta."],
 ]
 
-/** `text` in lines of `width` cells at most, cut between words. */
+/** `text` in lines of `width` cells at most, cut between words; a word wider than a line is cut where it ends. */
 function wrapped(text: string, width: number): string[] {
+  const room = Math.max(1, width)
   const lines: string[] = []
   let line = ""
-  for (const word of text.split(" ")) {
-    if (line && line.length + 1 + word.length > width) {
+  for (let word of text.split(" ")) {
+    while (cells(word) > room) {
+      if (line) lines.push(line)
+      line = ""
+      // As many of its signs as the line holds, one at least.
+      let head = ""
+      for (const sign of word) {
+        if (head && cells(head + sign) > room) break
+        head += sign
+      }
+      lines.push(head)
+      word = word.slice(head.length)
+    }
+    if (line && cells(line) + 1 + cells(word) > room) {
       lines.push(line)
       line = word
     } else line = line ? `${line} ${word}` : word
@@ -76,10 +92,10 @@ export function focusMenu(input: { current: "on" | "off"; pick: (focus: "on" | "
     build: (width) => [
       ...PI_FOCUS_STATES.flatMap(([id, name, what]): Row[] => [
         choice(`${name} (${id})`, id === "on" ? FOCUS_ON_COLOR : FOCUS_OFF_COLOR, id === input.current, () => input.pick(id)),
-        ...wrapped(what, Math.max(10, width - 4)).map((line): Row => ({ spans: [{ text: `    ${line}`, color: MUTED }], action: () => input.pick(id) })),
+        ...wrapped(what, width - 4).map((line): Row => ({ spans: [{ text: `    ${line}`, color: MUTED }], action: () => input.pick(id) })),
       ]),
       { spans: [{ text: "" }] },
-      ...wrapped("Pi lo llama expandir las herramientas: ctrl+o también lo cambia.", Math.max(10, width)).map((line): Row => ({ spans: [{ text: line, color: MUTED }] })),
+      ...wrapped("Pi lo llama expandir las herramientas: ctrl+o también lo cambia.", width).map((line): Row => ({ spans: [{ text: line, color: MUTED }] })),
     ],
   }
 }

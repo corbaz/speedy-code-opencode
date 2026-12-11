@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { isEscape, readKey, splitKeys } from "../pi/keys"
+import { createKeys, isEscape, readKey, splitKeys, typedText } from "../pi/keys"
 
 describe("a key read for a field of speedy's own", () => {
   test("the plain forms: Enter, Escape, the eraser, a text", () => {
@@ -59,5 +59,28 @@ describe("a chunk of the terminal's, key by key", () => {
   test("Escape is known in each form a terminal sends it; let go, or another key, it is not", () => {
     expect(["\x1b", "\x1b[27u", "\x1b[27;1u", "\x1b[27;1:1u", "\x1b[27;1;27~"].map(isEscape)).toEqual([true, true, true, true, true])
     expect(["\x1b[27;1:3u", "\x1b[A", "a", "\x1b[<0;10;5M", "\x1b\x1b"].map(isEscape)).toEqual([false, false, false, false, false])
+  })
+
+  test("what a key writes: a text, in any form the terminal sends it; a control or a command writes nothing", () => {
+    expect(["a", "ñ", "hola", "\x1b[97u", "\x1b[97;2;65u"].map(typedText)).toEqual(["a", "ñ", "hola", "a", "A"])
+    expect(["\t", "\x7f", "\x03", "\x1b", "\x1b[A", "\r", "\x1b[97;5u"].map(typedText)).toEqual([undefined, undefined, undefined, undefined, undefined, undefined, undefined])
+    // A pasted text is written as it was copied, its lines too.
+    expect(typedText("\x1b[200~uno\ndos\x1b[201~")).toBe("uno\ndos")
+  })
+
+  test("a code no sign has is nothing, not an error", () => {
+    expect(readKey("\x1b[99999999u")).toEqual({ kind: "none" })
+    expect(readKey("\x1b[27;1;99999999~")).toEqual({ kind: "none" })
+    expect(readKey("\x1b[97;1;99999999u")).toEqual({ kind: "none" })
+  })
+
+  test("a pasted text that comes in pieces is one key, whole: its line ends do not confirm", () => {
+    const keys = createKeys()
+    expect(keys("a\x1b[200~uno\r")).toEqual(["a"])
+    expect(keys("dos")).toEqual([])
+    expect(keys("\x1b[201~\r")).toEqual(["\x1b[200~uno\rdos\x1b[201~", "\r"])
+    expect(readKey("\x1b[200~uno\rdos\x1b[201~")).toEqual({ kind: "text", text: "uno dos" })
+    // Whole in one chunk, as before.
+    expect(keys("\x1b[200~x\x1b[201~b")).toEqual(["\x1b[200~x\x1b[201~", "b"])
   })
 })

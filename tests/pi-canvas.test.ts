@@ -46,4 +46,11 @@ describe("the grid the explorer's panel is drawn into", () => {
     grid.put(0, 5, "zz")
     expect(grid.text(0)).toBe("cd ")
   })
+
+  test("a name that holds control bytes draws none of them: no escape of its own reaches the terminal", () => {
+    const grid = new Canvas(20, 1)
+    grid.put(0, 0, "a\x1b[31mb\x07c\r\nd\x9b2Je")
+    expect(grid.text(0)).toBe("a[31mbcd2Je         ")
+    expect(grid.lines()[0]).not.toMatch(/\x1b\[31m|\x07|\r|\n|\x9b/)
+  })
 })

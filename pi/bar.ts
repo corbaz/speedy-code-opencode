@@ -20,6 +20,8 @@ const MODE_NAME = "modo de permisos"
 
 /** The color a control takes for a moment after its click. */
 export const FLASH_COLOR = "#51cf66"
+/** What has no color of its own: ⋯, a menu without a state. */
+export const PLAIN_COLOR = "#adb5bd"
 
 /** What Pi calls differently from OpenCode: the names above the controls and in ⋯. */
 const PI_NAMES: Readonly<Record<string, string>> = {
@@ -49,16 +51,28 @@ export function hasModes(commands: readonly { readonly name: string }[]): boolea
   return commands.some((one) => one.name === MODE_COMMAND)
 }
 
+/** How long after a session starts the host is still asked for its modes: an extension may bring them late. */
+export const MODES_SETTLE_MS = 5000
+
+/**
+ * Whether the host is asked (again) for its permission modes: while nothing is known (never asked, or the
+ * asking failed), and, where it had none, for a while after the session started.
+ */
+export function asksModes(known: boolean | undefined, sinceStartMs: number): boolean {
+  if (known === undefined) return true
+  return !known && sinceStartMs <= MODES_SETTLE_MS
+}
+
 /**
  * The footer's controls as Pi has them: OpenCode's agent picker out (Pi has no agents to pick), Pi named where
  * OpenCode was, and every label in the signs Pi counts as the footer does. Where the host has permission modes
  * of its own (Gentle Shell), Modo ▾ stands where the agent was: right before Foco, as Claude Code's mode is.
  */
-export function piControls(controls: readonly FooterControl[], icons: IconSet = "emoji", hasModes = false): FooterControl[] {
+export function piControls(controls: readonly FooterControl[], icons: IconSet = "emoji", withModes = false): FooterControl[] {
   return controls
     .flatMap((one) => {
       if (one.name !== "agent") return [one]
-      if (!hasModes) return []
+      if (!withModes) return []
       // It keeps the agent's name: its rank among the controls that give way in a narrow window is the same.
       const tip = labelCase(MODE_NAME)
       return [{ ...one, id: MODE_ID, text: MODE_TEXT, width: cells(MODE_TEXT), tip, panel: ` ${tip} ` }]
@@ -123,7 +137,7 @@ export function barView(controls: readonly FooterControl[], width: number, optio
   const shown = kept.filter((one) => one.name !== "divider" || hasSocials)
   if (hidden.length > 0) {
     const text = iconText(" ⋯ ", options.icons ?? "emoji")
-    shown.push({ name: MORE_ID, id: MORE_ID, text, color: "#adb5bd", width: cells(text), bold: true, tip: "Más" })
+    shown.push({ name: MORE_ID, id: MORE_ID, text, color: PLAIN_COLOR, width: cells(text), bold: true, tip: "Más" })
   }
 
   const total = shown.reduce((sum, one) => sum + cells(one.text), 0)
