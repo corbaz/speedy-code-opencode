@@ -16,6 +16,7 @@ import { clipboardDir, copiesCommand, copiesOf, copiesSaid, wakeText, type Copie
 import { POWERSHELL } from "../src/powershell"
 import { shotCommand, shotName, shotSaid, shotTold } from "../src/shot"
 import { run } from "../src/system"
+import { aside } from "./aside"
 import { systemName } from "./ear"
 import { copiedMenu, textsMenu } from "./menus"
 import type { Shell } from "./shell"
@@ -43,13 +44,21 @@ export interface Copies {
 
 type CopiesRun = { wake: string; isAlive: boolean; isEnded: boolean; up: Promise<boolean>; end: () => void }
 
-/** The path of an image as the prompt holds it. */
+/** A prompt without the path of an image, and without the blank that set it apart: the rest stays as written. */
 export function withoutPath(draft: string, path: string): string {
-  return draft.split(path).join("").replace(/[ \t]{2,}/g, " ").replace(/^ +| +$/gm, "")
+  const apart = new RegExp(`(^|[ \\t])${path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([ \\t]|$)`, "gm")
+  let text = draft
+  // Two paths side by side share a blank: the second is found once the first is out.
+  for (let before = ""; before !== text; ) {
+    before = text
+    text = text.replace(apart, (_all, left: string, right: string) => (left && right ? " " : ""))
+  }
+  return text.split(path).join("")
 }
 
 export function createCopies(shell: Shell, viewers: Viewers, info: (path: string) => void): Copies {
   const { platform, root, python } = shell.engine
+  const failed = (message: string): void => shell.say(message, "error")
   const shared: { watcher?: ChildProcess; standby?: CopiesRun } = {}
   const imagesDir = join(DATA_ROOT, "images")
   const copiesDir = clipboardDir(platform, homedir(), process.env.LOCALAPPDATA)
@@ -208,15 +217,18 @@ export function createCopies(shell: Shell, viewers: Viewers, info: (path: string
         for (const line of lines) {
           const said = copiesSaid(line)
           if (said?.kind === "shown") tell(true)
-          else if (said?.kind === "clear") void clear("images")
-          else if (said?.kind === "delete") void forget("images", said.id)
+          else if (said?.kind === "clear") aside(clear("images"), failed)
+          else if (said?.kind === "delete") aside(forget("images", said.id), failed)
           else if (said?.kind === "info") {
             const id = said.id
-            void refresh().then(() => {
-              const shown = images.find((image) => image.id === id)
-              if (shown) info(shown.path)
-              else shell.say("esa imagen ya no está guardada", "error")
-            })
+            aside(
+              refresh().then(() => {
+                const shown = images.find((image) => image.id === id)
+                if (shown) info(shown.path)
+                else shell.say("esa imagen ya no está guardada", "error")
+              }),
+              failed,
+            )
           } else if (said?.kind === "unpaste") {
             const id = said.id
             pastes = pastes.then(() => unpasteCopy(id)).catch(() => undefined)

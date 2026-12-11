@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { join } from "node:path"
 
-import { checkOf, setupCommand, setupLine } from "../pi/config"
+import { checkOf, installPackages, reloader, setupCommand, setupLine } from "../pi/config"
 
 describe("the installer as ⚙ reads it", () => {
   test("a step at work, done or failed is that step's state, with what it said", () => {
@@ -26,5 +26,33 @@ describe("the installer as ⚙ reads it", () => {
   test("the setup runs as each system runs it: PowerShell on Windows, bash elsewhere", () => {
     expect(setupCommand("install", "win32", "root")).toEqual(["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", join("root", "setup", "install.ps1")])
     expect(setupCommand("uninstall", "darwin", "root")).toEqual(["/bin/bash", join("root", "setup", "uninstall.sh")])
+  })
+
+  test("the packages put in again after an update: done says nothing, failed says why", async () => {
+    type Done = (error: Error | null, stdout: string, stderr: string) => void
+    const ends = (error: Error | null, stderr = "") => ((_file: string, _args: string[], _options: object, done: Done) => done(error, "", stderr)) as never
+    expect(await installPackages("/clone", ends(null))).toBeUndefined()
+    expect(await installPackages("/clone", ends(new Error("Command failed: bun install"), "error: lockfile had changes\nmore"))).toBe("error: lockfile had changes")
+    expect(await installPackages("/clone", ends(new Error("spawn bun ENOENT")))).toBe("spawn bun ENOENT")
+    expect(await installPackages("/clone", (() => { throw new Error("no bun") }) as never)).toBe("no bun")
+  })
+
+  test("🔄 loads again whatever the update did, and pressed twice it runs once", async () => {
+    const did: string[] = []
+    let finish: (isTaken: boolean) => void = () => {}
+    const press = reloader({
+      behind: () => 2,
+      takeUpdate: () => new Promise<boolean>((done) => { did.push("update"); finish = done }),
+      reload: () => did.push("reload"),
+    })
+    const first = press()
+    const second = press()
+    finish(false)
+    await Promise.all([first, second])
+    expect(did).toEqual(["update", "reload"])
+
+    const upToDate = reloader({ behind: () => 0, takeUpdate: async () => (did.push("never"), true), reload: () => did.push("plain reload") })
+    await upToDate()
+    expect(did).toEqual(["update", "reload", "plain reload"])
   })
 })

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { readKey, splitKeys } from "../pi/keys"
+import { isEscape, readKey, splitKeys } from "../pi/keys"
 
 describe("a key read for a field of speedy's own", () => {
   test("the plain forms: Enter, Escape, the eraser, a text", () => {
@@ -54,5 +54,10 @@ describe("a chunk of the terminal's, key by key", () => {
 
   test("a pasted text stays whole, its line ends too", () => {
     expect(splitKeys("\x1b[200~uno\r\ndos\x1b[201~")).toEqual(["\x1b[200~uno\r\ndos\x1b[201~"])
+  })
+
+  test("Escape is known in each form a terminal sends it; let go, or another key, it is not", () => {
+    expect(["\x1b", "\x1b[27u", "\x1b[27;1u", "\x1b[27;1:1u", "\x1b[27;1;27~"].map(isEscape)).toEqual([true, true, true, true, true])
+    expect(["\x1b[27;1:3u", "\x1b[A", "a", "\x1b[<0;10;5M", "\x1b\x1b"].map(isEscape)).toEqual([false, false, false, false, false])
   })
 })

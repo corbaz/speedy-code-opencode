@@ -255,12 +255,14 @@ export class ExplorerView {
     const fieldWidth = room - FIELD_MARK_CELLS - (filter ? cells(pauseLabel(filter)) + cells(UNFILTER_LABEL) : 0)
     zone(y, LEFT, LEFT + room, { kind: "field" })
     grid.put(LEFT, y, icons === "nerd" ? "  " : " 🔎", { fg: VIEWABLE_COLOR })
-    const typedRoom = Math.max(1, fieldWidth - 1)
+    // The text ends where ⏎ && || start, a cell before for the cursor: longer, its end is the part shown.
+    const joinCells = cells(SEARCH_LABEL) + cells(AND_LABEL) + cells(OR_LABEL)
+    const typedRoom = Math.max(1, fieldWidth - joinCells - 1)
     const shown = this.field ? tailOf(this.field, typedRoom) : ""
     const after = grid.put(LEFT + FIELD_MARK_CELLS, y, shown || (this.isTyping ? "" : FIELD_HINT), shown ? { fg: VIEWABLE_COLOR } : { fg: IDLE_COLOR })
     if (this.isTyping) grid.put(Math.min(after, LEFT + FIELD_MARK_CELLS + typedRoom), y, " ", { fg: VIEWABLE_COLOR, inverse: true })
     // ⏎ && || right after the field's text, or its hint, a cell left for the cursor; never past the field's end.
-    let at = LEFT + FIELD_MARK_CELLS + Math.max(0, Math.min(cells(this.field || FIELD_HINT) + 1, fieldWidth - cells(SEARCH_LABEL) - cells(AND_LABEL) - cells(OR_LABEL)))
+    let at = LEFT + FIELD_MARK_CELLS + Math.max(0, Math.min(cells(this.field || FIELD_HINT) + 1, fieldWidth - joinCells))
     const joins: Array<[Hit, string, string, string]> = [
       [{ kind: "search" }, SEARCH_LABEL, state.flashed === "search:" ? FLASH_COLOR : VIEWABLE_COLOR, "buscar"],
       [{ kind: "and" }, AND_LABEL, state.flashed === "and:" ? FLASH_COLOR : JOIN_COLOR, "y (&&)"],

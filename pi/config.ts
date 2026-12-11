@@ -78,6 +78,42 @@ export interface ConfigHost {
   ask(title: string, placeholder: string): Promise<string | undefined>
 }
 
+/**
+ * The packages put in again after an update that changed them (`bun install` in the clone). Nothing when it is
+ * done; else why not, in a line: bun's own first words, or the error starting it.
+ */
+export function installPackages(root: string, exec: typeof execFile = execFile): Promise<string | undefined> {
+  return new Promise((done) => {
+    try {
+      exec("bun", ["install"], { cwd: root, windowsHide: true, timeout: 300000 }, (error, _stdout, stderr) => {
+        if (!error) return done(undefined)
+        done(String(stderr).trim().split(/\r?\n/)[0] || error.message)
+      })
+    } catch (error) {
+      done(error instanceof Error ? error.message : String(error))
+    }
+  })
+}
+
+/**
+ * 🔄: Pi loads its extensions again; with a newer speedy waiting on GitHub that one is taken first. An update
+ * that fails (no network, a clone with changes) has said why, and the reload still runs: it is what was asked.
+ * Pressed again while the update runs, nothing more is started.
+ */
+export function reloader(input: { behind: () => number; takeUpdate: () => Promise<boolean>; reload: () => void }): () => Promise<void> {
+  let isRunning = false
+  return async () => {
+    if (isRunning) return
+    isRunning = true
+    try {
+      if (input.behind() > 0) await input.takeUpdate()
+    } finally {
+      isRunning = false
+    }
+    input.reload()
+  }
+}
+
 export function createConfig(shell: Shell, host: ConfigHost): Config {
   const root = shell.engine.root
   let tab: SettingsTab = "setup"
@@ -398,13 +434,9 @@ export function createConfig(shell: Shell, host: ConfigHost): Config {
       }
       behind = 0
       if (taken.install) {
-        await new Promise<void>((done) => {
-          try {
-            execFile("bun", ["install"], { cwd: root, windowsHide: true, timeout: 300000 }, () => done())
-          } catch {
-            done()
-          }
-        })
+        const why = await installPackages(root)
+        // The new code is in place either way: it is loaded, and what it may lack is said.
+        if (why) shell.say(`actualicé, pero no pude instalar los paquetes (${why}). Corré "bun install" en ${root}`, "error")
       }
       askVersion()
       return true

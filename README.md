@@ -324,7 +324,9 @@ it after the setup. **Desinstalar** does not take the entry out: `--remove` does
 registering it: `pi -e <clone>/pi/index.ts`.
 
 Update as OpenCode's port (`git pull`, `bun install`, or 🔄 with a yellow `↓` after the version), then start Pi
-again. speedy keeps its own data for Pi in `~/.pi/speedy-code` (settings, audios, images, captures, the Foco
+again. In Pi 🔄 always loads the extensions again: an update that cannot be taken (no network, a clone with
+changes) says why and the reload still runs, and packages that could not be installed are said with the
+`bun install` to run by hand. speedy keeps its own data for Pi in `~/.pi/speedy-code` (settings, audios, images, captures, the Foco
 chosen), the same folder for `pi` and for Gentle Shell; `SPEEDY_PI_HOME` moves it.
 
 ### What differs from the other apps
@@ -334,8 +336,10 @@ Pi gives an extension less than OpenCode gives a plugin, and nothing is faked:
 - **The explorer is laid over the right of the screen**, not beside the conversation: Pi has no side panel.
   In Gentle Shell it stands over Gentle's own rail, as wide as it (53 cells), and the conversation keeps its
   whole width; in plain Pi it is 42 cells over the end of the conversation's lines, and ends above the prompt.
-- **📍 Cambiar espacio de trabajo** copies the command that opens Pi in that folder (`cd "<folder>"; pi`, or
-  `gentle-shell`) and says so: Pi works in the folder it was opened in, and no session is moved.
+- **📍 Cambiar espacio de trabajo** copies the command that opens Pi in that folder (`cd '<folder>'; pi`, or
+  `gentle-shell`; `cd '<folder>' && pi` on macOS and Linux) and says so: Pi works in the folder it was opened
+  in, and no session is moved. The folder goes between single quotes, so nothing in its name is run by the
+  shell the command is pasted into.
 - **Foco** is how much of each tool's output shows, Pi's own ctrl+o: off shows it whole, on folds it. Pi has no
   way for an extension to hide the thinking or the steps. Off by default, as in the other apps; the choice is
   kept and each session starts with it, also where another extension (Gentle's) folds the output as it starts.

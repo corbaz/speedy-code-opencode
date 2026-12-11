@@ -12,6 +12,7 @@ import type { ListeningState } from "../src/footer"
 import { createPolisher } from "../src/polish"
 import { run } from "../src/system"
 import { parseMics } from "../src/voices"
+import { aside } from "./aside"
 import { controlFile, removeControl, writeControl } from "./control"
 import { micMenu } from "./menus"
 import { tint } from "./paint"
@@ -46,7 +47,25 @@ export function isTyped(words: string): boolean {
   return /^[./~]/.test(words)
 }
 
+/**
+ * The pen: the prompt's text, corrected by the model, in its place. A prompt that changed while the model
+ * answered (more written, a dictation, another session's) is left as it is: the correction is of what it was.
+ */
+export async function correct(
+  prompt: Shell["prompt"],
+  polish: (text: string) => Promise<{ text: string } | { error: string }>,
+  say: Shell["say"],
+): Promise<void> {
+  const draft = prompt.text().trim()
+  if (!draft) return say("escribí algo en el prompt para corregirlo")
+  const result = await polish(draft)
+  if ("error" in result) return say(result.error, "error")
+  if (prompt.text().trim() !== draft) return say("el prompt cambió mientras corregía: lo dejé como está", "warning")
+  prompt.set(result.text)
+}
+
 export function createEar(shell: Shell, voice: { quiet(): Promise<void> }): Ear {
+  const failed = (message: string): void => shell.say(message, "error")
   let state: ListeningState = "off"
   let isPolishing = false
   let mics: string[] | undefined
@@ -78,8 +97,13 @@ export function createEar(shell: Shell, voice: { quiet(): Promise<void> }): Ear 
   })
 
   const loadMics = async (): Promise<void> => {
-    const result = await run([shell.engine.python, join(shell.engine.root, "engine", "listen.py"), "--list"])
-    mics = result.code === 0 ? parseMics(result.stdout) : []
+    try {
+      const result = await run([shell.engine.python, join(shell.engine.root, "engine", "listen.py"), "--list"])
+      mics = result.code === 0 ? parseMics(result.stdout) : []
+    } catch {
+      // No Python yet (the setup not run): none to list, and the menu stops searching.
+      mics = []
+    }
     shell.redraw()
   }
 
@@ -105,7 +129,7 @@ export function createEar(shell: Shell, voice: { quiet(): Promise<void> }): Ear 
         // The voice would be heard by the microphone near the speakers: it pauses.
         await voice.quiet()
         const settings = shell.settings()
-        void dictation.start(settings.picks.active ?? "es", settings.mic || undefined)
+        aside(dictation.start(settings.picks.active ?? "es", settings.mic || undefined), failed)
         return
       }
       // The engine still writes the phrase under way before it ends.
@@ -117,19 +141,14 @@ export function createEar(shell: Shell, voice: { quiet(): Promise<void> }): Ear 
     },
     async polish() {
       if (isPolishing) return
-      const draft = shell.prompt.text().trim()
-      if (!draft) return shell.say("escribí algo en el prompt para corregirlo")
       isPolishing = true
       shell.redraw()
-      let result: Awaited<ReturnType<typeof polish>>
       try {
-        result = await polish({ text: draft })
+        await correct(shell.prompt, (text) => polish({ text }), shell.say)
       } finally {
         isPolishing = false
         shell.redraw()
       }
-      if ("error" in result) return shell.say(result.error, "error")
-      shell.prompt.set(result.text)
     },
     async stop() {
       showPartial("")

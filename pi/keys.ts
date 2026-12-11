@@ -58,6 +58,11 @@ export function readKey(data: string): Key {
   return text ? { kind: "text", text } : NONE
 }
 
+/** Escape, in whichever form the terminal sends it (plain, Kitty's, modifyOtherKeys'); let go, it is not. */
+export function isEscape(data: string): boolean {
+  return readKey(data).kind === "cancel"
+}
+
 /**
  * A chunk the terminal sent, as the keys in it one by one: a pasted text whole between its brackets, each
  * escape sequence, each control, and each run of plain text. Keys pressed fast, or Enter right after a text,

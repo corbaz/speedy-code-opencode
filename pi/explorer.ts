@@ -9,6 +9,7 @@ import { createExplorer, slashed, type ExplorerState, type FileToolKind } from "
 import { explorerIO } from "../src/explorer-io"
 import { popupPaste } from "../src/viewer"
 import { writeClipboard } from "../src/system"
+import { aside } from "./aside"
 import { pythonPath } from "./env"
 import { ExplorerView, type PanelPointer } from "./explorer-view"
 import type { PiComponent, PiMouseEvent, PiOverlayHandle } from "./host"
@@ -70,6 +71,15 @@ export interface ExplorerPart {
   stop(): void
 }
 
+/**
+ * The line 📍 copies: go to a folder and open the host there. The folder is taken as it is named: between
+ * single quotes nothing in it (`$( )`, a backtick, a quote) is run by the shell it is pasted into.
+ */
+export function workInCommand(platform: NodeJS.Platform, path: string, hostCommand: string): string {
+  if (platform === "win32") return `cd '${path.replace(/\//g, "\\").replace(/'/g, "''")}'; ${hostCommand}`
+  return `cd '${path.replace(/'/g, "'\\''")}' && ${hostCommand}`
+}
+
 export function createExplorerPart(shell: Shell, viewers: Viewers, host: { name: string; command: string }): ExplorerPart {
   let state: ExplorerState | undefined
   let handle: PiOverlayHandle | undefined
@@ -101,10 +111,11 @@ export function createExplorerPart(shell: Shell, viewers: Viewers, host: { name:
     },
   )
 
+  const failed = (message: string): void => shell.say(message, "error")
+
   /** 📍 on a folder. Pi works in the folder it was opened in, for the whole session: it says so, and how to go there. */
   const workIn = async (path: string): Promise<void> => {
-    const folder = shell.engine.platform === "win32" ? path.replace(/\//g, "\\") : path
-    const command = `cd "${folder}"${shell.engine.platform === "win32" ? ";" : " &&"} ${host.command}`
+    const command = workInCommand(shell.engine.platform, path, host.command)
     const isCopied = await writeClipboard(command)
     shell.say(`${host.name} trabaja en la carpeta donde se abrió. ${isCopied ? "Copié el comando para abrirlo ahí" : "Para abrirlo ahí"}: ${command}`)
   }
@@ -120,24 +131,24 @@ export function createExplorerPart(shell: Shell, viewers: Viewers, host: { name:
     tool: (kind: FileToolKind, path) => {
       // 📂 opens the file in the viewer, as a double click on its name does.
       if (kind === "open") explorer.pressFile(path)
-      else if (kind === "copy") void explorer.copyFile(path)
-      else if (kind === "path") void explorer.copyPath(path)
-      else if (kind === "rename") void explorer.rename(path)
-      else if (kind === "info") void explorer.info(path)
-      else if (kind === "paste") void explorer.paste(path)
-      else if (kind === "mkdir") void explorer.newFolder(path)
+      else if (kind === "copy") aside(explorer.copyFile(path), failed)
+      else if (kind === "path") aside(explorer.copyPath(path), failed)
+      else if (kind === "rename") aside(explorer.rename(path), failed)
+      else if (kind === "info") aside(explorer.info(path), failed)
+      else if (kind === "paste") aside(explorer.paste(path), failed)
+      else if (kind === "mkdir") aside(explorer.newFolder(path), failed)
       else if (kind === "work") {
         explorer.dropClip()
         explorer.flash(`work:${path}`)
-        void workIn(path)
-      } else void explorer.trash(path)
+        aside(workIn(path), failed)
+      } else aside(explorer.trash(path), failed)
     },
     collapse: () => explorer.collapse(),
     goTo: (path) => void explorer.goTo(path),
     submit: (text) => void explorer.submit(text),
     search: (text) => {
       explorer.flash("search:")
-      void explorer.submit(text)
+      aside(explorer.submit(text), failed)
     },
     flash: (key) => explorer.flash(key),
     pick: (path) => explorer.pick(path),
@@ -230,7 +241,7 @@ export function createExplorerPart(shell: Shell, viewers: Viewers, host: { name:
     },
     isOpen: () => isOpen,
     width: () => (isOpen ? width : 0),
-    info: (path) => void explorer.info(slashed(path), true),
+    info: (path) => aside(explorer.info(slashed(path), true), failed),
     dropClip: () => explorer.dropClip(),
     pointerAt(x, y) {
       const bounds = handle?.getBounds()
@@ -249,7 +260,7 @@ export function createExplorerPart(shell: Shell, viewers: Viewers, host: { name:
     bind() {
       if (!isOpen) return
       // The folder the next session works in may be another: the tree is read for it.
-      void explorer.open(slashed(shell.cwd())).then(show)
+      aside(explorer.open(slashed(shell.cwd())).then(show), failed)
     },
     stop() {
       isStopped = true

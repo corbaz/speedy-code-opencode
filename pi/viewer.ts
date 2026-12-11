@@ -72,7 +72,11 @@ export function endProcess(child: ChildProcess): void {
   }
 }
 
-export function createViewers(shell: Shell, onPopupState: (state: SpeechState) => void): Viewers {
+/** What a test puts in place of the real ones: how a popup's process is started, and where the control files go. */
+export type ViewerDeps = { readonly start?: typeof spawn; readonly controlRoot?: string }
+
+export function createViewers(shell: Shell, onPopupState: (state: SpeechState) => void, deps: ViewerDeps = {}): Viewers {
+  const start = deps.start ?? spawn
   const open: { sound?: ChildProcess; page?: ChildProcess } = {}
   const previews = new Set<ChildProcess>()
 
@@ -152,7 +156,7 @@ export function createViewers(shell: Shell, onPopupState: (state: SpeechState) =
       speed: SPEED,
     }, saveAs)
     try {
-      const child = spawn(argv[0] as string, argv.slice(1), {
+      const child = start(argv[0] as string, argv.slice(1), {
         env: {
           ...process.env,
           ...env,
@@ -199,23 +203,28 @@ export function createViewers(shell: Shell, onPopupState: (state: SpeechState) =
         isClosed = true
         if (!isHanded) onClosed?.()
       }
-      child.on("error", () => {
-        tell(false)
-        closed()
-        shell.say(failure, "error")
-      })
-      child.on("exit", () => {
+      // Over: it ended, or it never started (an error, and then no exit follows). Once, whichever comes.
+      let isOver = false
+      const over = (): void => {
+        if (isOver) return
+        isOver = true
         tell(false)
         closed()
         if (open[kind] === child) open[kind] = undefined
         previews.delete(child)
         if (control && popupControl === control) endPopup()
+      }
+      child.on("error", () => {
+        over()
+        shell.say(failure, "error")
       })
+      child.on("exit", over)
       if (saveAs) previews.add(child)
       else open[kind] = child
     } catch {
       if (replacing) endProcess(replacing)
       onClosed?.()
+      if (control && popupControl === control) endPopup()
       shell.say(failure, "error")
     }
   }
@@ -230,7 +239,7 @@ export function createViewers(shell: Shell, onPopupState: (state: SpeechState) =
 
   const play = async (path: string): Promise<boolean> => {
     if (!path || !existsSync(path) || !(await hasPopup())) return false
-    const control = controlFile("popup")
+    const control = controlFile("popup", deps.controlRoot)
     await writeControl(control, "play")
     popupControl = control
     setPopup("playing")

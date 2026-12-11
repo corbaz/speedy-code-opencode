@@ -16,11 +16,13 @@ import { SOCIALS, accountLabel, accountUrl, accountsOf } from "../src/socials"
 import { statusLine } from "../src/statusline"
 import { openLink, readClipboard, writeClipboard } from "../src/system"
 import { answerText } from "./answer"
+import { aside } from "./aside"
 import { MODE_COMMAND, MODE_ID, MORE_ID, barView, controlAt, hitAt, hasModes, piControls, type BarView } from "./bar"
 import type { PiApi, PiComponent, PiContext, PiKeybindings, PiOverlayHandle, PiTui } from "./host"
 import { MUTED, MenuView, TEXT, type MenuSpec, type Row } from "./menu"
 import { effortMenu, focusMenu } from "./menus"
 import { BOLD, RESET, ansi } from "./paint"
+import { isEscape } from "./keys"
 import { pointersOf } from "./pointer"
 import { PLUGIN_ROOT, appName, pythonPath } from "./env"
 import type { Shell } from "./shell"
@@ -30,7 +32,7 @@ import { createViewers } from "./viewer"
 import { createVoice } from "./voice"
 import { createEar } from "./ear"
 import { createCopies } from "./copies"
-import { createConfig } from "./config"
+import { createConfig, reloader } from "./config"
 import { createExplorerPart, promptTop } from "./explorer"
 import { PI_NOTES, lastUsage, linkAt, piVersion, startedAt, statusView, usageOf, type StatusView, type Usage } from "./status"
 
@@ -83,6 +85,9 @@ function watchPointer(host: PiTui, listener: (data: string) => boolean): (() => 
 
 /** The prompt's text kept across a command that starts another session (/new, /resume, /reload): put back there. */
 const DRAFT = Symbol.for("speedy-code.pi.draft")
+/** A draft goes back once Pi's prompt is empty again: looked at this often, this many times (about 2 s), then let go. */
+const DRAFT_BACK_MS = 50
+const DRAFT_BACK_TRIES = 40
 const kept = globalThis as unknown as Record<symbol, string | undefined>
 
 const ENTER = "\r"
@@ -401,28 +406,30 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext): App {
 
   /**
    * A command of Pi's own (`/model`, `/new`), run as typed: Pi runs them only from its prompt. What was written
-   * there is kept and put back: at once when the session stays, in the next session when the command starts one.
+   * there is kept and put back: at once while the session stays (a command that starts none too: `/resume`
+   * left with Escape), and in the next session when the command starts one.
    */
   const hostCommand = (text: string, startsSession = false): void => {
     closeMenu()
     const draft = prompt.text()
     prompt.set(text)
-    if (draft && startsSession) kept[DRAFT] = draft
+    // Kept for the session this command starts; one an earlier command kept is not this one's.
+    kept[DRAFT] = draft && startsSession ? draft : undefined
     press(ENTER)
-    if (draft && !startsSession) setTimeout(() => putBack(draft), 50)
+    if (draft) setTimeout(() => putBack(draft), DRAFT_BACK_MS)
   }
   /** The kept text back in the prompt, once Pi's prompt is empty again (its panel, if any, takes the keys meanwhile). */
-  const putBack = (draft: string, tries = 40): void => {
+  const putBack = (draft: string, tries = DRAFT_BACK_TRIES): void => {
     if (isStopped || !isBound) return
     if (prompt.text() === "") prompt.set(draft)
-    else if (tries > 0) setTimeout(() => putBack(draft, tries - 1), 50)
+    else if (tries > 0) setTimeout(() => putBack(draft, tries - 1), DRAFT_BACK_MS)
   }
   /** What a command that started this session left written in the one before, back in the prompt. */
   const restoreDraft = (): void => {
     const draft = kept[DRAFT]
     if (!draft) return
     kept[DRAFT] = undefined
-    setTimeout(() => putBack(draft), 100)
+    setTimeout(() => putBack(draft), 2 * DRAFT_BACK_MS)
   }
 
   // ---- The answer
@@ -503,10 +510,9 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext): App {
   })
 
   /** 🔄: Pi loads its extensions again; with a newer speedy waiting on GitHub, that one is taken first. */
-  const reload = async (): Promise<void> => {
-    if (config.behind() > 0 && !(await config.takeUpdate())) return
-    hostCommand("/reload", true)
-  }
+  const reload = reloader({ behind: () => config.behind(), takeUpdate: () => config.takeUpdate(), reload: () => hostCommand("/reload", true) })
+  /** A control's work that is not waited for: what it throws is said. */
+  const left = (work: Promise<unknown> | void): void => aside(work, (message) => say(message, "error"))
 
   // ---- What each control does
 
@@ -515,13 +521,13 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext): App {
     explorer.dropClip()
     switch (id) {
       case "place":
-        return void explorer.toggle()
+        return left(explorer.toggle())
       case MORE_ID:
         return openMenu(moreMenu())
       case "copy":
-        return void copyAnswer()
+        return left(copyAnswer())
       case "paste":
-        return void pasteText()
+        return left(pasteText())
       case "clear":
         return prompt.set("")
       case "send":
@@ -542,7 +548,7 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext): App {
       case "new":
         return hostCommand("/new", true)
       case "reload":
-        return void reload()
+        return left(reload())
       case "settings":
         return config.open()
       case "socials":
@@ -550,27 +556,27 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext): App {
       case "compact":
         return ctx.compact({ onError: (error) => say(`no pude compactar: ${error.message}`, "error") })
       case "narrator":
-        return void voice.toggleNarrator()
+        return left(voice.toggleNarrator())
       case "play":
-        return void voice.togglePlay()
+        return left(voice.togglePlay())
       case "voice":
         return voice.openVoices()
       case "history":
-        return void voice.openHistory()
+        return left(voice.openHistory())
       case "image":
-        return void copies.pasteImage()
+        return left(copies.pasteImage())
       case "texts":
-        return void copies.openTexts()
+        return left(copies.openTexts())
       case "copied":
-        return void copies.openImages()
+        return left(copies.openImages())
       case "shot":
-        return void copies.takeShot()
+        return left(copies.takeShot())
       case "mic":
-        return void ear.toggle()
+        return left(ear.toggle())
       case "mics":
         return ear.openMics()
       case "polish":
-        return void ear.polish()
+        return left(ear.polish())
       case "closeall":
         // 🧹: every popup and menu speedy has open goes.
         closeMenu()
@@ -596,7 +602,7 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext): App {
   // and from the bar closes the menu. Nothing is taken from Pi.
   const onPointers = (data: string): boolean => {
     // Escape with a row's menu of the explorer open closes it, and is not Pi's: it would stop the agent.
-    if (data === "\x1b" && explorer.closeMenu()) return true
+    if (isEscape(data) && explorer.closeMenu()) return true
     for (const pointer of pointersOf(data)) {
       explorer.pointerAt(pointer.x, pointer.y)
       if (pointer.y !== barRow) hideTip()
@@ -721,6 +727,8 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext): App {
     },
     refresh: redraw,
     heard(message) {
+      // The session went on: a draft kept for a session that never started (`/resume` left) is not owed.
+      kept[DRAFT] = undefined
       // An answer that ends tells its cost itself: Pi writes it to the session only after saying it ended.
       usage = usageOf(message) ?? usage
       redraw()

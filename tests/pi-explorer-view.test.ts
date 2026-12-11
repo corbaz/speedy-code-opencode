@@ -252,4 +252,13 @@ describe("the explorer's panel in Pi", () => {
     // closeMenu is what Escape asks: with nothing to close, the key goes on to Pi.
     expect(view.closeMenu()).toBe(false)
   })
+
+  test("a text longer than the field shows its end and the cursor: ⏎ && || are never drawn over it", () => {
+    const { view, at, draw } = panel()
+    view.pointer(at("filtrar"))
+    for (const one of `${"x".repeat(50)}FIN`) view.key(one)
+    const line = draw(40, 16).find((one) => one.includes("⏎")) as string
+    expect(line).toContain("FIN  ⏎ && ||")
+    expect(cells(line)).toBe(40)
+  })
 })

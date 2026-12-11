@@ -17,6 +17,7 @@ import { createPolisher } from "../src/polish"
 import { LANGUAGES, languageName, voiceFor } from "../src/settings"
 import { readClipboard, run } from "../src/system"
 import { cutWhole, narrationRequest, parseVoices, voiceSample, voicesDir, type NarrationMode, type Voice as EngineVoice } from "../src/voices"
+import { aside } from "./aside"
 import { controlFile, removeControl, writeControl } from "./control"
 import { historyMenu, voiceMenu, type Gender, type ReadRow } from "./menus"
 import type { Shell } from "./shell"
@@ -42,6 +43,7 @@ export interface Voice {
 
 export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(listener: (state: SpeechState) => void): void }): Voice {
   const settings = shell.settings
+  const failed = (message: string): void => shell.say(message, "error")
   const audioDir = join(DATA_ROOT, "audio")
   let state: SpeechState = "idle"
   /** What sounds or is being made: a 📎 row, a narration's file, or nothing. */
@@ -290,7 +292,7 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
     tab = active
     page = 0
     genderOf(voices ?? [])
-    if (!voices || voices.length === 0) void loadVoices().then(genderOf).then(shell.redraw)
+    if (!voices || voices.length === 0) aside(loadVoices().then(genderOf).then(shell.redraw), failed)
     shell.openMenu(voicesSpec)
   }
 
@@ -342,10 +344,13 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
     reply = text
     isRowRead = true
     // Made first, whole, then played in the viewer's popup with its bar and speeds, as an answer is.
-    void narrate(text, true, row === "summary" ? "summary" : "whole").then(() => {
-      if (mine === readRun) readingRow = ""
-      return refreshClips()
-    })
+    aside(
+      narrate(text, true, row === "summary" ? "summary" : "whole").then(() => {
+        if (mine === readRun) readingRow = ""
+        return refreshClips()
+      }),
+      failed,
+    )
   }
 
   /** A narration's row: the one playing pauses or goes on; another starts. */
@@ -388,7 +393,7 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
       if (!isUnread) return
       isUnread = false
       const text = plain(reply).trim()
-      if (settings().narrator && text) void narrate(text, true)
+      if (settings().narrator && text) aside(narrate(text, true), failed)
     },
     togglePlay,
     toggleNarrator,
