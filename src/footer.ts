@@ -186,6 +186,14 @@ export function versionLabel(epochSeconds: number): string {
   return `v${day}(${two(local.getUTCHours())}${two(local.getUTCMinutes())})`
 }
 
+/**
+ * The newest of the commit moments git gave, in seconds; 0 when none is a number. OpenCode, Claude Code and
+ * agy each show the newest commit of both clones (this one and Claude Code's), so the three show one version.
+ */
+export function newestCommit(stamps: readonly string[]): number {
+  return Math.max(0, ...stamps.map((stamp) => Number(stamp.trim())).filter(Number.isFinite))
+}
+
 /** What `+` does with the name typed: a session with that title, one the host names, or none. */
 export type NewSessionChoice =
   | { readonly kind: "named"; readonly title: string }

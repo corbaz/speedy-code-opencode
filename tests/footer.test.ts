@@ -4,6 +4,7 @@ import { POWERSHELL } from "../src/powershell"
 
 import {
   versionLabel,
+  newestCommit,
   folderLabel,
   opensFolder,
   folderCommand,
@@ -476,6 +477,12 @@ describe("the version, and the place after the exit", () => {
     expect(versionLabel(Date.UTC(2026, 10, 17, 0, 5) / 1000)).toBe("v26.1116(2105)")
     expect(versionLabel(Date.UTC(2027, 0, 1, 2, 59) / 1000)).toBe("v26.1231(2359)")
     expect(versionLabel(Date.UTC(2027, 0, 1, 3, 0) / 1000)).toBe("v27.0101(0000)")
+  })
+
+  test("newestCommit: the newest of both clones' commits, so OpenCode, Claude Code and agy show one version", () => {
+    expect(newestCommit(["1765900000\n", "1765990000\n"])).toBe(1765990000)
+    expect(newestCommit(["1765990000", ""])).toBe(1765990000)
+    expect(newestCommit(["", "nada"])).toBe(0)
   })
 
   test("says nothing of a moment it was not given", () => {

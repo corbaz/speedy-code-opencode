@@ -133,7 +133,8 @@ Palette commands mirror the main ones: `speedy-code: configuración`, `voces`,
   colors; the row whose `📋`, `🔗`, `📁` or `📍` was pressed is green for a second. One
   popup of each kind at a time, the one that sounds and the one that shows: another of its kind closes it. In the status line, a click on `opencode:v…` opens that version's
   release notes and one on `5hs`, `semana` or `mes` the console of the workspace the host names: the links are in Claude's orange. speedy-code's version,
-  `vyy.mmdd(hhmm)` (the moment of the clone's last commit, in Buenos Aires time), closes the
+  `vyy.mmdd(hhmm)` (the moment of the newest commit of its two clones, this one and Claude Code's
+  `~/.claude/local-mods`, in Buenos Aires time, so OpenCode, Claude Code and agy show the same version), closes the
   status line; it is asked of git every minute. Every hour the plugin asks GitHub (a `git fetch`,
   which changes no file) whether main has commits the clone lacks: then a yellow `↓` follows the
   version, and 🔄 takes them (a fast-forward that never overwrites a change of your own, then

@@ -17,6 +17,7 @@ import {
   footerControls,
   newSessionChoice,
   versionLabel,
+  newestCommit,
   folderLabel,
   opensFolder,
   folderCommand,
@@ -233,32 +234,37 @@ export default Plugin.define({
     const [usageUrl, setUsageUrl] = createSignal("")
     // The minute the status line counts the session in: read by its render, so it redraws.
     const [clock, setClock] = createSignal(Date.now())
-    // The version that closes the status line: the last commit of this clone, asked of git before the
+    // The version that closes the status line: the newest commit of this clone and of Claude Code's
+    // (~/.claude/local-mods), so OpenCode, Claude Code and agy show one version. Asked of git before the
     // first draw and again every minute, so a pull shows without a new session.
-    const versionArgs = ["-C", PLUGIN_ROOT.split(sep).join("/"), "log", "-1", "--format=%ct"]
+    // Forward slashes: a git reached through a shell wrapper loses the backslashes of a Windows path.
+    const versionRoots = [PLUGIN_ROOT, join(homedir(), ".claude", "local-mods")].map((root) => root.split(sep).join("/"))
+    const versionArgs = (root: string) => ["-C", root, "log", "-1", "--format=%ct"]
     const [version, setVersion] = createSignal((() => {
       try {
-        // Forward slashes: a git reached through a shell wrapper loses the backslashes of a Windows path.
-        const asked = spawnSync("git", versionArgs, {
-          encoding: "utf8",
-          windowsHide: true,
-          timeout: 3000,
+        const stamps = versionRoots.map((root) => {
+          const asked = spawnSync("git", versionArgs(root), { encoding: "utf8", windowsHide: true, timeout: 3000 })
+          return asked.status === 0 ? asked.stdout : ""
         })
-        return asked.status === 0 ? versionLabel(Number(asked.stdout.trim())) : ""
+        return stamps[0] ? versionLabel(newestCommit(stamps)) : ""
       } catch {
         return ""
       }
     })())
-    /** Asks git again, apart from the draw: the label changes only when the clone's last commit did. */
+    /** Asks git again, apart from the draw: the label changes only when a clone's last commit did. */
     const askVersion = (): void => {
-      try {
-        execFile("git", versionArgs, { windowsHide: true, timeout: 3000 }, (error, stdout) => {
-          const label = error ? "" : versionLabel(Number(String(stdout).trim()))
-          if (label && label !== version()) setVersion(label)
-        })
-      } catch {
-        // No git to run: the label stays as it was.
-      }
+      const stampOf = (root: string) => new Promise<string>((done) => {
+        try {
+          execFile("git", versionArgs(root), { windowsHide: true, timeout: 3000 }, (error, stdout) => done(error ? "" : String(stdout)))
+        } catch {
+          // No git to run: nothing from this clone.
+          done("")
+        }
+      })
+      void Promise.all(versionRoots.map(stampOf)).then((stamps) => {
+        const label = stamps[0] ? versionLabel(newestCommit(stamps)) : ""
+        if (label && label !== version()) setVersion(label)
+      })
     }
 
     // Repair an older or hand-edited value once, without writing when it is already whole.
