@@ -4,12 +4,15 @@
  */
 
 import type { SpeedySettings } from "../src/settings"
-import type { PiApi, PiContext } from "./host"
 import type { MenuSpec } from "./menu"
 
 export interface Shell {
-  readonly pi: PiApi
-  readonly ctx: PiContext
+  /** The session's folder. */
+  readonly cwd: () => string
+  /** Pi's prompt: its text read, set whole, or a text pasted at its cursor. Nothing happens between sessions. */
+  readonly prompt: { text(): string; set(text: string): void; paste(text: string): void }
+  /** A widget of its own above the prompt: its lines, or none to take it away. */
+  readonly widget: (key: string, lines: string[] | undefined) => void
   /** What runs the engine's scripts: the system, the plugin's folder and its Python. */
   readonly engine: { readonly platform: NodeJS.Platform; readonly root: string; readonly python: string }
   readonly settings: () => SpeedySettings

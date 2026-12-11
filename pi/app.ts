@@ -27,6 +27,7 @@ import { promptInsertion } from "../src/viewer"
 import { createViewers } from "./viewer"
 import { createVoice } from "./voice"
 import { createEar } from "./ear"
+import { createCopies } from "./copies"
 
 /** How long a control stays green after its click. */
 const FLASH_MS = 1000
@@ -79,8 +80,12 @@ const kept = globalThis as unknown as Record<symbol, string | undefined>
 const ENTER = "\r"
 
 export interface App {
-  /** The session ends: `reason` is Pi's (quit, reload, new, resume, fork). */
-  stop(reason?: string): void
+  /** Another session took the place of the one before: the bar goes to it, and what sounds goes on. */
+  bind(pi: PiApi, ctx: PiContext): void
+  /** The session is going, another coming: the bar, its menu and the dictation go; popups and sound stay. */
+  unbind(): void
+  /** Pi ends, or loads its extensions again: everything speedy started goes. */
+  stop(): void
   /** A message ended: the assistant's is the answer 📋 copies and ⏵ reads again. */
   heard(message: unknown): void
   /** The turn is over and Pi will not go on by itself: the narrator reads its last words. */
@@ -89,7 +94,30 @@ export interface App {
   refresh(): void
 }
 
-export function startApp(pi: PiApi, ctx: PiContext): App {
+/**
+ * One of these lives as long as Pi does: a session that starts (`+`, `☰`) takes it over with `bind`, so a
+ * narration sounding and a popup open are still its own after the session that started them is gone.
+ */
+export function startApp(firstPi: PiApi, firstCtx: PiContext): App {
+  // Pi as the session now running gives it: the ones of a session gone throw when used.
+  let pi = firstPi
+  let ctx = firstCtx
+  /** False between a session going and the next one coming: nothing of Pi's is touched then. */
+  let isBound = true
+  /** Runs what touches Pi's session; with none, or one just gone, gives `otherwise`. */
+  const withPi = <T>(action: () => T, otherwise: T): T => {
+    if (!isBound) return otherwise
+    try {
+      return action()
+    } catch {
+      return otherwise
+    }
+  }
+  const prompt = {
+    text: (): string => withPi(() => ctx.ui.getEditorText(), ""),
+    set: (text: string): void => withPi(() => ctx.ui.setEditorText(text), undefined),
+    paste: (text: string): void => withPi(() => ctx.ui.pasteToEditor(text), undefined),
+  }
   let settings: SpeedySettings = loadSettings()
   let tui: PiTui | undefined
   let view: BarView | undefined
@@ -107,7 +135,7 @@ export function startApp(pi: PiApi, ctx: PiContext): App {
 
   const redraw = (): void => tui?.requestRender()
   const say = (message: string, kind: "info" | "warning" | "error" = "info"): void =>
-    ctx.ui.notify(`speedy: ${message}`, kind)
+    withPi(() => ctx.ui.notify(`speedy: ${message}`, kind), undefined)
 
   /** Keeps a change of the settings: in memory at once, in the file for the next session. */
   const update = (change: (draft: SpeedySettings) => void): void => {
@@ -120,14 +148,18 @@ export function startApp(pi: PiApi, ctx: PiContext): App {
     redraw()
   }
 
-  // The branch beside the folder: asked of git as the session starts.
-  try {
-    execFile("git", ["-C", ctx.cwd, "rev-parse", "--abbrev-ref", "HEAD"], { windowsHide: true, timeout: 3000 }, (error, stdout) => {
-      branch = error ? "" : String(stdout).trim()
-      redraw()
-    })
-  } catch {
-    // No git to run: no branch is shown.
+  /** The branch beside the folder: asked of git as a session starts. */
+  const askBranch = (): void => {
+    const folder = ctx.cwd
+    try {
+      execFile("git", ["-C", folder, "rev-parse", "--abbrev-ref", "HEAD"], { windowsHide: true, timeout: 3000 }, (error, stdout) => {
+        if (withPi(() => ctx.cwd, "") !== folder) return
+        branch = error ? "" : String(stdout).trim()
+        redraw()
+      })
+    } catch {
+      // No git to run: no branch is shown.
+    }
   }
 
   const controlsNow = (): FooterControl[] => {
@@ -138,6 +170,7 @@ export function startApp(pi: PiApi, ctx: PiContext): App {
         speech: voice.state(),
         listening: ear.state(),
         polishing: ear.polishing(),
+        shooting: copies.shooting(),
         model: ctx.model?.name ?? ctx.model?.id,
         effort: pi.getThinkingLevel(),
         voice: voiceShortName(voiceFor(settings.picks, active)),
@@ -224,7 +257,7 @@ export function startApp(pi: PiApi, ctx: PiContext): App {
             else if (pointersOf(data).length === 0 && !data.startsWith("\x1b")) {
               // A key that is text closes the menu and is typed in the prompt, as if the menu were not there.
               close()
-              ctx.ui.pasteToEditor(data)
+              prompt.paste(data)
               return
             }
             redraw()
@@ -277,24 +310,22 @@ export function startApp(pi: PiApi, ctx: PiContext): App {
    */
   const hostCommand = (text: string, startsSession = false): void => {
     closeMenu()
-    const draft = ctx.ui.getEditorText()
-    ctx.ui.setEditorText(text)
+    const draft = prompt.text()
+    prompt.set(text)
     if (draft && startsSession) kept[DRAFT] = draft
     press(ENTER)
     if (draft && !startsSession) setTimeout(() => putBack(draft), 50)
   }
   /** The kept text back in the prompt, once Pi's prompt is empty again (its panel, if any, takes the keys meanwhile). */
   const putBack = (draft: string, tries = 40): void => {
-    if (isStopped) return
-    try {
-      if (ctx.ui.getEditorText() === "") ctx.ui.setEditorText(draft)
-      else if (tries > 0) setTimeout(() => putBack(draft, tries - 1), 50)
-    } catch {
-      // The session ended meanwhile: its prompt is gone.
-    }
+    if (isStopped || !isBound) return
+    if (prompt.text() === "") prompt.set(draft)
+    else if (tries > 0) setTimeout(() => putBack(draft, tries - 1), 50)
   }
-  if (kept[DRAFT]) {
+  /** What a command that started this session left written in the one before, back in the prompt. */
+  const restoreDraft = (): void => {
     const draft = kept[DRAFT]
+    if (!draft) return
     kept[DRAFT] = undefined
     setTimeout(() => putBack(draft), 100)
   }
@@ -327,7 +358,8 @@ export function startApp(pi: PiApi, ctx: PiContext): App {
   const pasteText = async (): Promise<void> => {
     const text = await readClipboard()
     if (!text) return say("no hay texto en el portapapeles")
-    ctx.ui.pasteToEditor(text)
+    prompt.paste(text)
+    await copies.keepPasted()
   }
 
   const pickEffort = (level: string): void => {
@@ -341,8 +373,9 @@ export function startApp(pi: PiApi, ctx: PiContext): App {
   // ---- The parts: the popups and the narrator
 
   const shell: Shell = {
-    pi,
-    ctx,
+    cwd: () => withPi(() => ctx.cwd, process.cwd()),
+    prompt,
+    widget: (key, lines) => withPi(() => ctx.ui.setWidget(key, lines), undefined),
     engine: { platform: process.platform, root: PLUGIN_ROOT, python: pythonPath() },
     settings: () => settings,
     update,
@@ -353,12 +386,15 @@ export function startApp(pi: PiApi, ctx: PiContext): App {
     redraw,
     branch: () => branch,
     type: press,
-    insert: (text, separator) => ctx.ui.pasteToEditor(promptInsertion(ctx.ui.getEditorText(), text, separator)),
+    insert: (text, separator) => prompt.paste(promptInsertion(prompt.text(), text, separator)),
   }
   let onPopupState: (state: SpeechState) => void = () => {}
   const viewers = createViewers(shell, (state) => onPopupState(state))
   const voice = createVoice(shell, viewers, { set: (listener) => void (onPopupState = listener) })
   const ear = createEar(shell, voice)
+  // What is known of a file, in a dialog over the popups: the explorer's own, once it is here.
+  let fileInfo: (path: string) => void = () => say("la información de archivos llega con el explorador")
+  const copies = createCopies(shell, viewers, (path) => fileInfo(path))
 
   // ---- What each control does
 
@@ -371,7 +407,7 @@ export function startApp(pi: PiApi, ctx: PiContext): App {
       case "paste":
         return void pasteText()
       case "clear":
-        return ctx.ui.setEditorText("")
+        return prompt.set("")
       case "send":
         return press(ENTER)
       case "model":
@@ -396,6 +432,14 @@ export function startApp(pi: PiApi, ctx: PiContext): App {
         return voice.openVoices()
       case "history":
         return void voice.openHistory()
+      case "image":
+        return void copies.pasteImage()
+      case "texts":
+        return void copies.openTexts()
+      case "copied":
+        return void copies.openImages()
+      case "shot":
+        return void copies.takeShot()
       case "mic":
         return void ear.toggle()
       case "mics":
@@ -405,6 +449,7 @@ export function startApp(pi: PiApi, ctx: PiContext): App {
       case "closeall":
         // 🧹: every popup and menu speedy has open goes.
         closeMenu()
+        copies.closePopup()
         return viewers.closeAll()
       case "exit":
         closeMenu()
@@ -435,7 +480,7 @@ export function startApp(pi: PiApi, ctx: PiContext): App {
   }
   // ---- The bar: a widget under the editor
 
-  ctx.ui.setWidget(
+  const mountBar = (): void => void ctx.ui.setWidget(
     WIDGET,
     (host) => {
       tui = host
@@ -474,20 +519,50 @@ export function startApp(pi: PiApi, ctx: PiContext): App {
     { placement: "belowEditor" },
   )
 
+  /** What is the session's own goes: the bar, its menu, a name shown, the watch of the pointer, the dictation. */
+  const unbind = (): void => {
+    if (!isBound) return
+    void ear.stop()
+    if (flashTimer) clearTimeout(flashTimer)
+    if (tipTimer) clearTimeout(tipTimer)
+    flashed = ""
+    unwatch?.()
+    unwatch = undefined
+    hideTip()
+    closeMenu()
+    withPi(() => ctx.ui.setWidget(WIDGET, undefined), undefined)
+    isBound = false
+    tui = undefined
+    view = undefined
+  }
+  const start = (): void => {
+    askBranch()
+    restoreDraft()
+    mountBar()
+  }
+  start()
+
   return {
-    stop(reason = "quit") {
+    bind(nextPi, nextCtx) {
+      unbind()
+      pi = nextPi
+      ctx = nextCtx
+      isBound = true
+      barRow = undefined
+      barColumn = 0
+      barWidth = 0
+      branch = ""
+      answer = ""
+      start()
+    },
+    unbind,
+    stop() {
       if (isStopped) return
+      unbind()
       isStopped = true
       void voice.stop()
-      void ear.stop()
-      // Pi itself ends: its popups go with it. Another session leaves them up (a narration sounding there goes on).
-      if (reason === "quit") viewers.closeAll()
-      if (flashTimer) clearTimeout(flashTimer)
-      if (tipTimer) clearTimeout(tipTimer)
-      unwatch?.()
-      hideTip()
-      closeMenu()
-      ctx.ui.setWidget(WIDGET, undefined)
+      copies.stop()
+      viewers.closeAll()
     },
     refresh: redraw,
     heard(message) {

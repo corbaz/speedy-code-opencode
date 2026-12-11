@@ -53,11 +53,7 @@ export function createEar(shell: Shell, voice: { quiet(): Promise<void> }): Ear 
 
   /** The phrase under way, in gray above the prompt; gone once it is written. */
   const showPartial = (text: string): void => {
-    try {
-      shell.ctx.ui.setWidget(HEARING, text ? [tint(` 🎙 ${text}`, "#868e96")] : undefined)
-    } catch {
-      // The session ended while a phrase was heard.
-    }
+    shell.widget(HEARING, text ? [tint(` 🎙 ${text}`, "#868e96")] : undefined)
   }
 
   const dictation = new Dictation({
@@ -75,7 +71,7 @@ export function createEar(shell: Shell, voice: { quiet(): Promise<void> }): Ear 
       showPartial("")
       // Typed, the keys go to whatever has them: with a menu open, the piece is pasted.
       if (isTyped(words) && !shell.menuOpen()) shell.type(words)
-      else shell.ctx.ui.pasteToEditor(words)
+      else shell.prompt.paste(words)
     },
     onPartial: showPartial,
     onError: (message) => shell.say(message, "error"),
@@ -121,7 +117,7 @@ export function createEar(shell: Shell, voice: { quiet(): Promise<void> }): Ear 
     },
     async polish() {
       if (isPolishing) return
-      const draft = shell.ctx.ui.getEditorText().trim()
+      const draft = shell.prompt.text().trim()
       if (!draft) return shell.say("escribí algo en el prompt para corregirlo")
       isPolishing = true
       shell.redraw()
@@ -133,11 +129,7 @@ export function createEar(shell: Shell, voice: { quiet(): Promise<void> }): Ear 
         shell.redraw()
       }
       if ("error" in result) return shell.say(result.error, "error")
-      try {
-        shell.ctx.ui.setEditorText(result.text)
-      } catch {
-        // The session ended while the text was corrected.
-      }
+      shell.prompt.set(result.text)
     },
     async stop() {
       showPartial("")

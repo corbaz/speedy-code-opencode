@@ -120,7 +120,7 @@ export function createViewers(shell: Shell, onPopupState: (state: SpeechState) =
 
   const tellPlace = (): void => {
     process.env.SPEEDY_APP = appName()
-    process.env.SPEEDY_PLACE = folderLabel(shell.ctx.cwd, homedir(), sep === "\\" ? "\\" : "/")
+    process.env.SPEEDY_PLACE = folderLabel(shell.cwd(), homedir(), sep === "\\" ? "\\" : "/")
     process.env.SPEEDY_BRANCH = shell.branch()
   }
 
@@ -178,7 +178,7 @@ export function createViewers(shell: Shell, onPopupState: (state: SpeechState) =
           onViewing(said.path)
           return view(said.path, script, failure, { onViewing, onClosed, replacing: child, among, onInfo })
         }
-        shell.ctx.ui.pasteToEditor(said.text)
+        shell.prompt.paste(said.text)
       })
       child.stdout?.setEncoding("utf8")
       child.stdout?.on("data", (chunk: string) => {

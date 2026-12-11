@@ -4,7 +4,7 @@ import { EFFORT_TONES } from "../src/footer"
 import { answerText } from "../pi/answer"
 import { DEFAULT_PICKS } from "../src/settings"
 import type { Voice } from "../src/voices"
-import { EFFORT_LEVELS, effortMenu, historyMenu, micMenu, voiceMenu, type VoiceMenuInput } from "../pi/menus"
+import { EFFORT_LEVELS, copiedMenu, effortMenu, historyMenu, micMenu, textsMenu, voiceMenu, type VoiceMenuInput } from "../pi/menus"
 
 describe("the answer Pi's assistant ended", () => {
   test("is the text of its message, its blocks joined, its thinking and its tool calls left out", () => {
@@ -151,5 +151,41 @@ describe("the microphone menu", () => {
     rows[0]?.action?.()
     expect(picked).toEqual([""])
     expect(texts(micMenu(() => ({ mics: undefined, mic: "", systemName: "Windows", pick: () => {} })).build(80))).toEqual(["Buscando micrófonos…"])
+  })
+})
+
+describe("the menus of what was copied", () => {
+  test("the texts: a row each with its number, its time and its lines, a press pastes it, and 🗑 forgets them", () => {
+    const said: string[] = []
+    const texts = [
+      { id: 2, text: "hola\nmundo", at: "2026-12-11 10:31" },
+      { id: 1, text: "uno", at: "2026-12-11 10:30" },
+    ]
+    const rows = textsMenu(() => ({ texts, systemName: "Windows", paste: (one) => said.push(`paste ${one.id}`), clear: () => said.push("clear") })).build(80)
+    const lines = rows.map((row) => row.spans.map((span) => span.text).join(""))
+    expect(lines[0]).toBe("01 10:31 · 2 líneas hola ⏎ mundo")
+    expect(lines[1]).toBe("02 10:30            uno")
+    rows[1]?.action?.()
+    rows.at(-1)?.spans[0]?.action?.()
+    expect(said).toEqual(["paste 1", "clear"])
+    expect(textsMenu(() => ({ texts: [], systemName: "Windows", paste: () => {}, clear: () => {} })).build(80)[0]?.spans[0]?.text).toContain("Todavía no copiaste ningún texto")
+    expect(textsMenu(() => ({ texts: [], systemName: "macOS", paste: () => {}, clear: () => {} })).build(80)[0]?.spans[0]?.text).toContain("con este menú abierto")
+  })
+
+  test("the images: each picture made small, two pixels a cell, over its number and time; a press pastes it", () => {
+    const said: number[] = []
+    const image = (id: number, pixels: string[]) => ({ id, path: `/x/${id}.png`, at: "2026-12-11 10:31", width: 2, height: 2, thumb: { width: 2, height: 2, pixels } })
+    const images = [image(7, ["ff0000", "ff0000", "0000ff", "0000ff"]), image(6, ["00ff00", "00ff00", "00ff00", "00ff00"])]
+    const rows = copiedMenu(() => ({ images, systemName: "Windows", paste: (one) => said.push(one.id), clear: () => said.push(0) })).build(100)
+    // One line of cells: red over blue, two cells, then the second image's green over green.
+    expect(rows[0]?.spans[0]).toMatchObject({ text: "▀▀", color: "#ff0000", fill: "#0000ff" })
+    expect(rows[0]?.spans[2]).toMatchObject({ text: "▀▀", color: "#00ff00", fill: "#00ff00" })
+    expect(rows[1]?.spans.map((span) => span.text).join("")).toContain("01 · 10:31")
+    expect(rows[1]?.spans.map((span) => span.text).join("")).toContain("02 · 10:31")
+    rows[0]?.spans[2]?.action?.()
+    rows[1]?.spans[0]?.action?.()
+    rows.at(-1)?.spans[0]?.action?.()
+    expect(said).toEqual([6, 7, 0])
+    expect(copiedMenu(() => ({ images: [], systemName: "Windows", paste: () => {}, clear: () => {} })).build(100)[0]?.spans[0]?.text).toContain("Todavía no copiaste ninguna imagen")
   })
 })

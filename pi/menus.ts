@@ -4,6 +4,7 @@
  */
 
 import { EFFORT_TONES, cells, labelCase, type SpeechState } from "../src/footer"
+import { copiedMeta, copiedNumber, textLine, thumbRows, type CopiedImage, type CopiedText } from "../src/clipboard-history"
 import { clipParts, type HistoryClip } from "../src/history"
 import { LANGUAGES, type Picks } from "../src/settings"
 import { micName, voiceTitle, type Voice } from "../src/voices"
@@ -225,6 +226,92 @@ export function micMenu(state: () => { mics: readonly string[] | undefined; mic:
         const label = ` ${isChosen ? "●" : "○"} ${name ? micName(name) : `Predeterminado de ${input.systemName}`} `
         return { spans: [{ text: label, color: isChosen ? BLACK : MIC_COLOR, bold: isChosen, fill: isChosen ? MIC_COLOR : undefined }], action: () => input.pick(name) }
       })
+    },
+  }
+}
+
+// ---- ▾ The texts and the images copied
+
+const TEXTS_COLOR = "#63e6be"
+const COPIED_COLOR = "#b197fc"
+/** The cells a copied image's tile takes: its thumb, the widest one (32), and a gap after it. */
+const TILE_COLUMNS = 34
+const COPIES_TRASH = " 🗑️ Borrar Historial "
+const TRASH_COLOR = "#ff6b6b"
+
+/** ▾ beside 📥: the texts copied, newest first, a row each; a press pastes it as 📥 does. */
+export function textsMenu(state: () => { texts: readonly CopiedText[]; systemName: string; paste(one: CopiedText): void; clear(): void }): MenuSpec {
+  return {
+    key: "texts",
+    title: labelCase("📥 Historial de Textos"),
+    color: TEXTS_COLOR,
+    build: (width) => {
+      const input = state()
+      if (input.texts.length === 0) {
+        const none = input.systemName === "macOS" ? "  Todavía no hay textos copiados: copiá uno con este menú abierto y aparece acá." : "  Todavía no copiaste ningún texto."
+        return [{ spans: [{ text: none, color: MUTED }] }]
+      }
+      // The number, when it was copied and how many lines it has, then the text cut with … to what is left.
+      const metas = input.texts.map((one) => copiedMeta(one.text, one.at))
+      const metaWidth = Math.max(0, ...metas.map(cells))
+      const room = Math.max(10, width - 2 - 3 - metaWidth - 1)
+      const rows = input.texts.map((one, index): Row => ({
+        spans: [
+          { text: copiedNumber(index), color: TEXTS_COLOR, bold: true },
+          { text: ` ${(metas[index] ?? "").padEnd(metaWidth)}`, color: MUTED },
+          { text: ` ${textLine(one.text, room)}`, color: TEXT },
+        ],
+        action: () => input.paste(one),
+      }))
+      return [...rows, { spans: [] }, { spans: [{ text: COPIES_TRASH, color: TRASH_COLOR, bold: true, action: () => input.clear() }] }]
+    },
+  }
+}
+
+/**
+ * ▾ beside 🖼️ where the popup of images does not come up: the images copied, newest first, each its picture made
+ * small over its number and the time it was copied, as many in a row as fit; a press on one pastes it.
+ */
+export function copiedMenu(state: () => { images: readonly CopiedImage[]; systemName: string; paste(one: CopiedImage): void; clear(): void }): MenuSpec {
+  return {
+    key: "copied",
+    title: labelCase("🖼️ Historial de Imágenes"),
+    color: COPIED_COLOR,
+    wide: true,
+    build: (width) => {
+      const input = state()
+      if (input.images.length === 0) {
+        const none = input.systemName === "macOS" ? "  Todavía no hay imágenes copiadas: copiá una con este menú abierto y aparece acá." : "  Todavía no copiaste ninguna imagen."
+        return [{ spans: [{ text: none, color: MUTED }] }]
+      }
+      const perRow = Math.max(1, Math.floor(width / TILE_COLUMNS))
+      const rows: Row[] = []
+      for (let first = 0; first < input.images.length; first += perRow) {
+        const tiles = input.images.slice(first, first + perRow).map((image) => ({ image, lines: thumbRows(image.thumb) }))
+        const tall = Math.max(...tiles.map((tile) => tile.lines.length))
+        // The pictures stand on one line: a shorter one starts lower.
+        for (let line = 0; line < tall; line++) {
+          const spans: Row["spans"][number][] = []
+          for (const tile of tiles) {
+            const runs = tile.lines[line - (tall - tile.lines.length)] ?? []
+            let used = 0
+            for (const run of runs) {
+              spans.push({ text: "▀".repeat(run.cells), color: run.top, fill: run.bottom, action: () => input.paste(tile.image) })
+              used += run.cells
+            }
+            spans.push({ text: " ".repeat(Math.max(0, TILE_COLUMNS - used)) })
+          }
+          rows.push({ spans })
+        }
+        const captions: Row["spans"][number][] = []
+        tiles.forEach((tile, index) => {
+          const number = copiedNumber(first + index)
+          const when = ` · ${tile.image.at.slice(11)}`
+          captions.push({ text: number, color: COPIED_COLOR, bold: true, action: () => input.paste(tile.image) }, { text: when.padEnd(TILE_COLUMNS - cells(number)), color: MUTED })
+        })
+        rows.push({ spans: captions }, { spans: [] })
+      }
+      return [...rows, { spans: [{ text: COPIES_TRASH, color: TRASH_COLOR, bold: true, action: () => input.clear() }] }]
     },
   }
 }
