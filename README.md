@@ -326,7 +326,8 @@ registering it: `pi -e <clone>/pi/index.ts`.
 Update as OpenCode's port (`git pull`, `bun install`, or 🔄 with a yellow `↓` after the version), then start Pi
 again. In Pi 🔄 always loads the extensions again: an update that cannot be taken (no network, a clone with
 changes) says why and the reload still runs, and packages that could not be installed are said with the
-`bun install` to run by hand. speedy keeps its own data for Pi in `~/.pi/speedy-code` (settings, audios, images, captures, the Foco
+`bun install` to run by hand. Pi clears its notices as it reloads, so either one is said again once the bar
+is back. speedy keeps its own data for Pi in `~/.pi/speedy-code` (settings, audios, images, captures, the Foco
 chosen), the same folder for `pi` and for Gentle Shell; `SPEEDY_PI_HOME` moves it.
 
 ### What differs from the other apps
