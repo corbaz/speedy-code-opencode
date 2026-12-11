@@ -24,7 +24,7 @@ import { BOLD, RESET, ansi } from "./paint"
 import { pointersOf } from "./pointer"
 import { PLUGIN_ROOT, appName, pythonPath } from "./env"
 import type { Shell } from "./shell"
-import { loadFocus, loadSettings, saveFocus, saveSettings } from "./store"
+import { isFocusHeld, loadFocus, loadSettings, saveFocus, saveSettings } from "./store"
 import { promptInsertion } from "../src/viewer"
 import { createViewers } from "./viewer"
 import { createVoice } from "./voice"
@@ -216,8 +216,21 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext): App {
   /** Foco as the conversation is drawn now: ctrl+o changes it too. */
   const focusNow = (): "on" | "off" => withPi(() => (ctx.ui.getToolsExpanded() ? "off" : "on"), "off")
   const setFocus = (focus: "on" | "off"): void => withPi(() => ctx.ui.setToolsExpanded(focus === "off"), undefined)
+  /** The choice kept, which a session starts with, and when this one started: see isFocusHeld. */
+  let keptFocus: "on" | "off" = "off"
+  let focusSince = 0
+  /** Puts the tools' view back to the choice kept, where another extension set it as the session started. */
+  const holdFocus = (): void => {
+    if (!isFocusHeld(focusSince, Date.now(), keptFocus, focusNow())) return
+    // Not while Pi draws: setting it draws again.
+    setTimeout(() => {
+      if (isBound && isFocusHeld(focusSince, Date.now(), keptFocus, focusNow())) setFocus(keptFocus)
+    }, 0)
+  }
   const pickFocus = (focus: "on" | "off"): void => {
     closeMenu()
+    keptFocus = focus
+    focusSince = 0
     setFocus(focus)
     try {
       saveFocus(focus)
@@ -604,6 +617,7 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext): App {
       debug(`widget up, pointer watched: ${unwatch !== undefined}`)
       return {
         render(width) {
+          holdFocus()
           barWidth = width
           view = barView(controlsNow(), width, { icons: settings.icons, flashed, origin: barColumn })
           status = settings.statusBar ? statusView(statusRuns(width), width) : undefined
@@ -667,7 +681,9 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext): App {
   }
   const start = (): void => {
     // The conversation is drawn as Foco was last chosen: Pi itself starts every session with the tools folded.
-    setFocus(loadFocus())
+    keptFocus = loadFocus()
+    focusSince = Date.now()
+    setFocus(keptFocus)
     startedMs = Date.now()
     readSession()
     askBranch()

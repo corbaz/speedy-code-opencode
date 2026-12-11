@@ -61,4 +61,17 @@ describe("the status line drawn", () => {
     expect(statusView(runs, 40).line.startsWith(" ".repeat(10))).toBe(true)
     expect(plainOf(statusView(runs, 9).line)).toBe("pi:v1.9.1")
   })
+
+  test("Pi started through a link (macOS: ~/.bun/bin/pi) is looked for where the link leads", () => {
+    const files: Record<string, string> = { "/opt/pi/package.json": JSON.stringify({ name: "@earendil-works/pi-coding-agent", version: "1.9.1" }) }
+    const read = (path: string) => files[path.replace(/\\/g, "/")]
+    const real = (path: string) => (path === "/home/ana/.bun/bin/pi" ? "/opt/pi/dist/bundle/cli.js" : path)
+    expect(piVersion("/home/ana/.bun/bin/pi", read, real)).toBe("1.9.1")
+    // A link that leads nowhere is read as it is: no version, and nothing thrown.
+    expect(
+      piVersion("/home/ana/.bun/bin/pi", read, () => {
+        throw new Error("gone")
+      }),
+    ).toBe("")
+  })
 })

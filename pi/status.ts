@@ -3,7 +3,7 @@
  * speedy's bar from what Pi knows of the session. Pi's own footer stays where it is, under both.
  */
 
-import { existsSync, readFileSync } from "node:fs"
+import { existsSync, readFileSync, realpathSync } from "node:fs"
 import { dirname, join } from "node:path"
 
 import { cells } from "../src/footer"
@@ -48,12 +48,26 @@ export function startedAt(entries: readonly unknown[]): number | undefined {
   return Number.isFinite(at) ? at : undefined
 }
 
+/** A path with its links followed; as it is where it cannot be. */
+function whereItLeads(path: string, real: (path: string) => string): string {
+  try {
+    return real(path)
+  } catch {
+    return path
+  }
+}
+
 /**
  * Pi's version, read from the package the running program is in: the folders above its script are looked in
- * for Pi's own package.json. Empty where it is not found (the line then opens without it).
+ * for Pi's own package.json. The script may be a link to it (macOS: ~/.bun/bin/pi), so it is looked for where
+ * the link leads. Empty where it is not found (the line then opens without it).
  */
-export function piVersion(script: string | undefined = process.argv[1], read: (path: string) => string | undefined = readIfThere): string {
-  let folder = script ? dirname(script) : ""
+export function piVersion(
+  script: string | undefined = process.argv[1],
+  read: (path: string) => string | undefined = readIfThere,
+  real: (path: string) => string = realpathSync,
+): string {
+  let folder = script ? dirname(whereItLeads(script, real)) : ""
   for (let up = 0; folder && up < 8; up++) {
     const found = read(join(folder, "package.json"))
     if (found) {

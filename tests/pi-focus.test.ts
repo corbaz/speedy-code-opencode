@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { focusMenu } from "../pi/menus"
-import { loadFocus, saveFocus } from "../pi/store"
+import { FOCUS_HOLD_MS, isFocusHeld, loadFocus, saveFocus } from "../pi/store"
 
 const textOf = (row: { spans: readonly { text: string }[] }) => row.spans.map((span) => span.text).join("")
 
@@ -46,5 +46,17 @@ describe("Foco in Pi", () => {
     } finally {
       rmSync(folder, { recursive: true, force: true })
     }
+  })
+
+  test("a session that has just started is put back to the choice kept; later, what changes it is the user's", () => {
+    // Another extension sets the tools' view as the session starts (Gentle Shell's folds it).
+    expect(isFocusHeld(1000, 1000 + 200, "off", "on")).toBe(true)
+    expect(isFocusHeld(1000, 1000 + FOCUS_HOLD_MS - 1, "on", "off")).toBe(true)
+    // As it was kept already, there is nothing to put back.
+    expect(isFocusHeld(1000, 1000 + 200, "off", "off")).toBe(false)
+    // ctrl+o, once the session is on its way, stands.
+    expect(isFocusHeld(1000, 1000 + FOCUS_HOLD_MS, "off", "on")).toBe(false)
+    // A choice made in the menu ends the hold: no start is given.
+    expect(isFocusHeld(0, 200, "off", "on")).toBe(false)
   })
 })

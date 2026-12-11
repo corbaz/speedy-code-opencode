@@ -53,3 +53,15 @@ export function saveFocus(focus: "on" | "off", file = FOCUS_FILE): void {
   mkdirSync(dirname(file), { recursive: true })
   writeFileSync(file, `${focus}\n`, "utf8")
 }
+
+/** How long after a session starts the tools' view is put back to the choice kept. */
+export const FOCUS_HOLD_MS = 3000
+
+/**
+ * Whether the tools' view is to be put back to the choice kept: only in the first moments of a session
+ * (`startedAt`, 0 once a choice was made in it), while something else shows. Other extensions set that view as
+ * a session starts (Gentle Shell's folds it), after speedy or before it; later, ctrl+o is the user's own.
+ */
+export function isFocusHeld(startedAt: number, now: number, kept: "on" | "off", shown: "on" | "off"): boolean {
+  return startedAt > 0 && now - startedAt < FOCUS_HOLD_MS && kept !== shown
+}
