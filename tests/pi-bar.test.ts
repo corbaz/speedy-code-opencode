@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import { cells, footerControls } from "../src/footer"
-import { MORE_ID, barView, hitAt, piControls, piText } from "../pi/bar"
+import { barView, hasModes, hitAt, MODE_COMMAND, MORE_ID, piControls, piText } from "../pi/bar"
 import { plainOf } from "../pi/paint"
 
 const INPUT = { narrator: true, speech: "idle", listening: "off", model: "glm-5.3", effort: "high", voice: "Victor", language: "ES" } as const
@@ -94,5 +94,12 @@ describe("the bar Pi draws under its editor", () => {
     // Right before Foco, as Claude Code's mode is.
     expect(controls.findIndex((one) => one.id === "mode") + 1).toBe(controls.findIndex((one) => one.id === "focus"))
     expect(controls.some((one) => one.text.includes("Agente"))).toBe(false)
+  })
+
+  test("the host has modes where Gentle's picker is among its commands: Gentle Shell, or Pi with Gentle as a package", () => {
+    expect(hasModes([{ name: "model" }, { name: "gentle:yolo" }, { name: "gentle:mode" }])).toBe(true)
+    expect(hasModes([{ name: "model" }, { name: "settings" }])).toBe(false)
+    expect(hasModes([])).toBe(false)
+    expect(MODE_COMMAND).toBe("gentle:yolo")
   })
 })

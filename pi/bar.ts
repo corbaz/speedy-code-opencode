@@ -13,6 +13,8 @@ export const MORE_ID = "more"
 
 /** What a click on Modo ▾ runs, where the host has permission modes. */
 export const MODE_ID = "mode"
+/** Gentle's own picker of the session's permissions: the command Modo ▾ runs. */
+export const MODE_COMMAND = "gentle:yolo"
 const MODE_TEXT = " Modo ▾ "
 const MODE_NAME = "modo de permisos"
 
@@ -37,6 +39,14 @@ const EMOJI_FORM = /([\u{1f5e3}\u{1f5d1}\u23f3\u2630])(?!\ufe0f)/gu
 /** `text` with every sign in the form Pi and the footer count alike. */
 export function piText(text: string): string {
   return text.replace(EMOJI_FORM, "$1\ufe0f")
+}
+
+/**
+ * Whether the host has permission modes to pick: where Gentle's picker is among its commands. Gentle Shell has
+ * it, and so does a Pi that loads Gentle as a package; plain Pi has none.
+ */
+export function hasModes(commands: readonly { readonly name: string }[]): boolean {
+  return commands.some((one) => one.name === MODE_COMMAND)
 }
 
 /**

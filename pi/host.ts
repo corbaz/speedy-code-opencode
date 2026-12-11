@@ -110,6 +110,8 @@ export interface PiContext {
 
 export interface PiApi {
   on(event: string, handler: (event: never, ctx: PiContext) => unknown): void
+  /** The slash commands this session has: Pi's own and its extensions'. */
+  getCommands(): ReadonlyArray<{ readonly name: string }>
   getThinkingLevel(): string
   setThinkingLevel(level: string): void
 }
