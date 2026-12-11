@@ -194,7 +194,7 @@ export function createExplorerPart(shell: Shell, viewers: Viewers, host: { name:
     return Math.max(3, room.right >= RAIL_LEAST ? room.over : room.clear)
   }
   const hide = (): void => {
-    view.blur()
+    view.hide()
     handle?.hide()
     handle = undefined
     width = 0
@@ -239,6 +239,8 @@ export function createExplorerPart(shell: Shell, viewers: Viewers, host: { name:
       if (!isOn && view.leave()) shell.redraw()
     },
     closeMenu() {
+      // Off the screen there is no menu to close: Escape is Pi's.
+      if (!handle) return false
       const had = view.closeMenu()
       if (had) shell.redraw()
       return had

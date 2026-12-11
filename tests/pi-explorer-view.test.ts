@@ -242,4 +242,14 @@ describe("the explorer's panel in Pi", () => {
     view.pointer(at("notas.txt", { type: "move", button: "none" }))
     expect(view.hovered).toBe("/notas.txt")
   })
+
+  test("a panel hidden with a row's menu open holds none: Escape is not taken for it afterwards", () => {
+    const { view, at } = panel()
+    view.pointer(at("foto.png", { button: "right" }))
+    expect(view.menu?.path).toBe("/home/foto.png")
+    view.hide()
+    expect(view.menu).toBeUndefined()
+    // closeMenu is what Escape asks: with nothing to close, the key goes on to Pi.
+    expect(view.closeMenu()).toBe(false)
+  })
 })

@@ -515,6 +515,15 @@ export class ExplorerView {
   }
 
   /**
+   * The panel goes off the screen: the field lets go of the keys, and a row's menu open on it closes with it.
+   * A menu left set would take the next Escape for itself, with nothing on the screen to close.
+   */
+  hide(): void {
+    this.blur()
+    this.menu = undefined
+  }
+
+  /**
    * A key, or a text pasted, while the field has the keys: Enter searches or goes to what it holds and gives
    * the keys back, Escape gives them back, the eraser takes the last sign, a text goes at the end. Whether the
    * key was the field's: every one is, while it types.
