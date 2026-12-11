@@ -1,0 +1,95 @@
+/**
+ * What this extension uses of Pi, as shapes of its own: Pi hands an extension its API, its context and its
+ * terminal renderer as objects, and maps `@earendil-works/*` imports to its own copies at run time. Nothing is
+ * imported from them here, so the tests and the type check run without Pi installed.
+ */
+
+export interface PiMouseEvent {
+  readonly type: "press" | "release" | "move" | "drag" | "click" | "wheel"
+  readonly button: "left" | "middle" | "right" | "none"
+  /** Cells from the component's own corner. */
+  readonly x: number
+  readonly y: number
+  /** Cells from the terminal's corner. */
+  readonly screenX: number
+  readonly screenY: number
+}
+
+export interface PiMouseResult {
+  readonly handled?: boolean
+  readonly render?: boolean
+}
+
+export interface PiComponent {
+  render(width: number): readonly string[]
+  handleInput?(data: string): void
+  handleMouse?(event: PiMouseEvent): PiMouseResult | undefined
+  invalidate(): void
+}
+
+export interface PiOverlayOptions {
+  readonly width?: number
+  readonly maxHeight?: number
+  readonly row?: number
+  readonly col?: number
+  readonly nonCapturing?: boolean
+}
+
+export interface PiOverlayHandle {
+  hide(): void
+  getBounds(): { row: number; col: number; width: number; height: number } | undefined
+}
+
+export interface PiTui {
+  readonly terminal: { readonly columns: number; readonly rows: number }
+  requestRender(force?: boolean): void
+  showOverlay(component: PiComponent, options?: PiOverlayOptions): PiOverlayHandle
+}
+
+export interface PiKeybindings {
+  matches(data: string, action: string): boolean
+}
+
+export type PiNotice = "info" | "warning" | "error"
+
+export interface PiUi {
+  notify(message: string, kind?: PiNotice): void
+  setWidget(
+    key: string,
+    content: readonly string[] | ((tui: PiTui, theme: unknown) => PiComponent) | undefined,
+    options?: { placement?: "aboveEditor" | "belowEditor" },
+  ): void
+  custom<T>(
+    factory: (tui: PiTui, theme: unknown, keybindings: PiKeybindings, done: (value: T) => void) => PiComponent,
+    options?: {
+      overlay?: boolean
+      overlayOptions?: PiOverlayOptions | (() => PiOverlayOptions)
+      onHandle?: (handle: PiOverlayHandle) => void
+    },
+  ): Promise<T>
+  getEditorText(): string
+  setEditorText(text: string): void
+  pasteToEditor(text: string): void
+  input(title: string, placeholder?: string): Promise<string | undefined>
+  confirm(title: string, message: string): Promise<boolean>
+}
+
+export interface PiModel {
+  readonly id: string
+  readonly name?: string
+  readonly provider?: string
+}
+
+export interface PiContext {
+  readonly mode: "tui" | "rpc" | "json" | "print"
+  readonly cwd: string
+  readonly ui: PiUi
+  readonly model?: PiModel
+  isIdle(): boolean
+  shutdown(): void
+}
+
+export interface PiApi {
+  on(event: string, handler: (event: never, ctx: PiContext) => unknown): void
+  getThinkingLevel(): string
+}
