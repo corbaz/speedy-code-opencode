@@ -19,8 +19,13 @@ export interface SetupCheck {
   readonly detail: string
 }
 
-/** The setup's steps that mean something in Pi: OpenCode's side panel is OpenCode's alone. */
-export const PI_SETUP_STEPS = SETUP_STEPS.filter(([name]) => name !== "sidebar")
+/**
+ * The setup's steps that mean something in Pi. OpenCode's side panel is OpenCode's alone; in its place, whether
+ * speedy is in the list of extensions of each home, Pi's and Gentle Shell's (setup/pi_extension.py).
+ */
+export const PI_SETUP_STEPS: ReadonlyArray<readonly [string, string]> = SETUP_STEPS.map((step) =>
+  step[0] === "sidebar" ? (["pi", "speedy-code en Pi y Gentle Shell"] as const) : step,
+)
 
 /**
  * The status line's parts Pi can fill. The plan's windows (5 hours, the week, the month) are told by no call of

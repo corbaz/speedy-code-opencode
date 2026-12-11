@@ -120,12 +120,24 @@ export function createConfig(shell: Shell, host: ConfigHost): Config {
     setCheck("mics", mics.length > 0 ? { state: "ok", detail: `${mics.length} conectado(s)` } : { state: "fail", detail: hasPackages ? "ninguno conectado" : "se buscan al instalar" })
     const voices = hasPackages ? parseVoices((await run([python, "-m", "edge_tts", "--list-voices"])).stdout) : []
     setCheck("voices", voices.length > 0 ? { state: "ok", detail: `${voices.length} voces` } : { state: "fail", detail: "sin conexión" })
+    setCheck("pi", checkOf((await script("pi_extension.py", "--check")).stdout.trim()))
     setCheck("font", checkOf((await script("nerd_font.py", "--check")).stdout.trim()))
     setCheck("fonts", checkOf((await script("terminal_font.py", "--check")).stdout.trim()))
     // What speedy uses beside its own Python, as extras.py finds it. The other machines are tried by the setup
     // alone: that goes over the network.
     for (const name of ["ffmpeg", "git", "bun", "access"]) setCheck(name, checkOf((await script("extras.py", name)).stdout.trim()))
     setCheck("groq", process.env.GROQ_API_KEY ? { state: "ok", detail: "presente" } : { state: "fail", detail: "falta GROQ_API_KEY" })
+  }
+
+  /**
+   * speedy in the list of extensions of each home, Pi's and Gentle Shell's: the one this session was not
+   * started from gets it too. Desinstalar leaves it there: ⚙ is how what it removed comes back.
+   */
+  const register = async (): Promise<void> => {
+    setCheck("pi", { state: "working", detail: "Registrando speedy-code en Pi y Gentle Shell" })
+    const result = await run([pythonPath(), join(root, "setup", "pi_extension.py")], { PYTHONIOENCODING: "utf-8" })
+    const said = result.stdout.trim()
+    setCheck("pi", result.code === 0 ? { state: "ok", detail: said } : { state: "fail", detail: said || "no pude registrarlo" })
   }
 
   /** When Desinstalar was pressed a first time: a second press within ten seconds is what removes. */
@@ -183,7 +195,8 @@ export function createConfig(shell: Shell, host: ConfigHost): Config {
         shell.say(`no pude correr el instalador: ${error.message}`, "error")
         finish()
       })
-      child.on("exit", finish)
+      // The installer made the Python the registration runs with.
+      child.on("exit", () => (what === "remove" || isStopped ? finish() : void register().then(finish, finish)))
     } catch (error) {
       shell.say(`no pude correr el instalador: ${error instanceof Error ? error.message : String(error)}`, "error")
       finish()

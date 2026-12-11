@@ -53,6 +53,9 @@ describe("the settings menu", () => {
     const said: string[] = []
     const rows = settingsMenu(() => input({ tab: "setup", checks: { uv: { state: "ok", detail: "listo" }, model: { state: "fail", detail: "falta" } }, setupLog: ["bajando"] }, said)).build(160)
     expect(PI_SETUP_STEPS.some(([name]) => name === "sidebar")).toBe(false)
+    // Where OpenCode hides its side panel, Pi says whether speedy is in each home's list of extensions.
+    expect(PI_SETUP_STEPS.find(([name]) => name === "pi")?.[1]).toBe("speedy-code en Pi y Gentle Shell")
+    expect(PI_SETUP_STEPS.findIndex(([name]) => name === "pi")).toBe(PI_SETUP_STEPS.findIndex(([name]) => name === "voices") + 1)
     expect(rows.filter((row) => /^ [·…✔✘] /.test(line(row))).length).toBe(PI_SETUP_STEPS.length)
     expect(line(rows[2] as never)).toMatch(/^ ✔  uv, el administrador de Python\s+listo$/)
     expect(rows.some((row) => /^ ✘  Modelo de dictado.*falta$/.test(line(row)))).toBe(true)
