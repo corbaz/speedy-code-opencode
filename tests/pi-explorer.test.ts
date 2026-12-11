@@ -45,5 +45,8 @@ describe("where the explorer's panel stands in Pi", () => {
     expect(workInCommand("linux", "/tmp/it's $(touch x) `y` \"z\"", "pi")).toBe("cd '/tmp/it'\\''s $(touch x) `y` \"z\"' && pi")
     expect(workInCommand("win32", "C:/Users/ana/mis docs", "gentle-shell")).toBe("cd 'C:\\Users\\ana\\mis docs'; gentle-shell")
     expect(workInCommand("win32", "C:/a/it's $(x)", "pi")).toBe("cd 'C:\\a\\it''s $(x)'; pi")
+    // PowerShell ends a single-quoted text at a typographic quote too (‘ ’ ‚ ‛): each is doubled, as ' is.
+    expect(workInCommand("win32", "C:/a/d’; calc; ‘b ‚c ‛d", "pi")).toBe("cd 'C:\\a\\d’’; calc; ‘‘b ‚‚c ‛‛d'; pi")
+    expect(workInCommand("darwin", "/a/d’; calc; ‘b", "pi")).toBe("cd '/a/d’; calc; ‘b' && pi")
   })
 })

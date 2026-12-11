@@ -73,10 +73,11 @@ export interface ExplorerPart {
 
 /**
  * The line 📍 copies: go to a folder and open the host there. The folder is taken as it is named: between
- * single quotes nothing in it (`$( )`, a backtick, a quote) is run by the shell it is pasted into.
+ * single quotes nothing in it (`$( )`, a backtick, a quote) is run by the shell it is pasted into. PowerShell
+ * ends such a text at a typographic quote too (‘ ’ ‚ ‛), so each of those is doubled as `'` is.
  */
 export function workInCommand(platform: NodeJS.Platform, path: string, hostCommand: string): string {
-  if (platform === "win32") return `cd '${path.replace(/\//g, "\\").replace(/'/g, "''")}'; ${hostCommand}`
+  if (platform === "win32") return `cd '${path.replace(/\//g, "\\").replace(/['\u2018\u2019\u201a\u201b]/g, "$&$&")}'; ${hostCommand}`
   return `cd '${path.replace(/'/g, "'\\''")}' && ${hostCommand}`
 }
 
