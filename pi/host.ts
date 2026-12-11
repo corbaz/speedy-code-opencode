@@ -85,11 +85,14 @@ export interface PiContext {
   readonly cwd: string
   readonly ui: PiUi
   readonly model?: PiModel
+  readonly sessionManager: { getBranch(): ReadonlyArray<{ readonly type?: string; readonly message?: unknown }> }
   isIdle(): boolean
   shutdown(): void
+  compact(options?: { onComplete?: () => void; onError?: (error: Error) => void }): void
 }
 
 export interface PiApi {
   on(event: string, handler: (event: never, ctx: PiContext) => unknown): void
   getThinkingLevel(): string
+  setThinkingLevel(level: string): void
 }

@@ -20,4 +20,5 @@ export default function speedyCode(pi: PiApi): void {
     app = undefined
   })
   for (const event of ["model_select", "thinking_level_select"]) pi.on(event, () => app?.refresh())
+  pi.on("message_end", (event: never) => app?.heard((event as { message?: unknown }).message))
 }

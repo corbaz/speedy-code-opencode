@@ -16,10 +16,12 @@ export const FLASH_COLOR = "#51cf66"
 
 /** What Pi calls differently from OpenCode: the names above the controls and in ⋯. */
 const PI_NAMES: Readonly<Record<string, string>> = {
+  // Pi's own selection is copied by Pi as it is made: 📋 takes the answer.
+  copy: "copiar la última respuesta",
   config: "configuración de Pi",
   reload: "recargar Pi",
 }
-const PI_SIGNS: Readonly<Record<string, string>> = { config: "🔧", reload: "🔄" }
+const PI_SIGNS: Readonly<Record<string, string>> = { copy: "📋", config: "🔧", reload: "🔄" }
 
 /**
  * The signs Pi counts a different width for than the footer does (`cells`): each takes its emoji form, which

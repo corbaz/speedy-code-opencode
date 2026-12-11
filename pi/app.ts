@@ -11,9 +11,13 @@ import { sep } from "node:path"
 import { LABEL_FILL, LABEL_TEXT, cells, folderLabel, footerControls, type FooterControl, type SpeechState } from "../src/footer"
 import { iconText } from "../src/icons"
 import { LANGUAGES, voiceFor, voiceShortName, type SpeedySettings } from "../src/settings"
+import { plain } from "../src/narration"
+import { readClipboard, writeClipboard } from "../src/system"
+import { answerText } from "./answer"
 import { MORE_ID, barView, controlAt, hitAt, piControls, type BarView } from "./bar"
 import type { PiApi, PiComponent, PiContext, PiKeybindings, PiOverlayHandle, PiTui } from "./host"
 import { MUTED, MenuView, TEXT, type MenuSpec, type Row } from "./menu"
+import { effortMenu } from "./menus"
 import { BOLD, RESET, ansi } from "./paint"
 import { pointersOf } from "./pointer"
 import { loadSettings, saveSettings } from "./store"
@@ -62,8 +66,16 @@ function watchPointer(host: PiTui, listener: (data: string) => void): (() => voi
   return () => listeners.delete(mine)
 }
 
+/** The prompt's text kept across a command that starts another session (/new, /resume, /reload): put back there. */
+const DRAFT = Symbol.for("speedy-code.pi.draft")
+const kept = globalThis as unknown as Record<symbol, string | undefined>
+
+const ENTER = "\r"
+
 export interface App {
   stop(): void
+  /** A message ended: the assistant's is the answer 📋 copies and ⏵ reads again. */
+  heard(message: unknown): void
   /** The model or the thinking level changed: the bar says the new one. */
   refresh(): void
 }
@@ -243,10 +255,112 @@ export function startApp(pi: PiApi, ctx: PiContext): App {
     },
   })
 
+  // ---- Pi's prompt and Pi's own commands
+
+  /** Keys to Pi, as typed: the way to what Pi gives no call for (its Enter, its own slash commands). */
+  const press = (keys: string): void => {
+    process.stdin.emit("data", keys)
+  }
+
+  /**
+   * A command of Pi's own (`/model`, `/new`), run as typed: Pi runs them only from its prompt. What was written
+   * there is kept and put back: at once when the session stays, in the next session when the command starts one.
+   */
+  const hostCommand = (text: string, startsSession = false): void => {
+    closeMenu()
+    const draft = ctx.ui.getEditorText()
+    ctx.ui.setEditorText(text)
+    if (draft && startsSession) kept[DRAFT] = draft
+    press(ENTER)
+    if (draft && !startsSession) setTimeout(() => putBack(draft), 50)
+  }
+  /** The kept text back in the prompt, once Pi's prompt is empty again (its panel, if any, takes the keys meanwhile). */
+  const putBack = (draft: string, tries = 40): void => {
+    if (isStopped) return
+    try {
+      if (ctx.ui.getEditorText() === "") ctx.ui.setEditorText(draft)
+      else if (tries > 0) setTimeout(() => putBack(draft, tries - 1), 50)
+    } catch {
+      // The session ended meanwhile: its prompt is gone.
+    }
+  }
+  if (kept[DRAFT]) {
+    const draft = kept[DRAFT]
+    kept[DRAFT] = undefined
+    setTimeout(() => putBack(draft), 100)
+  }
+
+  // ---- The answer
+
+  let answer = ""
+  /** The last answer: the one heard as it ended, else the last one of the session opened (a resumed one). */
+  const lastAnswer = (): string => {
+    if (answer) return answer
+    try {
+      const entries = ctx.sessionManager.getBranch()
+      for (let index = entries.length - 1; index >= 0; index--) {
+        const text = answerText(entries[index]?.message)
+        if (text) return text
+      }
+    } catch {
+      // No session to read: no answer.
+    }
+    return ""
+  }
+
+  const copyAnswer = async (): Promise<void> => {
+    const text = plain(lastAnswer()).trim()
+    if (!text) return say("no hay respuesta para copiar")
+    if (await writeClipboard(text)) say("respuesta copiada")
+    else say("no pude copiar al portapapeles", "error")
+  }
+
+  const pasteText = async (): Promise<void> => {
+    const text = await readClipboard()
+    if (!text) return say("no hay texto en el portapapeles")
+    ctx.ui.pasteToEditor(text)
+  }
+
+  const pickEffort = (level: string): void => {
+    closeMenu()
+    pi.setThinkingLevel(level)
+    const now = pi.getThinkingLevel()
+    if (now !== level) say(`este modelo no admite ${level}: quedó en ${now}`, "warning")
+    redraw()
+  }
+
   // ---- What each control does
 
   const run = (id: string): void => {
-    if (id === MORE_ID) return openMenu(moreMenu())
+    switch (id) {
+      case MORE_ID:
+        return openMenu(moreMenu())
+      case "copy":
+        return void copyAnswer()
+      case "paste":
+        return void pasteText()
+      case "clear":
+        return ctx.ui.setEditorText("")
+      case "send":
+        return press(ENTER)
+      case "model":
+        return hostCommand("/model")
+      case "effort":
+        return openMenu(effortMenu({ current: pi.getThinkingLevel(), pick: pickEffort }))
+      case "config":
+        return hostCommand("/settings")
+      case "sessions":
+        return hostCommand("/resume", true)
+      case "new":
+        return hostCommand("/new", true)
+      case "reload":
+        return hostCommand("/reload", true)
+      case "compact":
+        return ctx.compact({ onError: (error) => say(`no pude compactar: ${error.message}`, "error") })
+      case "exit":
+        closeMenu()
+        return ctx.shutdown()
+    }
     say(`${id}: todavía no está en Pi (rama pi en construcción)`, "warning")
   }
 
@@ -323,5 +437,9 @@ export function startApp(pi: PiApi, ctx: PiContext): App {
       ctx.ui.setWidget(WIDGET, undefined)
     },
     refresh: redraw,
+    heard(message) {
+      const text = answerText(message)
+      if (text) answer = text
+    },
   }
 }

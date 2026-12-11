@@ -18,6 +18,7 @@ describe("the bar Pi draws under its editor", () => {
     expect(config?.tip).toBe("Configuración de Pi")
     expect(config?.panel).toBe(" 🔧 Configuración de Pi ")
     expect(controls.find((one) => one.name === "reload")?.tip).toBe("Recargar Pi")
+    expect(controls.find((one) => one.name === "copy")?.tip).toBe("Copiar la Última Respuesta")
   })
 
   test("is one line centered in the width, each control clickable on its own cells", () => {
