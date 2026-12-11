@@ -4,6 +4,7 @@
  */
 
 import type { SpeedySettings } from "../src/settings"
+import type { PiComponent, PiOverlayHandle, PiOverlayOptions } from "./host"
 import type { MenuSpec } from "./menu"
 
 export interface Shell {
@@ -32,4 +33,12 @@ export interface Shell {
   readonly type: (keys: string) => void
   /** Puts a text into the prompt at its cursor, after `separator` when something is written before it. */
   readonly insert: (text: string, separator: " " | "\n") => void
+  /**
+   * The screen: its cells and its rows, the rows over speedy's own (the status line and the bar), how many of
+   * those are over Pi's prompt too, and the cells at the right of the bar's own columns: the host's side rail,
+   * where it draws one.
+   */
+  readonly room: () => { readonly columns: number; readonly rows: number; readonly over: number; readonly clear: number; readonly right: number }
+  /** Lays a component over the screen until its handle hides it; nothing between sessions. */
+  readonly layer: (component: PiComponent, options: PiOverlayOptions) => PiOverlayHandle | undefined
 }

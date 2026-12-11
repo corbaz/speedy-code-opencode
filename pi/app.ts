@@ -31,6 +31,7 @@ import { createVoice } from "./voice"
 import { createEar } from "./ear"
 import { createCopies } from "./copies"
 import { createConfig } from "./config"
+import { createExplorerPart, promptTop } from "./explorer"
 import { PI_NOTES, lastUsage, linkAt, piVersion, startedAt, statusView, usageOf, type StatusView, type Usage } from "./status"
 
 /** How long a control stays green after its click. */
@@ -61,16 +62,17 @@ const debug = (what: string): void => {
  * The list is the renderer's own, not part of its API: where it is not there, nothing is watched (undefined),
  * and the bar does without (a name comes down by itself, a menu closes with Esc, ✕ or its control).
  */
-function watchPointer(host: PiTui, listener: (data: string) => void): (() => void) | undefined {
+function watchPointer(host: PiTui, listener: (data: string) => boolean): (() => void) | undefined {
   const listeners = (host as unknown as { inputListeners?: unknown }).inputListeners
   if (!(listeners instanceof Set)) return undefined
-  const mine = (data: string): undefined => {
+  // What the listener says it took (a key that closed something of speedy's) never reaches Pi.
+  const mine = (data: string): { consume: true } | undefined => {
     try {
-      listener(data)
+      return listener(data) ? { consume: true } : undefined
     } catch {
       // A reader that fails takes nothing from Pi.
+      return undefined
     }
-    return undefined
   }
   const others = [...listeners]
   listeners.clear()
@@ -134,6 +136,8 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext): App {
   let startedMs = Date.now()
   /** The bar's line on the screen, and the column it starts at, as the pointer last told them. */
   let barRow: number | undefined
+  /** The screen's rows when the pointer told the bar's row. */
+  let barRows = 0
   let barColumn = 0
   /** The cells Pi gives the bar: all the window's, or what Gentle Shell's side panel leaves. */
   let barWidth = 0
@@ -258,6 +262,14 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext): App {
     tipTimer = unwatch ? undefined : setTimeout(hideTip, TIP_MS)
   }
 
+  // The rows over speedy's own: the status line, where it is drawn, is the first of them. The bar keeps its
+  // place from the screen's last row, so a screen that changed size since the pointer told the bar's row moves it too.
+  const rowsOver = (): number => {
+    const rows = tui?.terminal.rows
+    const bar = barRow === undefined ? (rows === undefined ? 20 : rows - 1 - ROWS_UNDER_BAR) : barRow + (rows === undefined ? 0 : rows - barRows)
+    return bar - (status ? 1 : 0)
+  }
+
   // ---- The menus
 
   let menu: { view: MenuView; close: () => void; handle?: PiOverlayHandle } | undefined
@@ -269,8 +281,6 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext): App {
     closeMenu()
     hideTip()
     const shown = new MenuView(spec)
-    // The rows over speedy's own: the status line, where it is drawn, is the first of them.
-    const rowsOver = (): number => (barRow ?? (tui ? tui.terminal.rows - 1 - ROWS_UNDER_BAR : 20)) - (status ? 1 : 0)
     // Over the bar's own columns, centered on them (beside Gentle Shell's side panel, not over it), its last line
     // right above the bar however many rows it has: held from below, it grows upward as its rows come.
     const place = () => {
@@ -438,14 +448,20 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext): App {
     branch: () => branch,
     type: press,
     insert: (text, separator) => prompt.paste(promptInsertion(prompt.text(), text, separator)),
+    room: () => {
+      const columns = tui?.terminal.columns ?? 100
+      const over = Math.max(0, rowsOver())
+      return { columns, rows: tui?.terminal.rows ?? over, over, clear: promptTop(tui?.getScreenLines?.() ?? [], over), right: barWidth ? Math.max(0, columns - barColumn - barWidth) : 0 }
+    },
+    layer: (component, options) => tui?.showOverlay(component, options),
   }
   let onPopupState: (state: SpeechState) => void = () => {}
   const viewers = createViewers(shell, (state) => onPopupState(state))
   const voice = createVoice(shell, viewers, { set: (listener) => void (onPopupState = listener) })
   const ear = createEar(shell, voice)
-  // What is known of a file, in a dialog over the popups: the explorer's own, once it is here.
-  let fileInfo: (path: string) => void = () => say("la información de archivos llega con el explorador")
-  const copies = createCopies(shell, viewers, (path) => fileInfo(path))
+  const explorer = createExplorerPart(shell, viewers, { name: appName(), command: process.env.GENTLE_PI_AGENT_HOME ? "gentle-shell" : "pi" })
+  // What is known of a file, in a dialog over the popups: the explorer's own.
+  const copies = createCopies(shell, viewers, (path) => explorer.info(path))
   const config = createConfig(shell, {
     name: appName(),
     settings: () => hostCommand("/settings"),
@@ -461,7 +477,11 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext): App {
   // ---- What each control does
 
   const run = (id: string): void => {
+    // 📋 and 📥 of the explorer go one right after the other: a control of the bar lets go of what 📋 took.
+    explorer.dropClip()
     switch (id) {
+      case "place":
+        return void explorer.toggle()
       case MORE_ID:
         return openMenu(moreMenu())
       case "copy":
@@ -535,14 +555,18 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext): App {
 
   // The pointer anywhere: off the bar's line a control's name comes down, and a press away from an open menu
   // and from the bar closes the menu. Nothing is taken from Pi.
-  const onPointers = (data: string): void => {
+  const onPointers = (data: string): boolean => {
+    // Escape with a row's menu of the explorer open closes it, and is not Pi's: it would stop the agent.
+    if (data === "\x1b" && explorer.closeMenu()) return true
     for (const pointer of pointersOf(data)) {
+      explorer.pointerAt(pointer.x, pointer.y)
       if (pointer.y !== barRow) hideTip()
       if (pointer.kind !== "press" || !menu || pointer.y === barRow) continue
       const bounds = menu.handle?.getBounds()
       const isInside = bounds !== undefined && pointer.y >= bounds.row && pointer.y < bounds.row + bounds.height && pointer.x >= bounds.col && pointer.x < bounds.col + bounds.width
       if (!isInside) closeMenu()
     }
+    return false
   }
   // ---- The bar: a widget under the editor
 
@@ -564,6 +588,7 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext): App {
           // The status line, where it is drawn, is the widget's first row: the controls are the one under it.
           const controlsY = status ? 1 : 0
           barRow = event.screenY - event.y + controlsY
+          barRows = host.terminal.rows
           barColumn = event.screenX - event.x
           if (!view) return undefined
           if (event.y !== controlsY) {
@@ -608,6 +633,7 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext): App {
     unwatch = undefined
     hideTip()
     closeMenu()
+    explorer.unbind()
     withPi(() => ctx.ui.setWidget(WIDGET, undefined), undefined)
     isBound = false
     tui = undefined
@@ -635,6 +661,7 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext): App {
       branch = ""
       answer = ""
       start()
+      explorer.bind()
     },
     unbind,
     stop() {
@@ -643,6 +670,7 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext): App {
       isStopped = true
       void voice.stop()
       copies.stop()
+      explorer.stop()
       config.stop()
       viewers.closeAll()
     },

@@ -34,7 +34,8 @@ import { openLink, readClipboard, run, writeClipboard } from "./system"
 import { FOCUS_TARGET, cliConfigPath, cyclesTo, focusOf, verbosityOf, type Focus, type Verbosity } from "./focus"
 import { shotCommand, shotName, shotSaid, shotTold } from "./shot"
 import { createViewerReader, isInDraft, mediaSaid, popupCheckCommand, popupKind, popupPaste, promptInsertion, viewerCommand, type ViewerScript } from "./viewer"
-import { EMPTY_EXPLORER, createExplorer, infoRows, slashed, type ExplorerIO, type ExplorerState } from "./explorer"
+import { EMPTY_EXPLORER, createExplorer, infoRows, slashed, type ExplorerState } from "./explorer"
+import { explorerIO as explorerIO_of } from "./explorer-io"
 import { remoteAnswer, remoteCommand, withRemotes } from "./remote"
 import { EXPLORER_PANEL, ExplorerPanel, type ExplorerPanelApi } from "./explorer-panel"
 import { behindOrigin, takeUpdate, type Git } from "./update"
@@ -1843,150 +1844,26 @@ export default Plugin.define({
     let hiddenNow: readonly FooterControl[] = []
 
     // Every control the footer draws runs the same thing its command runs.
-    // Opens a folder in the system's file manager, its window in front: see folderCommand.
-    const openFolder = (folder: string): void => {
-      const { argv, env } = folderCommand(process.platform, folder, PLUGIN_ROOT)
-      try {
-        // Not detached: Windows PowerShell started with no console at all ends at once, its script unread.
-        const child = spawn(argv[0] as string, argv.slice(1), {
-          stdio: "ignore",
-          windowsHide: true,
-          env: { ...process.env, ...env },
-        })
-        child.on("error", () => {})
-        child.unref()
-      } catch {
-        // No file manager to run: nothing opens.
-      }
-    }
-    // When the folder after the exit was last opened: see opensFolder.
-    let folderOpened = 0
-    /** The session's folder in the system's file manager, once per pause however often it is asked. */
-    const openSystemFolder = (folder: string): void => {
-      if (!opensFolder(folderOpened, Date.now())) return
-      folderOpened = Date.now()
-      openFolder(folder)
-    }
-
     // The explorer the folder after the exit opens beside the chat, in the host's side panel.
     const [explorerState, setExplorerState] = createSignal<ExplorerState>(EMPTY_EXPLORER)
-    // A program that says lines until it ends: each whole line is heard, and what is given back stops it.
-    const spawnLines = (command: { argv: string[]; env: Record<string, string> }, onLine: (line: string) => void, onEnd: () => void) => {
-      try {
-        const child = spawn(command.argv[0] as string, command.argv.slice(1), {
-          env: { ...process.env, ...command.env },
-          stdio: ["ignore", "pipe", "ignore"],
-          windowsHide: true,
-        })
-        // What it says comes in pieces: a line is heard once it is whole.
-        let pending = ""
-        child.stdout?.setEncoding("utf8")
-        child.stdout?.on("data", (chunk: string) => {
-          pending += chunk
-          const lines = pending.split(/\r?\n/)
-          pending = lines.pop() ?? ""
-          for (const line of lines) onLine(line)
-        })
-        child.on("error", onEnd)
-        child.on("close", onEnd)
-        return () => {
-          try {
-            child.kill()
-          } catch {
-            // Already gone.
-          }
-        }
-      } catch {
-        onEnd()
-        return () => {}
-      }
-    }
-    // The file the filter's search running is held by.
-    let findPause = ""
-    let findCount = 0
-    const ownExplorerIO: ExplorerIO = {
-      list: async (path) =>
-        (await readdir(path, { withFileTypes: true })).map((entry) => ({
-          name: entry.name,
-          kind: entry.isDirectory() ? "dir" : entry.isFile() ? "file" : "other",
-          isLink: entry.isSymbolicLink(),
-        })),
-      isDir: async (path) => (await stat(path)).isDirectory(),
-      openFolder: openSystemFolder,
+    // The explorer's hands (src/explorer-io.ts): this machine's files and the other machines', with what is
+    // OpenCode's own told to it: the viewer's popup, the prompt, the toasts.
+    const explorerIO = explorerIO_of({
+      root: PLUGIN_ROOT,
+      python: pythonPath,
       view: (path, onShown, onViewing, onClosed, among, onInfo) => viewFile(path, "view_file.ps1", "no pude abrir el archivo", "", onShown, "", onViewing, onClosed, undefined, among, onInfo),
-      copyFile: async (native) => {
-        const command = fileCopyCommand(process.platform, native)
-        return command !== undefined && (await run(command.argv, command.env)).stdout.trim() === "copied"
-      },
       copyText: async (text) => (await writeClipboard(text)) || (context.renderer?.copyToClipboardOSC52?.(text) ?? false),
-      // A file's mention never goes through the clipboard: it holds the file 📋 just put there.
-      // 📋 and 🔗 put a file's mention or path into the prompt once, however many times they are pressed.
-      insert: async (text, separator) => {
-        if (!isInDraft(promptField()?.plainText ?? "", text)) await insertInPrompt(text, separator, false)
-      },
-      ask: async (mode, native, kind, into, offered, isCopyOnly, info) => {
-        tellPlace()
-        const command = dialogCommand(process.platform, mode, native, PLUGIN_ROOT, kind, pythonPath(), into, offered, isCopyOnly, info)
-        return command ? dialogAnswer((await run(command.argv, command.env)).stdout) : "cancel"
-      },
-      info: async (native, isBrief) => {
-        const command = infoCommand(native, PLUGIN_ROOT, pythonPath(), isBrief)
-        return infoRows(remoteAnswer((await run(command.argv, command.env)).stdout))
-      },
+      draft: () => promptField()?.plainText ?? "",
+      insert: (text, separator) => insertInPrompt(text, separator, false),
       // What ℹ's Copiar took stands apart in the prompt, as a popup's Copiar puts it.
       putApart: async (text) => {
         const field = promptField()
         if (field?.insertText) field.insertText(popupPaste(text))
         else await typeIntoPrompt(popupPaste(text))
       },
-      paste: async (verb, native, target) => {
-        const command = pasteCommand(verb, native, target, PLUGIN_ROOT, pythonPath())
-        return (await run(command.argv, command.env)).stdout.trim() === "done"
-      },
-      rename: async (native, name, target) => {
-        const command = renameCommand(process.platform, native, name, target)
-        return (await run(command.argv, command.env)).stdout.trim() === "renamed"
-      },
-      mkdir: async (target) => {
-        const command = mkdirCommand(process.platform, target)
-        return (await run(command.argv, command.env)).stdout.trim() === "made"
-      },
-      trash: async (native) => {
-        const command = trashCommand(process.platform, native)
-        return command !== undefined && (await run(command.argv, command.env)).stdout.trim() === "deleted"
-      },
-      exists: (native) => stat(native).then(
-        () => true,
-        () => false,
-      ),
       toast: (message, isError) => toast(message, isError ? "error" : "info"),
-      wait: (ms) => new Promise((done) => setTimeout(done, ms)),
-      // Each search has a file of its own it is held by: `1` in it, and it waits where it is.
-      find: (ask, onLine, onEnd) => {
-        findPause = join(tmpdir(), `speedy-find-${Date.now().toString(36)}-${process.pid}-${++findCount}.pause`)
-        return spawnLines(findCommand(ask, PLUGIN_ROOT, pythonPath(), findPause), onLine, onEnd)
-      },
-      hold: (isHeld) => {
-        if (findPause) void writeFile(findPause, isHeld ? "1" : "0").catch(() => undefined)
-      },
-    }
-    // The other machines' disks, reached by ssh: the engine's remote.py asks them.
-    const explorerIO = withRemotes(
-      ownExplorerIO,
-      {
-        ask: async (mode, host, path) => {
-          const command = remoteCommand(mode, PLUGIN_ROOT, pythonPath(), { SPEEDY_HOST: host, SPEEDY_PATH: path })
-          return remoteAnswer((await run(command.argv, command.env)).stdout)
-        },
-        run: async (mode, env) => {
-          const command = remoteCommand(mode, PLUGIN_ROOT, pythonPath(), env)
-          return remoteAnswer((await run(command.argv, { ...command.env, PYTHONIOENCODING: "utf-8" })).stdout)
-        },
-        find: (host, pattern, most, token, onLine, onEnd) =>
-          spawnLines(remoteCommand("find", PLUGIN_ROOT, pythonPath(), { SPEEDY_HOST: host, SPEEDY_PATTERN: pattern, SPEEDY_MOST: String(most), SPEEDY_TOKEN: token }), onLine, onEnd),
-      },
-      process.platform,
-    )
+      tellPlace,
+    })
     const explorer = createExplorer(explorerIO, process.platform, (state) => setExplorerState(() => state))
 
     // The explorer on the home screen, where the host has no side panel: drawn by the mod at the right,

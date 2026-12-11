@@ -13,6 +13,9 @@ export interface PiMouseEvent {
   /** Cells from the terminal's corner. */
   readonly screenX: number
   readonly screenY: number
+  readonly ctrl?: boolean
+  /** Lines the wheel moved: negative, up. */
+  readonly wheelDelta?: number
 }
 
 export interface PiMouseResult {
@@ -40,6 +43,10 @@ export interface PiOverlayOptions {
 
 export interface PiOverlayHandle {
   hide(): void
+  /** Gives the overlay's component the keys, and gives them back to what had them. */
+  focus(): void
+  unfocus(): void
+  isFocused(): boolean
   getBounds(): { row: number; col: number; width: number; height: number } | undefined
 }
 
@@ -47,6 +54,8 @@ export interface PiTui {
   readonly terminal: { readonly columns: number; readonly rows: number }
   requestRender(force?: boolean): void
   showOverlay(component: PiComponent, options?: PiOverlayOptions): PiOverlayHandle
+  /** The lines of the last frame drawn, one per row of the terminal: the fullscreen renderer's own. */
+  getScreenLines?(): string[]
 }
 
 export interface PiKeybindings {

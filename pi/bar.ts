@@ -27,7 +27,7 @@ const PI_SIGNS: Readonly<Record<string, string>> = { copy: "📋", config: "🔧
  * The signs Pi counts a different width for than the footer does (`cells`): each takes its emoji form, which
  * both count as two cells. Pi refuses a line wider than it was given, by its own count, so the two must agree.
  */
-const EMOJI_FORM = /([\u{1f5e3}\u23f3\u2630])(?!\ufe0f)/gu
+const EMOJI_FORM = /([\u{1f5e3}\u{1f5d1}\u23f3\u2630])(?!\ufe0f)/gu
 
 /** `text` with every sign in the form Pi and the footer count alike. */
 export function piText(text: string): string {
