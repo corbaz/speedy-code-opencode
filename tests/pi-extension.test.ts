@@ -111,4 +111,37 @@ describe.skipIf(!python)("speedy-code registered in Pi and in Gentle Shell", () 
       await rm(at.folder, { recursive: true, force: true })
     }
   })
+
+  test("the copy is the file as it was before speedy's entry: --remove and a change of clone do not write over it", async () => {
+    const pi = { theme: "dark" }
+    const at = await homes(pi, { extensions: ["C:\\old\\speedy-code\\pi\\index.ts"] })
+    const copy = (home: string) => join(home, "settings.json.speedy.bak")
+    try {
+      expect((await at.run()).code).toBe(0)
+      expect(JSON.parse(await readFile(copy(at.piHome), "utf8"))).toEqual(pi)
+      // Gentle Shell's file already held speedy's entry, from another clone: it is not the file as it was.
+      expect(existsSync(copy(at.gentleHome))).toBe(false)
+      expect(await at.run("--remove")).toEqual({ out: "Pi: quitado, Gentle Shell: quitado", code: 0 })
+      expect(JSON.parse(await readFile(copy(at.piHome), "utf8"))).toEqual(pi)
+      expect(existsSync(copy(at.gentleHome))).toBe(false)
+    } finally {
+      await rm(at.folder, { recursive: true, force: true })
+    }
+  })
+
+  test("an argument it does not know, or one without its value, writes nothing and ends in 2", async () => {
+    const pi = { theme: "dark" }
+    const at = await homes(pi, "absent")
+    try {
+      // A slip of --check must not register.
+      expect(await at.run("--chek")).toEqual({ out: "fail argumento desconocido: --chek", code: 2 })
+      expect(await at.run("--home")).toEqual({ out: "fail --home necesita un valor", code: 2 })
+      expect(await at.run("--home", "Pi")).toEqual({ out: "fail --home necesita <nombre>=<carpeta>", code: 2 })
+      expect(await at.run("--check", "--remove")).toEqual({ out: "fail --check y --remove no van juntos", code: 2 })
+      expect(await at.read(at.piHome)).toEqual(pi)
+      expect(existsSync(join(at.piHome, "settings.json.speedy.bak"))).toBe(false)
+    } finally {
+      await rm(at.folder, { recursive: true, force: true })
+    }
+  })
 })
