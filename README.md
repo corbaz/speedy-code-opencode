@@ -28,7 +28,7 @@ reached by name, through `/speedy <word>` or the palette. Both Spanish and Engli
 
 | Command | What it does |
 | --- | --- |
-| `/speedy` or `/speedy ajustes` | Settings menu: installer, status bar, networks |
+| `/speedy` or `/speedy ajustes` | Settings menu: installer, status bar, networks, and OpenCode's own tab |
 | `/speedy on` / `/speedy off` | Turns narration on or off |
 | `/speedy stop` | Stops whatever is playing and ends a dictation |
 | `/speedy pausa` / `/speedy seguir` | Pauses and resumes the sound under way |
@@ -96,6 +96,17 @@ Palette commands mirror the main ones: `speedy-code: configuración`, `voces`,
   (`.speedy-font.bak`). Warp, WezTerm, Alacritty and editors take the font,
   `JetBrainsMono NF` or `MesloLGS Nerd Font`, in their own settings. The setup installs both, and
   ⚙ → Instalación says whether they are there.
+- Claude Desktop (Claude's desktop app) has a terminal of its own, xterm.js inside the app: it takes no
+  terminal settings file, so the font above does not reach it, and its default font has no Nerd Fonts icons
+  (they show as empty boxes). In Claude Desktop: Settings → Appearance → **Code font family**:
+  `JetBrainsMono NF`, and the size in **Code font size**. speedy cannot set it: Desktop keeps it in its own storage.
+- ⚙ → **OpenCode**, the settings' fourth tab, as Claude Code's and agy's have theirs: **🔧 Configuración de
+  OpenCode** closes the settings and opens OpenCode's own (`/settings`), as 🔧 on the footer does; then Claude
+  Desktop's terminal, the font it needs and where Desktop sets it, and a click on the name or on **Copiar** puts
+  `JetBrainsMono NF` on the clipboard.
+- The version that closes the status line, `vyy.mmdd(hhmm)`, is the moment of the newest commit of this clone
+  and Claude Code's (`~/.claude/local-mods`), in Buenos Aires time, so OpenCode, Claude Code and agy show the
+  same one, on Windows and on macOS once both are updated.
 - After 🖋️ (**Corregir Prompt**): ⏎ (**Enviar Prompt**), ☰ (**Historial de Chats**), 🗜️ (compactar) and + (**Nuevo Chat**), in that order.
 - Every label (⚙ → Ver labels), every name in the ⋯ panel and every menu's title has each word starting with a capital, but for the small words after the first (de, del, el, la, las, los, lo, y, o, en, con, a, al, por, para): **Repetir Audio**, **Compactar Chat**, **Copiar Selección**, **Pegar del Portapapeles**, **Historial de Textos**, **Historial de Imágenes**, **Historial de Audios** (📎), **Recargar Plugins** (🔄), **Enviar Prompt**, **Historial de Chats**, **Nuevo Chat**, **Corregir Prompt**. Each menu is titled as its control's label reads (📎 **Historial de Audios**, **Micrófono**, **Redes Sociales**, **Modo de Permisos**), and so is the popup of the images copied (**Historial de Imágenes**).
 - A dim bar `│` sets the footer's parts off: before the model, between the agent and the narrator, between the microphone
@@ -257,7 +268,9 @@ dependencies change.
 
 ### For an AI agent installing it
 
-Do these steps in order, without asking; each is safe to run again.
+[INSTALL-AI.md](INSTALL-AI.md) has the whole suite's steps (OpenCode, Claude Code and agy), the same version
+check and what is left to the person. For OpenCode alone, do these steps in order, without asking; each is safe
+to run again.
 
 1. Check that `opencode --version`, `git --version` and `bun --version` work. If `opencode` is missing or
    older than 2.3, stop and tell the user. If `bun` is missing, install it with its official installer

@@ -69,7 +69,7 @@ other test framework in the project.
 | `src/viewer.ts` | The popups that show a file or an image, and what they say back |
 | `src/shot.ts` | 📸: the capture's command on each system, and what it answers |
 | `engine/` | The original scripts. `listen.py` differs only in where it finds its model |
-| `odd/tasks/opencode-port.md` | The tracking document: specs, tasks, evidence, log |
+| `odd/tasks/opencode-port.md` | The tracking document: specs, tasks, evidence, log (local only: `odd/` is ignored by git) |
 | `tests/` | `bun test` suites, one per module |
 
 ## What the host actually gives us
@@ -181,6 +181,12 @@ running TUI at once: work in a separate worktree and fast-forward this one
 only when typecheck and tests pass.
 
 ## Rules for changes here
+
+- Parity: every feature exists and behaves the same in Claude Code's mod, this port and agy's host
+  (`~/.claude/local-mods/plugins/speedy-code/agy`), the ⚙ tabs and their buttons included. Check what one
+  has and another lacks before calling a change done.
+- One version: the status line ends with the newest commit of this clone and Claude Code's, so commit and
+  push both repositories to `main` and update both clones on every machine.
 
 - Keep the engine's contract intact; the host-independent half of the original
   is the part that was proven.
