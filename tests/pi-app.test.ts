@@ -1,24 +1,17 @@
-import { afterAll, describe, expect, test } from "bun:test"
-import { mkdtempSync, rmSync } from "node:fs"
+import { describe, expect, test } from "bun:test"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { cells } from "../src/footer"
 import type { PiApi, PiComponent, PiContext, PiTui } from "../pi/host"
 import { plainOf } from "../pi/paint"
+import { startApp } from "../pi/app"
+import { DATA_ROOT } from "../pi/store"
 
-// The app's data in a folder of the test's own: named before the app is loaded, which reads the name as it loads.
-const home = mkdtempSync(join(tmpdir(), "speedy-pi-app-"))
-const keptHome = process.env.SPEEDY_PI_HOME
-process.env.SPEEDY_PI_HOME = home
-const { startApp } = await import("../pi/app")
-const { DATA_ROOT } = await import("../pi/store")
-if (keptHome === undefined) delete process.env.SPEEDY_PI_HOME
-else process.env.SPEEDY_PI_HOME = keptHome
-// Loaded before by another test, the app keeps its data in the user's own folder: nothing is run against that.
-const isOwnHome = DATA_ROOT === home
-
-afterAll(() => rmSync(home, { recursive: true, force: true }))
+// The app's data is the test run's own folder (tests/setup.ts names it before anything loads). Run without
+// that setup, the app would keep its data in the person's folder: nothing is run against that.
+const home = DATA_ROOT
+const isOwnHome = home === process.env.SPEEDY_PI_HOME && home.startsWith(tmpdir())
 
 type Bounds = { row: number; col: number; width: number; height: number }
 interface OpenMenu {

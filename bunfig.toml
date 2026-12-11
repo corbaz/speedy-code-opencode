@@ -1,0 +1,3 @@
+# The tests' own setup: speedy's data in Pi goes to a folder of the run, never to the person's.
+[test]
+preload = ["./tests/setup.ts"]
