@@ -8,8 +8,10 @@ repositories:
 | --- | --- | --- |
 | Claude Code (and agy, the Antigravity CLI) | https://github.com/corbaz/speedy-code | `~/.claude/local-mods` |
 | OpenCode | https://github.com/corbaz/speedy-code-opencode | `~/.config/opencode/plugins/speedy-code` |
+| Pi and Gentle Shell (the CLI) | the OpenCode repository | the OpenCode clone |
 
-Install the apps the person uses. Claude Code's clone also carries agy's host. Each clone's setup installs
+Install the apps the person uses. Claude Code's clone also carries agy's host, and OpenCode's clone carries the
+extension of Pi and Gentle Shell. Each clone's setup installs
 what it needs (uv, Python 3.12, the voices, the dictation and its model, about 750 MB) under the person's own
 folders. Windows (PowerShell) and macOS are supported; Linux is not. Nothing needs administrator rights.
 
@@ -22,6 +24,8 @@ folders. Windows (PowerShell) and macOS are supported; Linux is not. Nothing nee
      installed with its official installer (`irm bun.sh/install.ps1 | iex` on Windows,
      `curl -fsSL https://bun.sh/install | bash` on macOS).
    - agy: `agy --version` (installed with Google's own installer). Without agy, skip its step; the rest works.
+   - Pi and Gentle Shell: `pi --version` (1.9 or later), `gentle-shell --version`. Either may be missing: the
+     one that is there is set up. Both need OpenCode's clone and its setup (step 2), with or without OpenCode.
 3. Never ask for, print or write the person's Groq key yourself. The installers take it as an option
    (`-GroqKey <key>` on Windows) or from `GROQ_API_KEY`; it is optional.
 
@@ -50,10 +54,27 @@ folders. Windows (PowerShell) and macOS are supported; Linux is not. Nothing nee
    that failed; the Groq key is optional, any other `fail` must be fixed or reported.
 4. Run `opencode plugin list` and check that `speedy-code` is listed and not marked `failed`.
 
-## 3. Check that every app shows the same version
+## 3. Pi and Gentle Shell
 
-speedy-code shows one version, `vyy.mmdd(hhmm)`, at the end of the status line of Claude Code, OpenCode and
-agy: the moment of the newest commit of the two clones, in Buenos Aires time (UTC−3). After installing or
+Their extension is `pi/index.ts` in OpenCode's clone, and it runs the engine with the environment step 2 makes:
+do step 2 first (all of it but `opencode plugin list` where OpenCode is not installed).
+
+1. Register it, from OpenCode's clone, with any Python 3:
+   - Windows: `& "$HOME\.config\opencode\speedy-code\venv\Scripts\python.exe" .\setup\pi_extension.py`
+   - macOS: `~/.config/opencode/speedy-code/venv/bin/python setup/pi_extension.py`
+
+   It adds the extension's path to `extensions` in `~/.pi/agent/settings.json` and in
+   `~/.gentle-shell/agent/settings.json` and changes nothing else there; each file as it was is kept beside it
+   as `settings.json.speedy.bak`. It answers per home: `registrado`, `ya estaba`, or `no está instalado` for
+   a home that is not on the machine.
+2. Run it again with `--check`: `ok Pi, Gentle Shell` names the homes that load it; a line starting with
+   `fail` names the ones that do not.
+3. Never write those settings files by hand, and never register a path outside OpenCode's clone.
+
+## 4. Check that every app shows the same version
+
+speedy-code shows one version, `vyy.mmdd(hhmm)`, at the end of the status line of Claude Code, OpenCode, agy,
+Pi and Gentle Shell: the moment of the newest commit of the two clones, in Buenos Aires time (UTC−3). After installing or
 updating, both clones must be on the latest `main`, so the version is the same in every app and on every
 machine. Compare the two clones' last commits:
 
@@ -64,9 +85,10 @@ git -C ~/.config/opencode/plugins/speedy-code log -1 --format=%ct
 
 Each must match `git ls-remote <repository> refs/heads/main` after a `git fetch`; pull the one behind.
 
-## 4. Tell the person what is left to them
+## 5. Tell the person what is left to them
 
-- Restart Claude Code and OpenCode (or press 🔄 in their footers); for agy, open a new terminal and type `agy`.
+- Restart Claude Code and OpenCode (or press 🔄 in their footers); for agy, open a new terminal and type `agy`;
+  start `pi` and `gentle-shell` again.
 - macOS: allow the terminal in System Settings → Privacy & Security → Accessibility (🖼️ and ⏎ press keys).
 - Claude Desktop's built-in terminal (Claude's desktop app, not Windows Terminal) does not take the font
   speedy sets for other terminals, so the Nerd Fonts icons show as empty boxes there. In Claude Desktop:
@@ -76,12 +98,13 @@ Each must match `git ls-remote <repository> refs/heads/main` after a `git fetch`
 
 ## Updating later
 
-Run steps 1 and 2 again (each pulls and repairs), then step 3. ⚙ → **Instalación** → **Instalar / reparar
-todo**, in any of the three apps, runs the same setup from inside the app.
+Run steps 1, 2 and 3 again (each pulls and repairs), then step 4. ⚙ → **Instalación** → **Instalar / reparar
+todo**, in any of the apps, runs the same setup from inside the app.
 
 ## Uninstalling
 
 ⚙ → **Instalación** → **Desinstalar** (pressed twice), or `plugins/speedy-code/setup/uninstall.ps1`
 (`uninstall.sh` on macOS) in Claude Code's clone and `setup/uninstall.ps1` (`uninstall.sh`) in OpenCode's.
 It removes what the setup installed (the Python environment, the dictation model, its own ffmpeg, the `agy`
-command) and keeps the person's audios, images, history and settings.
+command) and keeps the person's audios, images, history and settings. It leaves Pi's and Gentle Shell's
+`extensions` entry: `setup/pi_extension.py --remove`, from OpenCode's clone, takes it out.

@@ -69,8 +69,17 @@ other test framework in the project.
 | `src/remote.ts` | Another machine's disk in the explorer, reached by ssh (`engine/remote.py`) |
 | `src/viewer.ts` | The popups that show a file or an image, and what they say back |
 | `src/shot.ts` | 📸: the capture's command on each system, and what it answers |
+| `src/explorer-io.ts` | The explorer's file system and ssh side, shared by the TUI part and by Pi's extension |
+| `pi/index.ts`, `pi/app.ts` | Pi's and Gentle Shell's extension: its entry, and the app that wires the bar, the menus and each part |
+| `pi/host.ts`, `pi/shell.ts` | What is used of Pi's API, as shapes of our own; what each part asks of the app |
+| `pi/bar.ts`, `pi/status.ts`, `pi/paint.ts`, `pi/pointer.ts` | The bar and the status line as Pi's widget draws them, colors as ANSI, the pointer's SGR reports |
+| `pi/menu.ts`, `pi/menus.ts`, `pi/settings-menu.ts`, `pi/config.ts` | The framed menus as overlays, each menu's rows, ⚙ and what it checks and runs |
+| `pi/voice.ts`, `pi/answer.ts`, `pi/control.ts`, `pi/ear.ts`, `pi/copies.ts`, `pi/viewer.ts` | The narrator, the dictation and the pen, the histories and 📸, the popups |
+| `pi/explorer.ts`, `pi/explorer-view.ts`, `pi/canvas.ts`, `pi/keys.ts` | The explorer as an overlay at the screen's right: its place, its drawing, a grid of cells, a key read for its field |
+| `pi/store.ts`, `pi/env.ts` | What survives a restart in Pi (`~/.pi/speedy-code`), and where speedy's files are |
+| `setup/pi_extension.py` | Registers `pi/index.ts` in `extensions` of both homes' settings.json; `--check`, `--remove` |
 | `engine/` | The original scripts. `listen.py` differs only in where it finds its model |
-| `odd/tasks/opencode-port.md` | The tracking document: specs, tasks, evidence, log (local only: `odd/` is ignored by git) |
+| `odd/tasks/opencode-port.md`, `odd/tasks/speedy-pi.md` | The tracking documents: specs, tasks, evidence, log (local only: `odd/` is ignored by git) |
 | `tests/` | `bun test` suites, one per module |
 
 ## What the host actually gives us
@@ -162,6 +171,36 @@ anything outside this list without checking it first.
   and nothing else, and says so when it holds none.
 - A blank cell drawn with no background lets what is under it show: a text
   that must cover the frame's line takes `context.theme.background.base`.
+
+## Pi and Gentle Shell
+
+`pi/` is the same speedy-code as an extension of Pi (1.9.1) and of Gentle Shell's CLI (5.3.0, Pi with
+`gentle-pi`), on the branch `pi` until it equals the other apps. It imports this port's pure modules and the
+engine; nothing is copied.
+
+- **Loaded from** `extensions` in `~/.pi/agent/settings.json` and `~/.gentle-shell/agent/settings.json`
+  (`setup/pi_extension.py`). An entry is speedy's when it ends with `/speedy-code/pi/index.ts`: a worktree
+  must be a folder named `speedy-code` for a later registration to replace it. Pi merges only the fields it
+  changed when it saves its settings, so a running Pi does not undo the entry.
+- **The bar** is a widget under the editor; Pi's own footer and Gentle's rail are left as they are. A menu
+  is an overlay; the pointer is read from the terminal's SGR reports through `tui.inputListeners`, which is
+  not public API: a Pi that drops it leaves the bar drawn but deaf, and `pi/app.ts` says so in its debug log
+  (`SPEEDY_PI_DEBUG=<file>`).
+- **The explorer** is a `nonCapturing` overlay anchored top-right (`pi/explorer.ts`): over Gentle's rail when
+  there is one of 30 cells or more, else 42 cells, never over half the screen; in plain Pi it ends above the
+  prompt's box, found in `tui.getScreenLines()`.
+- **Foco** is `ctx.ui.setToolsExpanded`; the choice lives in `<data>/focus`. Gentle's `pi-pretty` folds the
+  tools at `session_start`, after us or before: for the session's first 3 s the kept choice is put back
+  (`isFocusHeld`).
+- **Modo ▾** shows where `gentle:yolo` is among `pi.getCommands()`: Gentle Shell, and also a Pi with
+  `gentle-pi` as a package (the Mac's), which does not set `GENTLE_PI_AGENT_HOME`.
+- **Pi's version** is read from the package above `process.argv[1]`, links followed: on macOS `pi` is a link
+  in `~/.bun/bin`.
+- **Not there, on purpose:** a side panel, moving a session to another folder (📍 copies the command),
+  agents and, in plain Pi, permission modes, the plan's windows in the status line, image chips.
+- **Driving the real programs:** a pty with a screen copy (pywinpty and pyte on Windows, ptyprocess on
+  macOS), SGR mouse reports written to it, `SPEEDY_PI_HOME` pointing at a scratch folder. The terminal's
+  device query (`CSI c`) must be answered or Pi waits. On the Mac a session takes about 4 s to draw the bar.
 
 ## Open work
 

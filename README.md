@@ -275,7 +275,7 @@ dependencies change.
 
 ### For an AI agent installing it
 
-[INSTALL-AI.md](INSTALL-AI.md) has the whole suite's steps (OpenCode, Claude Code and agy), the same version
+[INSTALL-AI.md](INSTALL-AI.md) has the whole suite's steps (OpenCode, Claude Code, agy, Pi and Gentle Shell), the same version
 check and what is left to the person. For OpenCode alone, do these steps in order, without asking; each is safe
 to run again.
 
@@ -292,6 +292,59 @@ to run again.
    fixing before you finish.
 6. Run `opencode plugin list` and check that `speedy-code` is listed and not marked `failed`.
 7. Tell the user to restart OpenCode. Never ask for or print the Groq key yourself.
+
+## Pi and Gentle Shell
+
+The same clone carries speedy-code for the Pi coding agent (`pi`, `@earendil-works/pi-coding-agent`) and for
+Gentle Shell's CLI (`gentle-shell`: Pi with the `gentle-pi` package and a home of its own; not its desktop app).
+It is one extension, `pi/index.ts`, drawn through Pi's own extension API, and it reuses this port's modules and
+the same engine: the bar, the status line, the narrator, the dictation, the histories of texts and images, 📸,
+⚙ and the explorer are the ones OpenCode has, with the same names and colors. Tested with Pi 1.9.1 and Gentle
+Shell 5.3.0, on Windows and macOS.
+
+### Install
+
+1. Clone and set up this repository as above (`bun install`, then the setup): Pi runs the engine with the
+   environment that setup makes (`~/.config/opencode/speedy-code`).
+2. Register the extension, with any Python 3 (the setup's own is under `~/.config/opencode/speedy-code/venv`):
+
+   ```bash
+   python setup/pi_extension.py            # adds pi/index.ts to both homes
+   python setup/pi_extension.py --check    # ok Pi, Gentle Shell  /  fail falta en …
+   python setup/pi_extension.py --remove   # takes it out again
+   ```
+
+   It writes the extension's path into `extensions` of `~/.pi/agent/settings.json` and of
+   `~/.gentle-shell/agent/settings.json`, and nothing else there; a copy of each file as it was is kept beside
+   it as `settings.json.speedy.bak`. A home that is not on the machine is left out (`no está instalado`).
+3. Start `pi` or `gentle-shell` again: the status line and the bar show under the prompt.
+
+⚙ → **Instalación** has the row **speedy-code en Pi y Gentle Shell**, and **Instalar / reparar todo** registers
+it after the setup. **Desinstalar** does not take the entry out: `--remove` does. To try the extension without
+registering it: `pi -e <clone>/pi/index.ts`.
+
+Update as OpenCode's port (`git pull`, `bun install`, or 🔄 with a yellow `↓` after the version), then start Pi
+again. speedy keeps its own data for Pi in `~/.pi/speedy-code` (settings, audios, images, captures, the Foco
+chosen), the same folder for `pi` and for Gentle Shell; `SPEEDY_PI_HOME` moves it.
+
+### What differs from the other apps
+
+Pi gives an extension less than OpenCode gives a plugin, and nothing is faked:
+
+- **The explorer is laid over the right of the screen**, not beside the conversation: Pi has no side panel.
+  In Gentle Shell it stands over Gentle's own rail, as wide as it (53 cells), and the conversation keeps its
+  whole width; in plain Pi it is 42 cells over the end of the conversation's lines, and ends above the prompt.
+- **📍 Cambiar espacio de trabajo** copies the command that opens Pi in that folder (`cd "<folder>"; pi`, or
+  `gentle-shell`) and says so: Pi works in the folder it was opened in, and no session is moved.
+- **Foco** is how much of each tool's output shows, Pi's own ctrl+o: off shows it whole, on folds it. Pi has no
+  way for an extension to hide the thinking or the steps. Off by default, as in the other apps; the choice is
+  kept and each session starts with it, also where another extension (Gentle's) folds the output as it starts.
+- **Modo ▾**, right before Foco, is there only where Gentle is loaded (Gentle Shell, or a Pi with `gentle-pi`
+  as a package): it opens Gentle's own picker of the session's permissions (`/gentle:yolo`). Plain Pi has
+  neither permission modes nor agents, and shows nothing there.
+- The status line opens with Pi's version (`pi:v1.9.1 »`) and has no 5-hour or weekly windows: Pi reports no
+  plan's use.
+- A pasted image gets no chip over the prompt, and agy's ▣ Avisos is agy's alone.
 
 ## Development
 
