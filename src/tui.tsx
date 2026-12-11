@@ -38,6 +38,8 @@ import { EXPLORER_PANEL, ExplorerPanel, type ExplorerPanelApi } from "./explorer
 import { behindOrigin, takeUpdate, type Git } from "./update"
 import { ClipPlayer, listClips, withStarted, type HistoryClip } from "./history"
 import {
+  DESKTOP_FONT,
+  DESKTOP_FONT_COPIED,
   DraftImages,
   INITIAL_MENU,
   folderName,
@@ -2649,6 +2651,13 @@ export default Plugin.define({
       fontFamily: () => settings.fontFamily,
       hidden: () => hiddenNow,
       runControl: (id) => void runControl(id),
+      copyDesktopFont: () => {
+        void (async () => {
+          const isCopied =
+            (await writeClipboard(DESKTOP_FONT)) || (context.renderer?.copyToClipboardOSC52?.(DESKTOP_FONT) ?? false)
+          toast(isCopied ? DESKTOP_FONT_COPIED : `No pude copiar; el nombre es ${DESKTOP_FONT}.`, isCopied ? "success" : "warning")
+        })()
+      },
     }
 
     // In a session the menu and what is being dictated sit over the prompt.

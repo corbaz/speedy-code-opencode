@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { DESKTOP_FONT, DESKTOP_FONT_LINES, INITIAL_MENU, SETUP_STEPS, folderName, menuHeading } from "../src/menus"
+import { DESKTOP_FONT, DESKTOP_FONT_COPIED, DESKTOP_FONT_LINES, DESKTOP_FONT_WHERE, INITIAL_MENU, SETUP_STEPS, folderName, menuHeading } from "../src/menus"
 import { DEFAULT_SETTINGS, cloneSettings, settingsFromSaved } from "../src/settings"
 
 describe("menuHeading", () => {
@@ -56,4 +56,7 @@ test("DESKTOP_FONT_LINES: ⚙ → OpenCode says the Nerd Font Claude Desktop's t
   expect(DESKTOP_FONT).toBe("JetBrainsMono NF")
   expect(DESKTOP_FONT_LINES.join("\n")).toContain("Configuración → Apariencia → Code font family: JetBrainsMono NF")
   expect(DESKTOP_FONT_LINES.join("\n")).toContain("Code font size")
+  // The name stands alone after where it goes, so a click on it (or on Copiar) copies the name and nothing else.
+  expect(DESKTOP_FONT_LINES[1]).toBe(DESKTOP_FONT_WHERE + DESKTOP_FONT)
+  expect(DESKTOP_FONT_COPIED).toContain("«JetBrainsMono NF» copiado")
 })

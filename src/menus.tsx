@@ -131,9 +131,13 @@ const SETTINGS_TABS: ReadonlyArray<readonly [SettingsTab, string, string, string
  * font in its own storage, which speedy cannot write, so ⚙ says it (OpenCode's, Claude Code's and agy's tab alike).
  */
 export const DESKTOP_FONT = "JetBrainsMono NF"
+/** What goes before the font's name on its line: the name and " Copiar " after it put it on the clipboard. */
+export const DESKTOP_FONT_WHERE = "  Configuración → Apariencia → Code font family: "
+/** What a click on the font's name or on " Copiar " says. */
+export const DESKTOP_FONT_COPIED = `«${DESKTOP_FONT}» copiado; pegalo en Claude Desktop, en Configuración → Apariencia → Code font family.`
 export const DESKTOP_FONT_LINES: readonly string[] = [
   "  Para ver los iconos Nerd Fonts en la terminal de Claude Desktop, en Desktop:",
-  `  Configuración → Apariencia → Code font family: ${DESKTOP_FONT}`,
+  `${DESKTOP_FONT_WHERE}${DESKTOP_FONT}`,
   "  El tamaño de letra se cambia ahí, en Code font size: los tamaños de speedy no llegan a Desktop.",
 ]
 
@@ -236,6 +240,8 @@ export interface MenuApi {
   /** The controls the footer left out for want of room. */
   readonly hidden: () => readonly FooterControl[]
   readonly runControl: (id: string) => void
+  /** The font Claude Desktop's terminal needs, on the clipboard, to paste in Desktop's settings. */
+  readonly copyDesktopFont: () => void
 }
 
 /** The icons every label of the menus is drawn with; the plugin's setup keeps it as the settings say. */
@@ -1114,7 +1120,21 @@ function SettingsMenu(props: { api: MenuApi }) {
       <box marginTop={1}>
         <Label text="Claude Desktop · su terminal" color="#ffa94d" bold />
       </box>
-      <For each={DESKTOP_FONT_LINES}>{(line, index) => <Label text={line} bold={index() === 1} dim={index() !== 1} />}</For>
+      <For each={DESKTOP_FONT_LINES}>
+        {(line, index) =>
+          index() !== 1 ? (
+            <Label text={line} dim />
+          ) : (
+            // The name and Copiar after it put the name on the clipboard, to paste in Claude Desktop.
+            <box flexDirection="row" flexWrap="wrap">
+              <Label text={DESKTOP_FONT_WHERE} dim />
+              <Btn label={DESKTOP_FONT} bold color="#ffa94d" onPress={() => api.copyDesktopFont()} />
+              <Label text=" " />
+              <Btn label=" Copiar " bold color="black" bg="#51cf66" onPress={() => api.copyDesktopFont()} />
+            </box>
+          )
+        }
+      </For>
     </box>
   )
 
