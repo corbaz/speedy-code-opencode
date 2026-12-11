@@ -9,8 +9,11 @@ import { dirname, join } from "node:path"
 
 import { settingsFromSaved, type SpeedySettings } from "../src/settings"
 
-/** The folder of speedy's data in Pi: its settings, and what it keeps (audios, images, captures). */
-export const DATA_ROOT = join(homedir(), ".pi", "speedy-code")
+/**
+ * The folder of speedy's data in Pi: its settings, and what it keeps (audios, images, captures). SPEEDY_PI_HOME
+ * names another one: a run that must leave the real one untouched (a test in a real window).
+ */
+export const DATA_ROOT = process.env.SPEEDY_PI_HOME || join(homedir(), ".pi", "speedy-code")
 
 export const SETTINGS_FILE = join(DATA_ROOT, "settings.json")
 

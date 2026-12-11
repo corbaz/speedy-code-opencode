@@ -2,7 +2,9 @@ import { describe, expect, test } from "bun:test"
 
 import { EFFORT_TONES } from "../src/footer"
 import { answerText } from "../pi/answer"
-import { EFFORT_LEVELS, effortMenu } from "../pi/menus"
+import { DEFAULT_PICKS } from "../src/settings"
+import type { Voice } from "../src/voices"
+import { EFFORT_LEVELS, effortMenu, historyMenu, micMenu, voiceMenu, type VoiceMenuInput } from "../pi/menus"
 
 describe("the answer Pi's assistant ended", () => {
   test("is the text of its message, its blocks joined, its thinking and its tool calls left out", () => {
@@ -41,5 +43,113 @@ describe("the effort menu", () => {
     expect(levels[0]?.spans[0]?.text).toBe("○ ")
     levels[2]?.action?.()
     expect(picked).toEqual(["low"])
+  })
+})
+
+const voice = (value: string, lang: string, name: string, gender: "Female" | "Male"): Voice => ({ value, lang, name, tag: "", country: "España", gender })
+const VOICES = [
+  voice("es-ES-ElviraNeural", "es", "Elvira", "Female"),
+  voice("es-ES-AlvaroNeural", "es", "Alvaro", "Male"),
+  voice("en-US-AvaNeural", "en", "Ava", "Female"),
+]
+const texts = (rows: ReturnType<ReturnType<typeof voiceMenu>["build"]>) => rows.map((row) => row.spans.map((span) => span.text).join(""))
+
+describe("the voices menu", () => {
+  const input = (over: Partial<VoiceMenuInput> = {}, said: string[] = []): VoiceMenuInput => ({
+    voices: VOICES,
+    picks: { ...DEFAULT_PICKS, es: "es-ES-AlvaroNeural", active: "es" },
+    tab: "es",
+    gender: "Male",
+    page: 0,
+    sampling: "",
+    on: {
+      tab: (code) => said.push(`tab ${code}`),
+      gender: (kind) => said.push(`gender ${kind}`),
+      page: (to) => said.push(`page ${to}`),
+      sample: (one) => said.push(`sample ${one.name}`),
+      pick: (one) => said.push(`pick ${one.name}`),
+    },
+    ...over,
+  })
+
+  test("has a tab per language with ▶ on the one narrated in, the open one filled", () => {
+    const rows = voiceMenu(() => input()).build(200)
+    const tabs = rows[0]?.spans ?? []
+    expect(tabs.find((span) => span.text.includes("Español"))?.text).toBe(" Español ▶ ")
+    expect(tabs.find((span) => span.text.includes("Español"))?.fill).toBeDefined()
+    expect(tabs.find((span) => span.text.includes("Inglés"))?.fill).toBeUndefined()
+  })
+
+  test("counts the tab's voices by gender and lists the gender shown, the one in use marked ● on green", () => {
+    const said: string[] = []
+    const rows = voiceMenu(() => input({}, said)).build(120)
+    expect(texts(rows)[1]).toContain("Mujeres  1")
+    expect(texts(rows)[1]).toContain("Hombres  1")
+    const alvaro = rows.find((row) => row.spans.some((span) => span.text.includes("Alvaro")))
+    expect(alvaro?.spans[1]?.text.startsWith(" ● Alvaro  España")).toBe(true)
+    expect(alvaro?.spans[1]?.fill).toBe("#2b8a3e")
+    expect(texts(rows).some((line) => line.includes("Elvira"))).toBe(false)
+    alvaro?.spans[0]?.action?.()
+    alvaro?.spans[1]?.action?.()
+    rows[1]?.spans[0]?.action?.()
+    rows[0]?.spans.find((span) => span.text.includes("Inglés"))?.action?.()
+    expect(said).toEqual(["sample Alvaro", "pick Alvaro", "gender Female", "tab en"])
+  })
+
+  test("shows ⏸ on the voice whose sample sounds, says it while the voices load, and names the voice in its title", () => {
+    const rows = voiceMenu(() => input({ sampling: "es-ES-AlvaroNeural" })).build(120)
+    expect(rows.find((row) => row.spans.some((span) => span.text.includes("Alvaro")))?.spans[0]?.text).toBe(" ⏸︎ ")
+    expect(texts(voiceMenu(() => input({ voices: undefined })).build(120)).at(-1)).toBe("Cargando voces…")
+    expect(voiceMenu(() => input()).title).toBe("Voz: Alvaro (Español - España)")
+  })
+
+  test("turns pages when a gender has more voices than fit", () => {
+    const said: string[] = []
+    const many = Array.from({ length: 20 }, (_, index) => voice(`es-ES-V${index}Neural`, "es", `V${index}`, "Male"))
+    const rows = voiceMenu(() => input({ voices: many }, said)).build(60)
+    // Narrow, the tabs take several rows: the switch is the row after them.
+    const switches = rows.find((row) => row.spans.some((span) => span.text.includes("Mujeres")))
+    expect(switches?.spans.map((span) => span.text).join("")).toContain("1/2")
+    switches?.spans.find((span) => span.text === " ▶ ")?.action?.()
+    expect(said).toEqual(["page 1"])
+    expect(rows.filter((row) => row.spans.some((span) => /V\d+/.test(span.text))).length).toBe(8)
+  })
+})
+
+describe("the audio history menu", () => {
+  const clip = { path: "/a/hola-11-12-26_10-00-00.mp3", name: "hola-11-12-26_10-00-00" }
+  test("reads the clipboard whole or short, lists the narrations kept, and forgets them", () => {
+    const said: string[] = []
+    const menu = historyMenu(() => ({ clips: [clip], source: "", speech: "idle", on: { read: (row) => said.push(row), press: (one) => said.push(one.name), clear: () => said.push("clear") } }))
+    const rows = menu.build(80)
+    expect(texts(rows).slice(0, 2)).toEqual([" ▶  leer portapapeles", " ✦  resumir portapapeles"])
+    expect(texts(rows)[2]).toContain("hola")
+    expect(texts(rows)[2]).toContain("11-12-26_10-00-00")
+    rows[0]?.action?.()
+    rows[1]?.action?.()
+    rows[2]?.action?.()
+    rows.at(-1)?.spans[0]?.action?.()
+    expect(said).toEqual(["clipboard", "summary", "hola-11-12-26_10-00-00", "clear"])
+  })
+
+  test("marks the row that sounds with ⏸ in yellow and ⏵ once paused, and says so when nothing is kept", () => {
+    const on = { read: () => {}, press: () => {}, clear: () => {} }
+    const playing = historyMenu(() => ({ clips: [clip], source: clip.path, speech: "playing", on })).build(80)
+    expect(playing[2]?.spans[0]).toMatchObject({ text: " ⏸︎ ", color: "#ffd43b" })
+    expect(playing[0]?.spans[0]?.text).toBe(" ▶ ")
+    const paused = historyMenu(() => ({ clips: [clip], source: "summary", speech: "paused", on })).build(80)
+    expect(paused[1]?.spans[0]?.text).toBe(" ⏵ ")
+    expect(texts(historyMenu(() => ({ clips: [], source: "", speech: "idle", on })).build(120))[2]).toContain("Todavía no hay audios")
+  })
+})
+
+describe("the microphone menu", () => {
+  test("lists the system's default and each microphone by its device, the one in use marked", () => {
+    const picked: string[] = []
+    const rows = micMenu(() => ({ mics: ["Micrófono (2- JBL Tune)"], mic: "Micrófono (2- JBL Tune)", systemName: "Windows", pick: (name) => picked.push(name) })).build(80)
+    expect(texts(rows)).toEqual([" ○ Predeterminado de Windows ", " ● JBL Tune "])
+    rows[0]?.action?.()
+    expect(picked).toEqual([""])
+    expect(texts(micMenu(() => ({ mics: undefined, mic: "", systemName: "Windows", pick: () => {} })).build(80))).toEqual(["Buscando micrófonos…"])
   })
 })

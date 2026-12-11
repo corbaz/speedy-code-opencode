@@ -20,7 +20,12 @@ import { MUTED, MenuView, TEXT, type MenuSpec, type Row } from "./menu"
 import { effortMenu } from "./menus"
 import { BOLD, RESET, ansi } from "./paint"
 import { pointersOf } from "./pointer"
+import { PLUGIN_ROOT, pythonPath } from "./env"
+import type { Shell } from "./shell"
 import { loadSettings, saveSettings } from "./store"
+import { promptInsertion } from "../src/viewer"
+import { createViewers } from "./viewer"
+import { createVoice } from "./voice"
 
 /** How long a control stays green after its click. */
 const FLASH_MS = 1000
@@ -73,9 +78,12 @@ const kept = globalThis as unknown as Record<symbol, string | undefined>
 const ENTER = "\r"
 
 export interface App {
-  stop(): void
+  /** The session ends: `reason` is Pi's (quit, reload, new, resume, fork). */
+  stop(reason?: string): void
   /** A message ended: the assistant's is the answer 📋 copies and ⏵ reads again. */
   heard(message: unknown): void
+  /** The turn is over and Pi will not go on by itself: the narrator reads its last words. */
+  settled(): void
   /** The model or the thinking level changed: the bar says the new one. */
   refresh(): void
 }
@@ -95,7 +103,6 @@ export function startApp(pi: PiApi, ctx: PiContext): App {
   let isStopped = false
   /** Ends the watch of the pointer; none while it cannot be watched. */
   let unwatch: (() => void) | undefined
-  const speech: SpeechState = "idle"
 
   const redraw = (): void => tui?.requestRender()
   const say = (message: string, kind: "info" | "warning" | "error" = "info"): void =>
@@ -111,7 +118,6 @@ export function startApp(pi: PiApi, ctx: PiContext): App {
     }
     redraw()
   }
-  void update
 
   // The branch beside the folder: asked of git as the session starts.
   try {
@@ -128,7 +134,7 @@ export function startApp(pi: PiApi, ctx: PiContext): App {
     return piControls(
       footerControls({
         narrator: settings.narrator,
-        speech,
+        speech: voice.state(),
         listening: "off",
         model: ctx.model?.name ?? ctx.model?.id,
         effort: pi.getThinkingLevel(),
@@ -179,12 +185,13 @@ export function startApp(pi: PiApi, ctx: PiContext): App {
     hideTip()
     const shown = new MenuView(spec)
     const rowsOver = (): number => (barRow ?? (tui ? tui.terminal.rows - 1 - ROWS_UNDER_BAR : 20))
-    // Over the bar's own columns, centered on them: beside Gentle Shell's side panel, not over it.
+    // Over the bar's own columns, centered on them (beside Gentle Shell's side panel, not over it), its last line
+    // right above the bar however many rows it has: held from below, it grows upward as its rows come.
     const place = () => {
       const columns = barWidth || tui?.terminal.columns || 100
       shown.layOut(columns, Math.max(3, rowsOver()), settings.icons)
-      const height = shown.rows.length + 2
-      return { width: shown.width, row: Math.max(0, rowsOver() - height), col: barColumn + Math.max(0, Math.floor((columns - shown.width) / 2)) }
+      const under = Math.max(0, (tui?.terminal.rows ?? rowsOver()) - rowsOver())
+      return { width: shown.width, anchor: "bottom-left" as const, margin: { top: 0, right: 0, bottom: under, left: barColumn + Math.max(0, Math.floor((columns - shown.width) / 2)) } }
     }
     void ctx.ui.custom<void>(
       (_tui, _theme, keybindings: PiKeybindings, done) => {
@@ -329,6 +336,26 @@ export function startApp(pi: PiApi, ctx: PiContext): App {
     redraw()
   }
 
+  // ---- The parts: the popups and the narrator
+
+  const shell: Shell = {
+    pi,
+    ctx,
+    engine: { platform: process.platform, root: PLUGIN_ROOT, python: pythonPath() },
+    settings: () => settings,
+    update,
+    say,
+    openMenu,
+    closeMenu,
+    menuOpen: () => menu?.view.spec.key ?? "",
+    redraw,
+    branch: () => branch,
+    insert: (text, separator) => ctx.ui.pasteToEditor(promptInsertion(ctx.ui.getEditorText(), text, separator)),
+  }
+  let onPopupState: (state: SpeechState) => void = () => {}
+  const viewers = createViewers(shell, (state) => onPopupState(state))
+  const voice = createVoice(shell, viewers, { set: (listener) => void (onPopupState = listener) })
+
   // ---- What each control does
 
   const run = (id: string): void => {
@@ -357,6 +384,18 @@ export function startApp(pi: PiApi, ctx: PiContext): App {
         return hostCommand("/reload", true)
       case "compact":
         return ctx.compact({ onError: (error) => say(`no pude compactar: ${error.message}`, "error") })
+      case "narrator":
+        return void voice.toggleNarrator()
+      case "play":
+        return void voice.togglePlay()
+      case "voice":
+        return voice.openVoices()
+      case "history":
+        return void voice.openHistory()
+      case "closeall":
+        // 🧹: every popup and menu speedy has open goes.
+        closeMenu()
+        return viewers.closeAll()
       case "exit":
         closeMenu()
         return ctx.shutdown()
@@ -426,9 +465,12 @@ export function startApp(pi: PiApi, ctx: PiContext): App {
   )
 
   return {
-    stop() {
+    stop(reason = "quit") {
       if (isStopped) return
       isStopped = true
+      void voice.stop()
+      // Pi itself ends: its popups go with it. Another session leaves them up (a narration sounding there goes on).
+      if (reason === "quit") viewers.closeAll()
       if (flashTimer) clearTimeout(flashTimer)
       if (tipTimer) clearTimeout(tipTimer)
       unwatch?.()
@@ -439,7 +481,10 @@ export function startApp(pi: PiApi, ctx: PiContext): App {
     refresh: redraw,
     heard(message) {
       const text = answerText(message)
-      if (text) answer = text
+      if (!text) return
+      answer = text
+      voice.heard(text)
     },
+    settled: () => voice.settled(),
   }
 }

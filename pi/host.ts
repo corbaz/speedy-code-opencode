@@ -32,6 +32,9 @@ export interface PiOverlayOptions {
   readonly maxHeight?: number
   readonly row?: number
   readonly col?: number
+  /** The corner or side it is held from, inside the margins. */
+  readonly anchor?: "center" | "top-left" | "top-right" | "bottom-left" | "bottom-right" | "top-center" | "bottom-center" | "left-center" | "right-center"
+  readonly margin?: number | { readonly top?: number; readonly right?: number; readonly bottom?: number; readonly left?: number }
   readonly nonCapturing?: boolean
 }
 
