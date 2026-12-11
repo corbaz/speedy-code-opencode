@@ -79,6 +79,9 @@ export interface PiUi {
       onHandle?: (handle: PiOverlayHandle) => void
     },
   ): Promise<T>
+  /** Whether the conversation shows each tool's output whole (ctrl+o), and the same set. */
+  getToolsExpanded(): boolean
+  setToolsExpanded(isExpanded: boolean): void
   getEditorText(): string
   setEditorText(text: string): void
   pasteToEditor(text: string): void

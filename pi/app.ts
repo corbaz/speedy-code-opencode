@@ -16,15 +16,15 @@ import { SOCIALS, accountLabel, accountUrl, accountsOf } from "../src/socials"
 import { statusLine } from "../src/statusline"
 import { openLink, readClipboard, writeClipboard } from "../src/system"
 import { answerText } from "./answer"
-import { MORE_ID, barView, controlAt, hitAt, piControls, type BarView } from "./bar"
+import { MODE_ID, MORE_ID, barView, controlAt, hitAt, piControls, type BarView } from "./bar"
 import type { PiApi, PiComponent, PiContext, PiKeybindings, PiOverlayHandle, PiTui } from "./host"
 import { MUTED, MenuView, TEXT, type MenuSpec, type Row } from "./menu"
-import { effortMenu } from "./menus"
+import { effortMenu, focusMenu } from "./menus"
 import { BOLD, RESET, ansi } from "./paint"
 import { pointersOf } from "./pointer"
 import { PLUGIN_ROOT, appName, pythonPath } from "./env"
 import type { Shell } from "./shell"
-import { loadSettings, saveSettings } from "./store"
+import { loadFocus, loadSettings, saveFocus, saveSettings } from "./store"
 import { promptInsertion } from "../src/viewer"
 import { createViewers } from "./viewer"
 import { createVoice } from "./voice"
@@ -42,6 +42,8 @@ const TIP_MS = 3000
 const WIDGET = "speedy-code"
 /** The rows Pi keeps under the bar (its own footer) when the bar's row was never told by the pointer. */
 const ROWS_UNDER_BAR = 2
+/** Whether the host has permission modes of its own to pick: Gentle Shell does (/gentle:yolo), plain Pi has none. */
+const HAS_MODES = Boolean(process.env.GENTLE_PI_AGENT_HOME)
 /** Pi's version, as its package says it: it opens the status line. */
 const PI_VERSION = piVersion()
 
@@ -209,6 +211,22 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext): App {
       settings.barOrder,
     )
 
+  // ---- Foco: how much of each tool's output Pi shows. Off (whole) until the user picks on, as in Claude Code.
+
+  /** Foco as the conversation is drawn now: ctrl+o changes it too. */
+  const focusNow = (): "on" | "off" => withPi(() => (ctx.ui.getToolsExpanded() ? "off" : "on"), "off")
+  const setFocus = (focus: "on" | "off"): void => withPi(() => ctx.ui.setToolsExpanded(focus === "off"), undefined)
+  const pickFocus = (focus: "on" | "off"): void => {
+    closeMenu()
+    setFocus(focus)
+    try {
+      saveFocus(focus)
+    } catch {
+      say("no pude guardar el Foco: vale para esta sesión", "warning")
+    }
+    redraw()
+  }
+
   const controlsNow = (): FooterControl[] => {
     const active = settings.picks.active
     // A badge's worth per account with a user name that builds a link: with one or more, Redes ▾ is in the bar.
@@ -233,8 +251,10 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext): App {
         icons: settings.icons,
         folder: folderLabel(ctx.cwd, homedir(), sep === "\\" ? "\\" : "/"),
         branch,
+        focus: focusNow(),
       }),
       settings.icons,
+      HAS_MODES,
     )
   }
 
@@ -496,6 +516,11 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext): App {
         return hostCommand("/model")
       case "effort":
         return openMenu(effortMenu({ current: pi.getThinkingLevel(), pick: pickEffort }))
+      case "focus":
+        return openMenu(focusMenu({ current: focusNow(), pick: pickFocus }))
+      case MODE_ID:
+        // Gentle Shell's own picker of the session's permissions: it names the one in force.
+        return hostCommand("/gentle:yolo")
       case "config":
         return hostCommand("/settings")
       case "sessions":
@@ -641,6 +666,8 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext): App {
     status = undefined
   }
   const start = (): void => {
+    // The conversation is drawn as Foco was last chosen: Pi itself starts every session with the tools folded.
+    setFocus(loadFocus())
     startedMs = Date.now()
     readSession()
     askBranch()

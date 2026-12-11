@@ -11,6 +11,11 @@ import { tint } from "./paint"
 /** What a click on ⋯ runs. */
 export const MORE_ID = "more"
 
+/** What a click on Modo ▾ runs, where the host has permission modes. */
+export const MODE_ID = "mode"
+const MODE_TEXT = " Modo ▾ "
+const MODE_NAME = "modo de permisos"
+
 /** The color a control takes for a moment after its click. */
 export const FLASH_COLOR = "#51cf66"
 
@@ -36,11 +41,18 @@ export function piText(text: string): string {
 
 /**
  * The footer's controls as Pi has them: OpenCode's agent picker out (Pi has no agents to pick), Pi named where
- * OpenCode was, and every label in the signs Pi counts as the footer does.
+ * OpenCode was, and every label in the signs Pi counts as the footer does. Where the host has permission modes
+ * of its own (Gentle Shell), Modo ▾ stands where the agent was: right before Foco, as Claude Code's mode is.
  */
-export function piControls(controls: readonly FooterControl[], icons: IconSet = "emoji"): FooterControl[] {
+export function piControls(controls: readonly FooterControl[], icons: IconSet = "emoji", hasModes = false): FooterControl[] {
   return controls
-    .filter((one) => one.name !== "agent")
+    .flatMap((one) => {
+      if (one.name !== "agent") return [one]
+      if (!hasModes) return []
+      // It keeps the agent's name: its rank among the controls that give way in a narrow window is the same.
+      const tip = labelCase(MODE_NAME)
+      return [{ ...one, id: MODE_ID, text: MODE_TEXT, width: cells(MODE_TEXT), tip, panel: ` ${tip} ` }]
+    })
     .map((one) => {
       const name = PI_NAMES[one.name]
       if (name === undefined) return one

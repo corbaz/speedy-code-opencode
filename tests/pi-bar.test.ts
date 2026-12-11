@@ -79,4 +79,20 @@ describe("the bar Pi draws under its editor", () => {
     expect(view.line).toContain("\x1b[1m\x1b[38;2;81;207;102m 📋 ")
     expect(barView(controls, 220).line).toContain("\x1b[38;2;173;181;189m 📋 ")
   })
+
+  test("Pi has no modes to pick: nothing stands where OpenCode has its agent", () => {
+    const controls = piControls(footerControls(INPUT))
+    expect(controls.some((one) => one.name === "agent" || one.id === "mode")).toBe(false)
+  })
+
+  test("Gentle Shell has its permission modes: Modo ▾ stands there, with its own name and id", () => {
+    const controls = piControls(footerControls({ ...INPUT, focus: "off" }), "emoji", true)
+    const mode = controls.find((one) => one.id === "mode")
+    expect(mode?.text).toBe(" Modo ▾ ")
+    expect(mode?.tip).toBe("Modo de Permisos")
+    expect(mode?.width).toBe(8)
+    // Right before Foco, as Claude Code's mode is.
+    expect(controls.findIndex((one) => one.id === "mode") + 1).toBe(controls.findIndex((one) => one.id === "focus"))
+    expect(controls.some((one) => one.text.includes("Agente"))).toBe(false)
+  })
 })

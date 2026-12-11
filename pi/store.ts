@@ -33,3 +33,23 @@ export function saveSettings(settings: SpeedySettings, file = SETTINGS_FILE): vo
   writeFileSync(temporary, `${JSON.stringify(settings, null, 2)}\n`, "utf8")
   renameSync(temporary, file)
 }
+
+/**
+ * Foco as it was last chosen in Pi: `on` folds the tools' output, `off` shows it whole. A file of its own: Pi
+ * keeps no such choice across sessions, and the settings are of a shape OpenCode's port reads too.
+ */
+export const FOCUS_FILE = join(DATA_ROOT, "focus")
+
+/** Off until a choice was made, as in Claude Code, and for a file that says nothing known. */
+export function loadFocus(file = FOCUS_FILE): "on" | "off" {
+  try {
+    return readFileSync(file, "utf8").trim() === "on" ? "on" : "off"
+  } catch {
+    return "off"
+  }
+}
+
+export function saveFocus(focus: "on" | "off", file = FOCUS_FILE): void {
+  mkdirSync(dirname(file), { recursive: true })
+  writeFileSync(file, `${focus}\n`, "utf8")
+}

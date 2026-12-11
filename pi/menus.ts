@@ -3,6 +3,7 @@
  * Pi, so each is tested as it is. The frame that draws them is in menu.ts.
  */
 
+import { FOCUS_COLOR, FOCUS_OFF_COLOR, FOCUS_ON_COLOR } from "../src/focus"
 import { EFFORT_TONES, cells, labelCase, type SpeechState } from "../src/footer"
 import { copiedMeta, copiedNumber, textLine, thumbRows, type CopiedImage, type CopiedText } from "../src/clipboard-history"
 import { clipParts, type HistoryClip } from "../src/history"
@@ -38,6 +39,47 @@ export function effortMenu(input: { current: string; pick: (level: string) => vo
       ...EFFORT_LEVELS.map((level) => choice(level, EFFORT_TONES[level === "off" ? "none" : level] ?? "#adb5bd", level === input.current, () => input.pick(level))),
       { spans: [{ text: "" }] },
       { spans: [{ text: "Pi lo ajusta a lo que el modelo admite; shift+tab también lo cambia.", color: MUTED }] },
+    ],
+  }
+}
+
+// ---- Foco
+
+/**
+ * The focus view as Pi has it: how much of each tool's output the conversation shows. Off first, the default,
+ * as in Claude Code's menu.
+ */
+export const PI_FOCUS_STATES: ReadonlyArray<readonly ["off" | "on", string, string]> = [
+  ["off", "Foco desactivado", "Ves todo mientras trabaja: la salida completa de cada herramienta."],
+  ["on", "Foco activado", "La salida de cada herramienta queda plegada: ves tu prompt, cada paso en pocas líneas y la respuesta."],
+]
+
+/** `text` in lines of `width` cells at most, cut between words. */
+function wrapped(text: string, width: number): string[] {
+  const lines: string[] = []
+  let line = ""
+  for (const word of text.split(" ")) {
+    if (line && line.length + 1 + word.length > width) {
+      lines.push(line)
+      line = word
+    } else line = line ? `${line} ${word}` : word
+  }
+  return line ? [...lines, line] : lines
+}
+
+/** Foco ▾: off and on, each in its color with what it shows under it; a click on either sets it. */
+export function focusMenu(input: { current: "on" | "off"; pick: (focus: "on" | "off") => void }): MenuSpec {
+  return {
+    key: "focus",
+    title: "Foco",
+    color: FOCUS_COLOR,
+    build: (width) => [
+      ...PI_FOCUS_STATES.flatMap(([id, name, what]): Row[] => [
+        choice(`${name} (${id})`, id === "on" ? FOCUS_ON_COLOR : FOCUS_OFF_COLOR, id === input.current, () => input.pick(id)),
+        ...wrapped(what, Math.max(10, width - 4)).map((line): Row => ({ spans: [{ text: `    ${line}`, color: MUTED }], action: () => input.pick(id) })),
+      ]),
+      { spans: [{ text: "" }] },
+      ...wrapped("Pi lo llama expandir las herramientas: ctrl+o también lo cambia.", Math.max(10, width)).map((line): Row => ({ spans: [{ text: line, color: MUTED }] })),
     ],
   }
 }
