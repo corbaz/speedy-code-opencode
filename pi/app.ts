@@ -33,6 +33,7 @@ import { createVoice } from "./voice"
 import { createEar } from "./ear"
 import { createCopies } from "./copies"
 import { createConfig, reloader } from "./config"
+import { createDrafts } from "./draft"
 import { createExplorerPart, promptTop } from "./explorer"
 import { PI_NOTES, lastUsage, linkAt, piVersion, startedAt, statusView, usageOf, type StatusView, type Usage } from "./status"
 
@@ -85,9 +86,9 @@ function watchPointer(host: PiTui, listener: (data: string) => boolean): (() => 
 
 /** The prompt's text kept across a command that starts another session (/new, /resume, /reload): put back there. */
 const DRAFT = Symbol.for("speedy-code.pi.draft")
-/** A draft goes back once Pi's prompt is empty again: looked at this often, this many times (about 2 s), then let go. */
-const DRAFT_BACK_MS = 50
-const DRAFT_BACK_TRIES = 40
+/** What an update left to say, kept across the reload that clears Pi's notices: said once the bar is back. */
+const NOTICE = Symbol.for("speedy-code.pi.notice")
+const NOTICE_AFTER_MS = 1500
 const kept = globalThis as unknown as Record<symbol, string | undefined>
 
 const ENTER = "\r"
@@ -101,6 +102,8 @@ export interface App {
   stop(): void
   /** A message ended: the assistant's is the answer 📋 copies and ⏵ reads again. */
   heard(message: unknown): void
+  /** The agent is at work on a prompt: the session went on. */
+  started(): void
   /** The turn is over and Pi will not go on by itself: the narrator reads its last words. */
   settled(): void
   /** The model or the thinking level changed: the bar says the new one. */
@@ -409,27 +412,18 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext): App {
    * there is kept and put back: at once while the session stays (a command that starts none too: `/resume`
    * left with Escape), and in the next session when the command starts one.
    */
+  const drafts = createDrafts({
+    prompt,
+    slot: { get: () => kept[DRAFT], set: (draft) => void (kept[DRAFT] = draft) },
+    isLive: () => !isStopped && isBound,
+    later: (work, ms) => void setTimeout(work, ms),
+  })
   const hostCommand = (text: string, startsSession = false): void => {
     closeMenu()
     const draft = prompt.text()
     prompt.set(text)
-    // Kept for the session this command starts; one an earlier command kept is not this one's.
-    kept[DRAFT] = draft && startsSession ? draft : undefined
+    drafts.keep(draft, startsSession)
     press(ENTER)
-    if (draft) setTimeout(() => putBack(draft), DRAFT_BACK_MS)
-  }
-  /** The kept text back in the prompt, once Pi's prompt is empty again (its panel, if any, takes the keys meanwhile). */
-  const putBack = (draft: string, tries = DRAFT_BACK_TRIES): void => {
-    if (isStopped || !isBound) return
-    if (prompt.text() === "") prompt.set(draft)
-    else if (tries > 0) setTimeout(() => putBack(draft, tries - 1), DRAFT_BACK_MS)
-  }
-  /** What a command that started this session left written in the one before, back in the prompt. */
-  const restoreDraft = (): void => {
-    const draft = kept[DRAFT]
-    if (!draft) return
-    kept[DRAFT] = undefined
-    setTimeout(() => putBack(draft), 2 * DRAFT_BACK_MS)
   }
 
   // ---- The answer
@@ -510,7 +504,14 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext): App {
   })
 
   /** 🔄: Pi loads its extensions again; with a newer speedy waiting on GitHub, that one is taken first. */
-  const reload = reloader({ behind: () => config.behind(), takeUpdate: () => config.takeUpdate(), reload: () => hostCommand("/reload", true) })
+  const reload = reloader({
+    behind: () => config.behind(),
+    takeUpdate: () => config.takeUpdate(),
+    reload: (problem) => {
+      kept[NOTICE] = problem || undefined
+      hostCommand("/reload", true)
+    },
+  })
   /** A control's work that is not waited for: what it throws is said. */
   const left = (work: Promise<unknown> | void): void => aside(work, (message) => say(message, "error"))
 
@@ -686,6 +687,15 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext): App {
     view = undefined
     status = undefined
   }
+  /** What an update left to say before the reload that started this app: Pi cleared it, so it is said again. */
+  const sayKeptNotice = (): void => {
+    const notice = kept[NOTICE]
+    if (!notice) return
+    kept[NOTICE] = undefined
+    setTimeout(() => {
+      if (!isStopped) say(notice, "error")
+    }, NOTICE_AFTER_MS)
+  }
   const start = (): void => {
     // The conversation is drawn as Foco was last chosen: Pi itself starts every session with the tools folded.
     modes = undefined
@@ -695,8 +705,9 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext): App {
     startedMs = Date.now()
     readSession()
     askBranch()
-    restoreDraft()
+    drafts.restore()
     mountBar()
+    sayKeptNotice()
   }
   start()
 
@@ -726,9 +737,8 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext): App {
       viewers.closeAll()
     },
     refresh: redraw,
+    started: () => drafts.drop(),
     heard(message) {
-      // The session went on: a draft kept for a session that never started (`/resume` left) is not owed.
-      kept[DRAFT] = undefined
       // An answer that ends tells its cost itself: Pi writes it to the session only after saying it ended.
       usage = usageOf(message) ?? usage
       redraw()

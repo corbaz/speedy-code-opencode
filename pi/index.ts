@@ -29,5 +29,6 @@ export default function speedyCode(pi: PiApi): void {
   })
   for (const event of ["model_select", "thinking_level_select"]) pi.on(event, () => held[APP]?.refresh())
   pi.on("message_end", (event: never) => held[APP]?.heard((event as { message?: unknown }).message))
+  pi.on("agent_start", () => held[APP]?.started())
   pi.on("agent_settled", () => held[APP]?.settled())
 }

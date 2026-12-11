@@ -64,8 +64,11 @@ export interface Config {
   version(): string
   /** The commits GitHub has that the clone lacks. */
   behind(): number
-  /** Takes the newer version; says so, and tells whether it was taken. */
-  takeUpdate(): Promise<boolean>
+  /**
+   * Takes the newer version, and says so. What it answers is what went wrong, to say again once Pi has loaded
+   * its extensions anew (a reload clears what was said before it); empty when all went well.
+   */
+  takeUpdate(): Promise<string>
   stop(): void
 }
 
@@ -98,19 +101,26 @@ export function installPackages(root: string, exec: typeof execFile = execFile):
 /**
  * 🔄: Pi loads its extensions again; with a newer speedy waiting on GitHub that one is taken first. An update
  * that fails (no network, a clone with changes) has said why, and the reload still runs: it is what was asked.
- * Pressed again while the update runs, nothing more is started.
+ * The reload clears what was said, so the reason is handed on to be said again once loaded. Pressed again
+ * while the update runs, nothing more is started.
  */
-export function reloader(input: { behind: () => number; takeUpdate: () => Promise<boolean>; reload: () => void }): () => Promise<void> {
+export function reloader(input: {
+  behind: () => number
+  /** What went wrong, to say again after the reload; empty when the update was taken whole. */
+  takeUpdate: () => Promise<string>
+  reload: (problem: string) => void
+}): () => Promise<void> {
   let isRunning = false
   return async () => {
     if (isRunning) return
     isRunning = true
+    let problem = ""
     try {
-      if (input.behind() > 0) await input.takeUpdate()
+      if (input.behind() > 0) problem = await input.takeUpdate()
     } finally {
       isRunning = false
     }
-    input.reload()
+    input.reload(problem)
   }
 }
 
@@ -429,17 +439,20 @@ export function createConfig(shell: Shell, host: ConfigHost): Config {
       shell.say("actualizando desde GitHub…")
       const taken = await takeUpdate(git)
       if (!taken.ok) {
-        shell.say(`no pude actualizar: ${taken.why}`, "error")
-        return false
+        const problem = `no pude actualizar: ${taken.why}`
+        shell.say(problem, "error")
+        return problem
       }
       behind = 0
+      let problem = ""
       if (taken.install) {
         const why = await installPackages(root)
         // The new code is in place either way: it is loaded, and what it may lack is said.
-        if (why) shell.say(`actualicé, pero no pude instalar los paquetes (${why}). Corré "bun install" en ${root}`, "error")
+        if (why) problem = `actualicé, pero no pude instalar los paquetes (${why}). Corré "bun install" en ${root}`
+        if (problem) shell.say(problem, "error")
       }
       askVersion()
-      return true
+      return problem
     },
     stop() {
       isStopped = true

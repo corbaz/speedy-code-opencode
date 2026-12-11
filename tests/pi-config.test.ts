@@ -37,22 +37,24 @@ describe("the installer as ⚙ reads it", () => {
     expect(await installPackages("/clone", (() => { throw new Error("no bun") }) as never)).toBe("no bun")
   })
 
-  test("🔄 loads again whatever the update did, and pressed twice it runs once", async () => {
+  test("🔄 loads again whatever the update did, with what went wrong to say once loaded; pressed twice it runs once", async () => {
     const did: string[] = []
-    let finish: (isTaken: boolean) => void = () => {}
+    let finish: (problem: string) => void = () => {}
     const press = reloader({
       behind: () => 2,
-      takeUpdate: () => new Promise<boolean>((done) => { did.push("update"); finish = done }),
-      reload: () => did.push("reload"),
+      takeUpdate: () => new Promise<string>((done) => { did.push("update"); finish = done }),
+      reload: (problem) => did.push(`reload [${problem}]`),
     })
     const first = press()
     const second = press()
-    finish(false)
+    finish("no pude actualizar: sin red")
     await Promise.all([first, second])
-    expect(did).toEqual(["update", "reload"])
+    expect(did).toEqual(["update", "reload [no pude actualizar: sin red]"])
 
-    const upToDate = reloader({ behind: () => 0, takeUpdate: async () => (did.push("never"), true), reload: () => did.push("plain reload") })
+    const taken = reloader({ behind: () => 1, takeUpdate: async () => "", reload: (problem) => did.push(`reload [${problem}]`) })
+    await taken()
+    const upToDate = reloader({ behind: () => 0, takeUpdate: async () => (did.push("never"), ""), reload: (problem) => did.push(`plain reload [${problem}]`) })
     await upToDate()
-    expect(did).toEqual(["update", "reload", "plain reload"])
+    expect(did.slice(2)).toEqual(["reload []", "plain reload []"])
   })
 })
