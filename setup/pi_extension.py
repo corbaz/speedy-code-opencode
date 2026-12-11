@@ -11,9 +11,10 @@ settings.json.speedy.bak: a file that already holds the entry (--remove, another
 it. The file is replaced whole at once, never half written.
 
 Prints one line, what it did for each home: "Pi: registrado, Gentle Shell: ya estaba". With --check it
-changes nothing and prints "ok Pi, Gentle Shell" or "fail falta en Pi". With --remove it takes the entry
-out: "Pi: quitado". Exits 1 when a file cannot be read or written (the others are still done), and when
---check finds a home without it; 2, with nothing written, for an argument it does not know or one without
+changes nothing and prints "ok Pi, Gentle Shell" or "fail falta en Pi" (every home is looked at: "fail Pi: no
+pude leer settings.json; falta en Gentle Shell"). With --remove it takes the entry out: "Pi: quitado". Exits 1
+when a file cannot be read or written (the others are still done), and when --check finds a home without it
+or one it cannot read; 2, with nothing written, for an argument it does not know or one without
 its value ("fail argumento desconocido: --chek").
 """
 
@@ -59,15 +60,21 @@ def has(config: dict, wanted: str) -> bool:
 
 
 def save(path: str, config: dict, is_as_it_was: bool) -> None:
-    """Writes the settings; `is_as_it_was`: the file on disk has nothing of speedy's yet, so it is the one to keep a copy of."""
+    """Writes the settings; `is_as_it_was`: the file on disk has nothing of speedy's yet, so it is the one to keep a copy of.
+
+    Settings that are a link (kept in another folder and linked from the home) stay one: the file it names is
+    the one replaced, beside itself. The new file keeps who may read the old one."""
     if is_as_it_was and os.path.exists(path):
         shutil.copyfile(path, f"{path}.speedy.bak")
-    folder = os.path.dirname(path)
+    real = os.path.realpath(path)
+    folder = os.path.dirname(real)
     handle, temporary = tempfile.mkstemp(prefix=f".{SETTINGS}.", dir=folder)
     try:
         with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as target:
             target.write(json.dumps(config, indent=2, ensure_ascii=False) + "\n")
-        os.replace(temporary, path)
+        if os.path.exists(real):
+            shutil.copymode(real, temporary)
+        os.replace(temporary, real)
     except BaseException:
         if os.path.exists(temporary):
             os.remove(temporary)
@@ -142,15 +149,17 @@ def main() -> int:
     installed = [(name, home) for name, home in homes if os.path.isdir(home)]
     if "--check" in flags:
         missing = []
+        unread = []
         for name, home in installed:
             try:
                 if not has(load(os.path.join(home, SETTINGS)), wanted):
                     missing.append(name)
             except ValueError as error:
-                print(f"fail {name}: {error}")
-                return 1
+                unread.append(f"{name}: {error}")
         if missing:
-            print(f"fail falta en {', '.join(missing)}")
+            unread.append(f"falta en {', '.join(missing)}")
+        if unread:
+            print(f"fail {'; '.join(unread)}")
             return 1
         print(f"ok {', '.join(name for name, _ in installed)}" if installed else "ok ni Pi ni Gentle Shell están instalados")
         return 0

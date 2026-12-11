@@ -70,12 +70,28 @@ export async function readClipboard(): Promise<string> {
   return result.code === 0 ? result.stdout.trim() : ""
 }
 
-/** Opens a link in the system's browser; false when the system cannot. */
+/**
+ * The command that opens a web link in the system's browser; none for what is not one (a program's path, a
+ * file, a flag). On Windows the link goes through cmd, which reads it before `start` does: the signs cmd would
+ * take for its own (| < > ^ " ( ) and a blank) go as their codes, and & behind a caret, so the link is one word.
+ */
+export function linkCommand(platform: NodeJS.Platform, url: string): string[] | undefined {
+  let link: URL
+  try {
+    link = new URL(url)
+  } catch {
+    return undefined
+  }
+  if (link.protocol !== "https:" && link.protocol !== "http:") return undefined
+  if (platform !== "win32") return [platform === "darwin" ? "open" : "xdg-open", link.href]
+  const coded = link.href.replace(/[|^<>"\s()]/g, (sign) => `%${sign.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`)
+  return ["cmd", "/c", "start", "", coded.replaceAll("&", "^&")]
+}
+
+/** Opens a link in the system's browser; false when the system cannot, or it is no web link. */
 export function openLink(url: string): boolean {
-  const argv =
-    process.platform === "win32"
-      ? ["cmd", "/c", "start", "", url.replaceAll("&", "^&")]
-      : [process.platform === "darwin" ? "open" : "xdg-open", url]
+  const argv = linkCommand(process.platform, url)
+  if (!argv) return false
   try {
     const child = spawn(argv[0] as string, argv.slice(1), { stdio: "ignore", windowsHide: true, detached: true })
     child.on("error", () => {})

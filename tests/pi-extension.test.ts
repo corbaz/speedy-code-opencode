@@ -1,10 +1,13 @@
 import { describe, expect, test } from "bun:test"
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { chmod, lstat, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises"
 import { existsSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-const python = Bun.which("python3") ?? Bun.which("python")
+// The first one that runs: a name may be there and be no Python (the Store's stand-in on Windows).
+const python = ["python3", "python"]
+  .map((name) => Bun.which(name))
+  .find((path) => path && Bun.spawnSync([path, "-c", "print(1)"], { stdout: "pipe", stderr: "ignore" }).exitCode === 0)
 const script = join(import.meta.dir, "..", "setup", "pi_extension.py")
 const ENTRY = "/opt/speedy-code/pi/index.ts"
 
@@ -140,6 +143,38 @@ describe.skipIf(!python)("speedy-code registered in Pi and in Gentle Shell", () 
       expect(await at.run("--check", "--remove")).toEqual({ out: "fail --check y --remove no van juntos", code: 2 })
       expect(await at.read(at.piHome)).toEqual(pi)
       expect(existsSync(join(at.piHome, "settings.json.speedy.bak"))).toBe(false)
+    } finally {
+      await rm(at.folder, { recursive: true, force: true })
+    }
+  })
+
+  test("--check goes through every home: one that cannot be read and one without the entry are both said", async () => {
+    const at = await homes('{ "extensions": [ ', { extensions: ["other.ts"] })
+    try {
+      const said = await at.run("--check")
+      expect(said.code).toBe(1)
+      expect(said.out.startsWith("fail ")).toBe(true)
+      expect(said.out).toContain("Pi: no pude leer settings.json")
+      expect(said.out).toContain("falta en Gentle Shell")
+    } finally {
+      await rm(at.folder, { recursive: true, force: true })
+    }
+  })
+
+  test.skipIf(process.platform === "win32")("settings that are a link stay a link, and the file keeps who may read it", async () => {
+    const at = await homes("empty", { extensions: [] })
+    try {
+      // Pi's settings kept elsewhere (a dotfiles folder) and linked from its home.
+      const real = join(at.folder, "dotfiles-settings.json")
+      await writeFile(real, `${JSON.stringify({ theme: "dark" })}\n`)
+      await chmod(real, 0o640)
+      await symlink(real, join(at.piHome, "settings.json"))
+      await chmod(join(at.gentleHome, "settings.json"), 0o600)
+      expect((await at.run()).code).toBe(0)
+      expect((await lstat(join(at.piHome, "settings.json"))).isSymbolicLink()).toBe(true)
+      expect(JSON.parse(await readFile(real, "utf8"))).toEqual({ theme: "dark", extensions: [ENTRY] })
+      expect((await stat(real)).mode & 0o777).toBe(0o640)
+      expect((await stat(join(at.gentleHome, "settings.json"))).mode & 0o777).toBe(0o600)
     } finally {
       await rm(at.folder, { recursive: true, force: true })
     }
