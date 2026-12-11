@@ -26,6 +26,7 @@ import { loadSettings, saveSettings } from "./store"
 import { promptInsertion } from "../src/viewer"
 import { createViewers } from "./viewer"
 import { createVoice } from "./voice"
+import { createEar } from "./ear"
 
 /** How long a control stays green after its click. */
 const FLASH_MS = 1000
@@ -135,7 +136,8 @@ export function startApp(pi: PiApi, ctx: PiContext): App {
       footerControls({
         narrator: settings.narrator,
         speech: voice.state(),
-        listening: "off",
+        listening: ear.state(),
+        polishing: ear.polishing(),
         model: ctx.model?.name ?? ctx.model?.id,
         effort: pi.getThinkingLevel(),
         voice: voiceShortName(voiceFor(settings.picks, active)),
@@ -350,11 +352,13 @@ export function startApp(pi: PiApi, ctx: PiContext): App {
     menuOpen: () => menu?.view.spec.key ?? "",
     redraw,
     branch: () => branch,
+    type: press,
     insert: (text, separator) => ctx.ui.pasteToEditor(promptInsertion(ctx.ui.getEditorText(), text, separator)),
   }
   let onPopupState: (state: SpeechState) => void = () => {}
   const viewers = createViewers(shell, (state) => onPopupState(state))
   const voice = createVoice(shell, viewers, { set: (listener) => void (onPopupState = listener) })
+  const ear = createEar(shell, voice)
 
   // ---- What each control does
 
@@ -392,6 +396,12 @@ export function startApp(pi: PiApi, ctx: PiContext): App {
         return voice.openVoices()
       case "history":
         return void voice.openHistory()
+      case "mic":
+        return void ear.toggle()
+      case "mics":
+        return ear.openMics()
+      case "polish":
+        return void ear.polish()
       case "closeall":
         // 🧹: every popup and menu speedy has open goes.
         closeMenu()
@@ -469,6 +479,7 @@ export function startApp(pi: PiApi, ctx: PiContext): App {
       if (isStopped) return
       isStopped = true
       void voice.stop()
+      void ear.stop()
       // Pi itself ends: its popups go with it. Another session leaves them up (a narration sounding there goes on).
       if (reason === "quit") viewers.closeAll()
       if (flashTimer) clearTimeout(flashTimer)

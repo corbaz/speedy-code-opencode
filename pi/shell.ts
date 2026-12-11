@@ -25,6 +25,8 @@ export interface Shell {
   readonly redraw: () => void
   /** The git branch of the session's folder; empty outside a repository. */
   readonly branch: () => string
+  /** Keys to Pi, as typed. */
+  readonly type: (keys: string) => void
   /** Puts a text into the prompt at its cursor, after `separator` when something is written before it. */
   readonly insert: (text: string, separator: " " | "\n") => void
 }

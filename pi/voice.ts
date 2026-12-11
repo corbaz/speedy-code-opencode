@@ -32,6 +32,8 @@ export interface Voice {
   settled(): void
   togglePlay(): Promise<void>
   toggleNarrator(): Promise<void>
+  /** What sounds pauses: the microphone is about to listen. */
+  quiet(): Promise<void>
   openVoices(): void
   openHistory(): Promise<void>
   /** The session ends: nothing more sounds. */
@@ -390,6 +392,9 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
     },
     togglePlay,
     toggleNarrator,
+    async quiet() {
+      if (state === "playing") await activeSpeech().pause()
+    },
     openVoices,
     async openHistory() {
       shell.openMenu(historySpec)
