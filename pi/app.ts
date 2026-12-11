@@ -693,7 +693,9 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext): App {
     if (!notice) return
     kept[NOTICE] = undefined
     setTimeout(() => {
-      if (!isStopped) say(notice, "error")
+      if (isStopped) return
+      debug(`said again after the reload: ${notice}`)
+      say(notice, "error")
     }, NOTICE_AFTER_MS)
   }
   const start = (): void => {

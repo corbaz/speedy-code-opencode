@@ -33,6 +33,9 @@ describe("the installer as ⚙ reads it", () => {
     const ends = (error: Error | null, stderr = "") => ((_file: string, _args: string[], _options: object, done: Done) => done(error, "", stderr)) as never
     expect(await installPackages("/clone", ends(null))).toBeUndefined()
     expect(await installPackages("/clone", ends(new Error("Command failed: bun install"), "error: lockfile had changes\nmore"))).toBe("error: lockfile had changes")
+    // bun says what it is doing before what went wrong: the reason is its error line, else its last one.
+    expect(await installPackages("/clone", ends(new Error("failed"), "Resolving dependencies\nerror: GET https://registry/x - 404\n"))).toBe("error: GET https://registry/x - 404")
+    expect(await installPackages("/clone", ends(new Error("failed"), "Resolving dependencies\nno space left on device\n"))).toBe("no space left on device")
     expect(await installPackages("/clone", ends(new Error("spawn bun ENOENT")))).toBe("spawn bun ENOENT")
     expect(await installPackages("/clone", (() => { throw new Error("no bun") }) as never)).toBe("no bun")
   })

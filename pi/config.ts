@@ -83,14 +83,16 @@ export interface ConfigHost {
 
 /**
  * The packages put in again after an update that changed them (`bun install` in the clone). Nothing when it is
- * done; else why not, in a line: bun's own first words, or the error starting it.
+ * done; else why not, in a line: bun's error line (it says what it is doing first), else its last words, or
+ * the error starting it.
  */
 export function installPackages(root: string, exec: typeof execFile = execFile): Promise<string | undefined> {
   return new Promise((done) => {
     try {
       exec("bun", ["install"], { cwd: root, windowsHide: true, timeout: 300000 }, (error, _stdout, stderr) => {
         if (!error) return done(undefined)
-        done(String(stderr).trim().split(/\r?\n/)[0] || error.message)
+        const lines = String(stderr).split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
+        done(lines.find((line) => /^error\b/i.test(line)) || lines[lines.length - 1] || error.message)
       })
     } catch (error) {
       done(error instanceof Error ? error.message : String(error))

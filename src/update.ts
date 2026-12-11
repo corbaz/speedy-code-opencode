@@ -18,7 +18,7 @@ export async function behindOrigin(git: Git): Promise<number> {
 
 /**
  * Takes what GitHub has on main, as a fast-forward. `install` says whether the packages changed, so
- * they are installed again; `why` is git's first line when it could not be taken.
+ * they are installed again; `why` is git's reason, in a line, when it could not be taken.
  */
 export async function takeUpdate(
   git: Git,
@@ -26,7 +26,9 @@ export async function takeUpdate(
   await git(["rev-parse", "HEAD"])
   const merged = await git(["merge", "--ff-only", "origin/main"])
   if (merged.code !== 0) {
-    const why = (merged.stderr || merged.stdout).trim().split(/\r?\n/)[0] || "git no respondió"
+    // git prints its hints before the reason: the first line that is not one, else the first.
+    const lines = (merged.stderr || merged.stdout).trim().split(/\r?\n/)
+    const why = lines.find((line) => line.trim() !== "" && !line.startsWith("hint:")) || lines[0] || "git no respondió"
     return { ok: false, why }
   }
   const changed = await git(["diff", "--name-only", "ORIG_HEAD", "HEAD", "--", "package.json", "bun.lock"])

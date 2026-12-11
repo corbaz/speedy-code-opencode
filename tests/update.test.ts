@@ -53,4 +53,12 @@ describe("takeUpdate", () => {
     expect(await takeUpdate(git)).toEqual({ ok: false, why: "error: Your local changes would be overwritten by merge" })
     expect(asked.map((args) => args[0])).toEqual(["rev-parse", "merge"])
   })
+
+  test("why is git's own reason, not the hints it prints before it", async () => {
+    const hints = "hint: Diverging branches can't be fast-forwarded, you need to either:\nhint: \tgit merge --no-ff\nhint: or:\nhint: \tgit rebase\n"
+    const diverged = fakeGit({ merge: { code: 128, stderr: `${hints}fatal: Not possible to fast-forward, aborting.\n` } })
+    expect(await takeUpdate(diverged.git)).toEqual({ ok: false, why: "fatal: Not possible to fast-forward, aborting." })
+    const onlyHints = fakeGit({ merge: { code: 1, stderr: hints } })
+    expect(await takeUpdate(onlyHints.git)).toEqual({ ok: false, why: "hint: Diverging branches can't be fast-forwarded, you need to either:" })
+  })
 })
