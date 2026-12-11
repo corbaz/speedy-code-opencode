@@ -30,7 +30,7 @@ import {
 } from "./footer"
 import { dialogAnswer, dialogCommand, fileCopyCommand, findCommand, infoCommand, mkdirCommand, pasteCommand, renameCommand, trashCommand } from "./file-tools"
 import { POWERSHELL } from "./powershell"
-import { readClipboard, run, writeClipboard } from "./system"
+import { openLink, readClipboard, run, writeClipboard } from "./system"
 import { FOCUS_TARGET, cliConfigPath, cyclesTo, focusOf, verbosityOf, type Focus, type Verbosity } from "./focus"
 import { shotCommand, shotName, shotSaid, shotTold } from "./shot"
 import { createViewerReader, isInDraft, mediaSaid, popupCheckCommand, popupKind, popupPaste, promptInsertion, viewerCommand, type ViewerScript } from "./viewer"
@@ -707,22 +707,6 @@ export default Plugin.define({
       }
       if (field.setText) field.setText(result.text)
       else await copyText(result.text, "texto corregido")
-    }
-
-    // Opens a link in the system's browser; false when the system cannot.
-    const openLink = (url: string): boolean => {
-      const argv =
-        process.platform === "win32"
-          ? ["cmd", "/c", "start", "", url.replaceAll("&", "^&")]
-          : [process.platform === "darwin" ? "open" : "xdg-open", url]
-      try {
-        const child = spawn(argv[0] as string, argv.slice(1), { stdio: "ignore", windowsHide: true, detached: true })
-        child.on("error", () => {})
-        child.unref()
-        return true
-      } catch {
-        return false
-      }
     }
 
     /** Reads the sessions the host keeps, for their menu. */

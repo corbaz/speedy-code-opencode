@@ -13,8 +13,8 @@ export interface Shell {
   readonly prompt: { text(): string; set(text: string): void; paste(text: string): void }
   /** A widget of its own above the prompt: its lines, or none to take it away. */
   readonly widget: (key: string, lines: string[] | undefined) => void
-  /** What runs the engine's scripts: the system, the plugin's folder and its Python. */
-  readonly engine: { readonly platform: NodeJS.Platform; readonly root: string; readonly python: string }
+  /** What runs the engine's scripts: the system, the plugin's folder and its Python (another one once the setup made it). */
+  readonly engine: { readonly platform: NodeJS.Platform; readonly root: string; python: string }
   readonly settings: () => SpeedySettings
   /** Keeps a change of the settings, and draws the bar again. */
   readonly update: (change: (draft: SpeedySettings) => void) => void

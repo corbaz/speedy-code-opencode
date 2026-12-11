@@ -27,6 +27,9 @@ import {
 } from "./settings"
 import { SOCIALS, accountLabel, accountUrl, accountsOf, type Social } from "./socials"
 import { distinctVoices, micName, voiceTitle, type Voice } from "./voices"
+import { DEFAULT_FONT_SIZE, DESKTOP_FONT, DESKTOP_FONT_COPIED, DESKTOP_FONT_LINES, DESKTOP_FONT_WHERE, FONT_SIZES, LEVEL_COLORS, LEVEL_LABELS, SETUP_STEPS } from "./settings-text"
+
+export { DEFAULT_FONT_SIZE, DESKTOP_FONT, DESKTOP_FONT_COPIED, DESKTOP_FONT_LINES, DESKTOP_FONT_WHERE, FONT_SIZES, SETUP_STEPS }
 
 /** The menu on screen; empty when none is. */
 export type MenuName = "" | "voices" | "mic" | "history" | "socials" | "settings" | "more" | "new" | "sessions" | "agent" | "focus" | "texts" | "copied"
@@ -102,44 +105,11 @@ export const INITIAL_MENU: MenuState = {
   newFolder: "",
 }
 
-export const SETUP_STEPS: ReadonlyArray<readonly [string, string]> = [
-  ["uv", "uv, el administrador de Python"],
-  ["python", "Entorno de Python 3.12"],
-  ["packages", "Voces y dictado (edge-tts, transcribe-cpp)"],
-  ["model", "Modelo de dictado Nemotron (~750 MB, local)"],
-  ["mics", "Micrófonos"],
-  ["voices", "Voces de Edge (internet)"],
-  ["sidebar", "Barra lateral de OpenCode, oculta"],
-  ["font", "Fuente de iconos (Symbols Nerd Font)"],
-  ["fonts", "Fuentes de texto (JetBrains Mono, Meslo)"],
-  ["ffmpeg", "ffmpeg (videos que el sistema no reproduce)"],
-  ["git", "git (la rama y la actualización)"],
-  ["bun", "bun (arma el plugin)"],
-  ["remotes", "Otras máquinas por ssh (opcional)"],
-  ["access", "Accesibilidad (macOS: pegar imágenes y enviar)"],
-  ["groq", "Clave de Groq (la pluma, opcional)"],
-]
-
 const SETTINGS_TABS: ReadonlyArray<readonly [SettingsTab, string, string, string]> = [
   ["setup", "Instalación", "#51cf66", "Instalar"],
   ["bar", "Barra de Estado", "#4dabf7", "Barra"],
   ["socials", "Redes Sociales", "#f783ac", "Redes"],
   ["opencode", "OpenCode", "#ffa94d", "OpenCode"],
-]
-
-/**
- * The font Claude Desktop's terminal needs for the Nerd Fonts icons, and where Desktop sets it: Desktop keeps its
- * font in its own storage, which speedy cannot write, so ⚙ says it (OpenCode's, Claude Code's and agy's tab alike).
- */
-export const DESKTOP_FONT = "JetBrainsMono NF"
-/** What goes before the font's name on its line: the name and " Copiar " after it put it on the clipboard. */
-export const DESKTOP_FONT_WHERE = "  Configuración → Apariencia → Code font family: "
-/** What a click on the font's name or on " Copiar " says. */
-export const DESKTOP_FONT_COPIED = `«${DESKTOP_FONT}» copiado; pegalo en Claude Desktop, en Configuración → Apariencia → Code font family.`
-export const DESKTOP_FONT_LINES: readonly string[] = [
-  "  Para ver los iconos Nerd Fonts en la terminal de Claude Desktop, en Desktop:",
-  `${DESKTOP_FONT_WHERE}${DESKTOP_FONT}`,
-  "  El tamaño de letra se cambia ahí, en Code font size: los tamaños de speedy no llegan a Desktop.",
 ]
 
 const FEMALE = "#f783ac"
@@ -153,18 +123,6 @@ const VOICE_WIDTH = SAMPLE_WIDTH + 3 + NAME_WIDTH + 1 + COUNTRY_WIDTH + 2
 const COLUMN_GAP = 2
 const PRIORITY_COLOR = "#74c0fc"
 const IMAGE_COLOR = "#74c0fc"
-const LEVEL_COLORS: Record<LevelKey, string> = {
-  contextYellow: "#ffd43b",
-  contextRed: "#ff6b6b",
-  limitYellow: "#ffd43b",
-  limitRed: "#ff6b6b",
-}
-const LEVEL_LABELS: Record<LevelKey, readonly [string, string]> = {
-  contextYellow: ["Contexto usado · amarillo desde", ""],
-  contextRed: ["Contexto usado · rojo desde", "⚠  compactar, y el aviso"],
-  limitYellow: ["Límite usado · amarillo desde", ""],
-  limitRed: ["Límite usado · rojo desde", "⚠  y el aviso"],
-}
 const BOLD = 1
 const DIM = 2
 
@@ -250,11 +208,6 @@ export interface MenuApi {
 }
 
 /** The icons every label of the menus is drawn with; the plugin's setup keeps it as the settings say. */
-/** The sizes, in points, the terminal's font can be set to from the settings. */
-export const FONT_SIZES = [8, 9, 10, 11, 12, 13, 14, 16] as const
-/** The size a font is set at when none was picked yet. */
-export const DEFAULT_FONT_SIZE = 12
-
 export const [menuIcons, setMenuIcons] = createSignal<IconSet>("emoji")
 
 /** A label that takes a click: no fill under the pointer, as the footer's controls. */

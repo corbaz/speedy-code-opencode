@@ -1,6 +1,6 @@
 /**
- * speedy-code in Pi: the bar under the editor, its menus over the screen, and what each control does. One of
- * these lives per session: Pi starts it on `session_start` and stops it on `session_shutdown`.
+ * speedy-code in Pi: the status line and the bar under the editor, the menus over the screen, and what each
+ * control does. One of these lives as long as Pi does: each session that starts takes it over.
  */
 
 import { execFile } from "node:child_process"
@@ -12,7 +12,9 @@ import { LABEL_FILL, LABEL_TEXT, cells, folderLabel, footerControls, type Footer
 import { iconText } from "../src/icons"
 import { LANGUAGES, voiceFor, voiceShortName, type SpeedySettings } from "../src/settings"
 import { plain } from "../src/narration"
-import { readClipboard, writeClipboard } from "../src/system"
+import { SOCIALS, accountLabel, accountUrl, accountsOf } from "../src/socials"
+import { statusLine } from "../src/statusline"
+import { openLink, readClipboard, writeClipboard } from "../src/system"
 import { answerText } from "./answer"
 import { MORE_ID, barView, controlAt, hitAt, piControls, type BarView } from "./bar"
 import type { PiApi, PiComponent, PiContext, PiKeybindings, PiOverlayHandle, PiTui } from "./host"
@@ -20,7 +22,7 @@ import { MUTED, MenuView, TEXT, type MenuSpec, type Row } from "./menu"
 import { effortMenu } from "./menus"
 import { BOLD, RESET, ansi } from "./paint"
 import { pointersOf } from "./pointer"
-import { PLUGIN_ROOT, pythonPath } from "./env"
+import { PLUGIN_ROOT, appName, pythonPath } from "./env"
 import type { Shell } from "./shell"
 import { loadSettings, saveSettings } from "./store"
 import { promptInsertion } from "../src/viewer"
@@ -28,6 +30,8 @@ import { createViewers } from "./viewer"
 import { createVoice } from "./voice"
 import { createEar } from "./ear"
 import { createCopies } from "./copies"
+import { createConfig } from "./config"
+import { PI_NOTES, lastUsage, linkAt, piVersion, startedAt, statusView, usageOf, type StatusView, type Usage } from "./status"
 
 /** How long a control stays green after its click. */
 const FLASH_MS = 1000
@@ -37,6 +41,8 @@ const TIP_MS = 3000
 const WIDGET = "speedy-code"
 /** The rows Pi keeps under the bar (its own footer) when the bar's row was never told by the pointer. */
 const ROWS_UNDER_BAR = 2
+/** Pi's version, as its package says it: it opens the status line. */
+const PI_VERSION = piVersion()
 
 /** What happens, written to the file SPEEDY_PI_DEBUG names: nothing is written without it. */
 const debug = (what: string): void => {
@@ -121,6 +127,11 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext): App {
   let settings: SpeedySettings = loadSettings()
   let tui: PiTui | undefined
   let view: BarView | undefined
+  /** The status line over the controls, as last drawn; none while ⚙ has it off. */
+  let status: StatusView | undefined
+  /** What the session's last answer cost and when the session started: read as an answer ends, not at every draw. */
+  let usage: Usage | undefined
+  let startedMs = Date.now()
   /** The bar's line on the screen, and the column it starts at, as the pointer last told them. */
   let barRow: number | undefined
   let barColumn = 0
@@ -162,8 +173,46 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext): App {
     }
   }
 
+  /** What the session tells the status line, read again: as it starts and as each answer ends. */
+  const readSession = (): void => {
+    const entries = withPi(() => ctx.sessionManager.getBranch(), [])
+    usage = lastUsage(entries)
+    startedMs = startedAt(entries) ?? startedMs
+  }
+
+  /** The status line: OpenCode's, of Pi's session. The plan's windows are not Pi's to know, so it has none. */
+  const statusRuns = (columns: number) =>
+    statusLine(
+      {
+        cwd: withPi(() => ctx.cwd, process.cwd()),
+        home: homedir(),
+        branch,
+        version: PI_VERSION,
+        host: { name: "pi", notes: PI_NOTES },
+        app: config.version(),
+        update: config.behind() > 0,
+        durationMs: Date.now() - startedMs,
+        inputTokens: usage?.input,
+        outputTokens: usage?.output,
+        cacheReadTokens: usage?.cacheRead,
+        cacheWriteTokens: usage?.cacheWrite,
+        contextSize: withPi(() => ctx.model?.contextWindow, undefined),
+        now: Date.now(),
+        icons: settings.icons,
+      },
+      columns,
+      settings.barLevels,
+      settings.barOrder,
+    )
+
   const controlsNow = (): FooterControl[] => {
     const active = settings.picks.active
+    // A badge's worth per account with a user name that builds a link: with one or more, Redes ▾ is in the bar.
+    const linked = SOCIALS.flatMap((social) =>
+      accountsOf(settings.socials, social.id)
+        .filter((key) => accountUrl(key, settings.socials[key] ?? ""))
+        .map((key) => ({ id: key, badge: accountLabel(social.badge, key), color: social.color })),
+    )
     return piControls(
       footerControls({
         narrator: settings.narrator,
@@ -176,6 +225,7 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext): App {
         voice: voiceShortName(voiceFor(settings.picks, active)),
         voiceColor: LANGUAGES.find(([code]) => code === active)?.[3],
         language: active.toUpperCase(),
+        socials: linked,
         icons: settings.icons,
         folder: folderLabel(ctx.cwd, homedir(), sep === "\\" ? "\\" : "/"),
         branch,
@@ -219,7 +269,8 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext): App {
     closeMenu()
     hideTip()
     const shown = new MenuView(spec)
-    const rowsOver = (): number => (barRow ?? (tui ? tui.terminal.rows - 1 - ROWS_UNDER_BAR : 20))
+    // The rows over speedy's own: the status line, where it is drawn, is the first of them.
+    const rowsOver = (): number => (barRow ?? (tui ? tui.terminal.rows - 1 - ROWS_UNDER_BAR : 20)) - (status ? 1 : 0)
     // Over the bar's own columns, centered on them (beside Gentle Shell's side panel, not over it), its last line
     // right above the bar however many rows it has: held from below, it grows upward as its rows come.
     const place = () => {
@@ -395,6 +446,17 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext): App {
   // What is known of a file, in a dialog over the popups: the explorer's own, once it is here.
   let fileInfo: (path: string) => void = () => say("la información de archivos llega con el explorador")
   const copies = createCopies(shell, viewers, (path) => fileInfo(path))
+  const config = createConfig(shell, {
+    name: appName(),
+    settings: () => hostCommand("/settings"),
+    ask: (title, placeholder) => withPi(() => ctx.ui.input(title, placeholder), Promise.resolve(undefined)),
+  })
+
+  /** 🔄: Pi loads its extensions again; with a newer speedy waiting on GitHub, that one is taken first. */
+  const reload = async (): Promise<void> => {
+    if (config.behind() > 0 && !(await config.takeUpdate())) return
+    hostCommand("/reload", true)
+  }
 
   // ---- What each control does
 
@@ -421,7 +483,11 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext): App {
       case "new":
         return hostCommand("/new", true)
       case "reload":
-        return hostCommand("/reload", true)
+        return void reload()
+      case "settings":
+        return config.open()
+      case "socials":
+        return config.openSocials()
       case "compact":
         return ctx.compact({ onError: (error) => say(`no pude compactar: ${error.message}`, "error") })
       case "narrator":
@@ -491,12 +557,24 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext): App {
         render(width) {
           barWidth = width
           view = barView(controlsNow(), width, { icons: settings.icons, flashed, origin: barColumn })
-          return [view.line]
+          status = settings.statusBar ? statusView(statusRuns(width), width) : undefined
+          return status ? [status.line, view.line] : [view.line]
         },
         handleMouse(event) {
-          barRow = event.screenY - event.y
+          // The status line, where it is drawn, is the widget's first row: the controls are the one under it.
+          const controlsY = status ? 1 : 0
+          barRow = event.screenY - event.y + controlsY
           barColumn = event.screenX - event.x
           if (!view) return undefined
+          if (event.y !== controlsY) {
+            hideTip()
+            if (event.type !== "click" || event.button !== "left" || !status) return undefined
+            // A click on a stretch that is a link (Pi's version) opens it; the rest of the line does nothing.
+            const link = linkAt(status, event.x)
+            if (!link) return undefined
+            if (!openLink(link)) say(`no pude abrir ${link}`, "warning")
+            return { handled: true }
+          }
           if (event.type === "move") {
             const under = controlAt(view, event.x)
             if (settings.labels && under?.control.tip && !menu) showTip(under.control.name, iconText(under.control.tip, settings.icons), under.from, under.to)
@@ -534,8 +612,11 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext): App {
     isBound = false
     tui = undefined
     view = undefined
+    status = undefined
   }
   const start = (): void => {
+    startedMs = Date.now()
+    readSession()
     askBranch()
     restoreDraft()
     mountBar()
@@ -562,15 +643,23 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext): App {
       isStopped = true
       void voice.stop()
       copies.stop()
+      config.stop()
       viewers.closeAll()
     },
     refresh: redraw,
     heard(message) {
+      // An answer that ends tells its cost itself: Pi writes it to the session only after saying it ended.
+      usage = usageOf(message) ?? usage
+      redraw()
       const text = answerText(message)
       if (!text) return
       answer = text
       voice.heard(text)
     },
-    settled: () => voice.settled(),
+    settled() {
+      readSession()
+      redraw()
+      voice.settled()
+    },
   }
 }

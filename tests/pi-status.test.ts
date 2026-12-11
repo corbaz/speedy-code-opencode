@@ -1,0 +1,64 @@
+import { describe, expect, test } from "bun:test"
+import { join } from "node:path"
+
+import { lastUsage, linkAt, piVersion, startedAt, statusView, usageOf } from "../pi/status"
+import { plainOf } from "../pi/paint"
+
+describe("what Pi's session tells the status line", () => {
+  const entries = [
+    { type: "message", timestamp: "2026-12-11T10:00:00.000Z", message: { role: "user", content: "hola" } },
+    { type: "message", timestamp: "2026-12-11T10:00:02.000Z", message: { role: "assistant", usage: { input: 10, output: 20, cacheRead: 300, cacheWrite: 4 } } },
+    { type: "message", timestamp: "2026-12-11T10:00:03.000Z", message: { role: "toolResult" } },
+  ]
+
+  test("the tokens are the last answer's, and the session started with its first entry", () => {
+    expect(lastUsage(entries)).toEqual({ input: 10, output: 20, cacheRead: 300, cacheWrite: 4 })
+    expect(startedAt(entries)).toBe(Date.parse("2026-12-11T10:00:00.000Z"))
+    expect(lastUsage([entries[0]])).toBeUndefined()
+    expect(startedAt([])).toBeUndefined()
+  })
+
+  test("a message that just ended tells its own cost, before the session has it; only an assistant's has one", () => {
+    expect(usageOf({ role: "assistant", usage: { input: 789, output: 16, cacheRead: 4352, cacheWrite: 0 } })).toEqual({ input: 789, output: 16, cacheRead: 4352, cacheWrite: 0 })
+    expect(usageOf({ role: "user", usage: { input: 1 } })).toBeUndefined()
+    expect(usageOf({ role: "assistant" })).toBeUndefined()
+    expect(usageOf(undefined)).toBeUndefined()
+  })
+
+  test("Pi's version is its package's, found above the script that runs; empty where it is not", () => {
+    const root = join("x", "pi-coding-agent")
+    const files: Record<string, string> = {
+      [join(root, "package.json")]: JSON.stringify({ name: "@earendil-works/pi-coding-agent", version: "1.9.1" }),
+      [join(root, "dist", "package.json")]: JSON.stringify({ name: "other", version: "9.9.9" }),
+    }
+    expect(piVersion(join(root, "dist", "bundle", "cli.js"), (path) => files[path])).toBe("1.9.1")
+    expect(piVersion(join("y", "cli.js"), () => undefined)).toBe("")
+    expect(piVersion(undefined, () => undefined)).toBe("")
+  })
+})
+
+describe("the status line drawn", () => {
+  const runs = [
+    { text: "pi:", color: "#d77757", bold: true, link: "https://example.test/v1" },
+    { text: "v1.9.1", color: "#d77757", bold: true, link: "https://example.test/v1" },
+    { text: " » ", color: "#585858" },
+    { text: "v26.1211", color: "#afafff" },
+  ]
+
+  test("is centered, and a click on a stretch that is a link opens it", () => {
+    const view = statusView(runs, 40)
+    expect(plainOf(view.line)).toBe(`${" ".repeat(10)}pi:v1.9.1 » v26.1211`)
+    expect(view.left).toBe(10)
+    expect(linkAt(view, 10)).toBe("https://example.test/v1")
+    expect(linkAt(view, 18)).toBe("https://example.test/v1")
+    expect(linkAt(view, 19)).toBeUndefined()
+    expect(linkAt(view, 2)).toBeUndefined()
+  })
+
+  test("is moved with blanks alone, so a control's name drawn over it lands on its own column, and never passes its width", () => {
+    // A jump to a column would move whatever Pi lays over the line (the name of the control under the pointer).
+    expect(statusView(runs, 40).line).not.toMatch(/\x1b\[\d+G/)
+    expect(statusView(runs, 40).line.startsWith(" ".repeat(10))).toBe(true)
+    expect(plainOf(statusView(runs, 9).line)).toBe("pi:v1.9.1")
+  })
+})

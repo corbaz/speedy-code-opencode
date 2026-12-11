@@ -166,3 +166,18 @@ describe("priorityOf", () => {
     expect(priorityOf(undefined)[0]).toBe("core")
   })
 })
+
+describe("the status line in another host", () => {
+  test("opens with that host's name and version, a click going to its own notes", () => {
+    const line = statusLine({ version: "1.9.1", app: "v26.1211(1151)", host: { name: "pi", notes: "https://example.test/pi/v" } }, 200, DEFAULT_SETTINGS.barLevels)
+    expect(line.map((run) => run.text).join("").startsWith("pi:v1.9.1 » ")).toBe(true)
+    expect(line[0]?.link).toBe("https://example.test/pi/v1.9.1")
+    expect(line[1]?.link).toBe("https://example.test/pi/v1.9.1")
+  })
+
+  test("without a host it is OpenCode's, as before", () => {
+    const line = statusLine({ version: "2.3.0" }, 200, DEFAULT_SETTINGS.barLevels)
+    expect(line[0]?.text).toBe("opencode:")
+    expect(line[0]?.link).toBe("https://github.com/anomalyco/opencode/releases/tag/v2.3.0")
+  })
+})

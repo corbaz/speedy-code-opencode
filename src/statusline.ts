@@ -69,6 +69,8 @@ export interface StatusInput {
   readonly home?: string
   readonly branch?: string
   readonly version?: string
+  /** The program the line is drawn in, when it is not OpenCode: its name before the version, and where its notes are. */
+  readonly host?: { readonly name: string; readonly notes: string }
   /** speedy-code's version, as `versionLabel` writes it: it closes the line. */
   readonly app?: string
   /** A newer version waits on GitHub: a yellow down arrow after speedy-code's version. */
@@ -200,10 +202,10 @@ export function statusLine(
   // OpenCode's version opens the line, named: opencode:v2.3.2. speedy-code's closes it; the folder and
   // the branch are the footer's.
   // A click on it opens the notes of that version.
-  const notes = `${RELEASES}${input.version}`
+  const notes = `${input.host?.notes ?? RELEASES}${input.version}`
   const core: Run[] = input.version
     ? [
-        { ...run("opencode:", C.link), bold: true, link: notes },
+        { ...run(`${input.host?.name ?? "opencode"}:`, C.link), bold: true, link: notes },
         { ...run(`v${input.version}`, C.link), bold: true, link: notes },
       ]
     : []

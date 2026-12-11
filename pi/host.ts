@@ -81,6 +81,8 @@ export interface PiModel {
   readonly id: string
   readonly name?: string
   readonly provider?: string
+  /** The tokens the model's context holds. */
+  readonly contextWindow?: number
 }
 
 export interface PiContext {

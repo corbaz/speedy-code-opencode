@@ -69,3 +69,19 @@ export async function readClipboard(): Promise<string> {
   const result = await run(argv)
   return result.code === 0 ? result.stdout.trim() : ""
 }
+
+/** Opens a link in the system's browser; false when the system cannot. */
+export function openLink(url: string): boolean {
+  const argv =
+    process.platform === "win32"
+      ? ["cmd", "/c", "start", "", url.replaceAll("&", "^&")]
+      : [process.platform === "darwin" ? "open" : "xdg-open", url]
+  try {
+    const child = spawn(argv[0] as string, argv.slice(1), { stdio: "ignore", windowsHide: true, detached: true })
+    child.on("error", () => {})
+    child.unref()
+    return true
+  } catch {
+    return false
+  }
+}
