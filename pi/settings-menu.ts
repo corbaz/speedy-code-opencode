@@ -151,10 +151,10 @@ function setupRows(input: SettingsMenuInput, inside: number, isNarrow: boolean):
     const check = input.checks[name] ?? { state: "", detail: "" }
     const [mark, color] = MARKS[check.state]
     const spans: Span[] = [
-      { text: pad(` ${mark}`, 4), color, bold: true },
-      { text: pad(label, isNarrow ? inside - 4 : 47), color: check.state === "fail" ? MARKS.fail[1] : "#74c0fc", bold: true },
+      { text: pad(` ${mark}`, CHECK_MARK_CELLS), color, bold: true },
+      { text: pad(label, isNarrow ? inside - CHECK_MARK_CELLS : CHECK_LABEL_CELLS), color: check.state === "fail" ? MARKS.fail[1] : "#74c0fc", bold: true },
     ]
-    if (!isNarrow) spans.push({ text: cut(check.detail, Math.max(0, inside - 51)), color: check.state === "" ? MUTED : color })
+    if (!isNarrow) spans.push({ text: cut(check.detail, Math.max(0, inside - CHECK_MARK_CELLS - CHECK_LABEL_CELLS)), color: check.state === "" ? MUTED : color })
     return { spans }
   })
   const buttons = [
@@ -243,17 +243,28 @@ function barRows(input: SettingsMenuInput, inside: number, isNarrow: boolean): R
   ]
 }
 
+/** A step of the setup as a row: its mark, then its name; what it says goes after them. */
+const CHECK_MARK_CELLS = 4
+const CHECK_LABEL_CELLS = 47
+
 /** The cells of a network's row before its link: + or −, its badge, its name, its user name. */
-const SOCIAL_FIXED = 4 + 5 + 12 + 28
+const SIGN_CELLS = 4
+const BADGE_CELLS = 5
+const NETWORK_CELLS = 12
+const HANDLE_CELLS = 28
+const SOCIAL_FIXED = SIGN_CELLS + BADGE_CELLS + NETWORK_CELLS + HANDLE_CELLS
+/** The least a link is shown in, where two tables stand side by side, and the cells between them. */
+const LINK_LEAST = 26
+const TABLES_GAP = 3
 
 function socialRows(input: SettingsMenuInput, inside: number, isNarrow: boolean): Row[] {
   const users = input.settings.socials
   const all = SOCIALS.flatMap((social) => accountsOf(users, social.id).map((key, index) => ({ social, key, index })))
   // Two tables side by side where the width holds them.
-  const tables = inside >= (SOCIAL_FIXED + 26) * 2 + 3 ? 2 : 1
-  const linkWidth = tables === 2 ? Math.floor((inside - 3) / 2) - SOCIAL_FIXED : Math.max(10, inside - SOCIAL_FIXED)
-  const tableWidth = isNarrow ? 4 + 5 + 28 : SOCIAL_FIXED + linkWidth
-  const head: Row = { spans: [{ text: pad(pad(" Red", 4 + 5 + (isNarrow ? 0 : 12)) + pad("Usuario", 28) + (isNarrow ? "" : "Link"), tableWidth), color: BLACK, bold: true, fill: "#f783ac" }] }
+  const tables = inside >= (SOCIAL_FIXED + LINK_LEAST) * 2 + TABLES_GAP ? 2 : 1
+  const linkWidth = tables === 2 ? Math.floor((inside - TABLES_GAP) / 2) - SOCIAL_FIXED : Math.max(10, inside - SOCIAL_FIXED)
+  const tableWidth = isNarrow ? SIGN_CELLS + BADGE_CELLS + HANDLE_CELLS : SOCIAL_FIXED + linkWidth
+  const head: Row = { spans: [{ text: pad(pad(" Red", SIGN_CELLS + BADGE_CELLS + (isNarrow ? 0 : NETWORK_CELLS)) + pad("Usuario", HANDLE_CELLS) + (isNarrow ? "" : "Link"), tableWidth), color: BLACK, bold: true, fill: "#f783ac" }] }
   const rowOf = (row: { social: Social; key: string; index: number }): Row => {
     const handle = users[row.key] ?? ""
     const link = accountUrl(row.key, handle)
@@ -262,8 +273,8 @@ function socialRows(input: SettingsMenuInput, inside: number, isNarrow: boolean)
       isFirst ? { text: pad(" + ", 4), color: row.social.color, bold: true, action: () => input.on.addAccount(row.social.id) } : { text: pad(" − ", 4), color: "#ff6b6b", bold: true, action: () => input.on.removeAccount(row.key) },
       { text: pad(accountLabel(row.social.badge, row.key), 5), color: isFirst ? row.social.color : MUTED, bold: true },
     ]
-    if (!isNarrow) spans.push({ text: pad(isFirst ? row.social.name : `  cuenta ${row.index + 1}`, 12), color: isFirst ? row.social.color : MUTED, bold: isFirst })
-    spans.push({ text: pad(handle || "usuario ✎", 28), color: handle ? TEXT : GRAY, action: () => input.on.editSocial(row.key) })
+    if (!isNarrow) spans.push({ text: pad(isFirst ? row.social.name : `  cuenta ${row.index + 1}`, NETWORK_CELLS), color: isFirst ? row.social.color : MUTED, bold: isFirst })
+    spans.push({ text: pad(handle || "usuario ✎", HANDLE_CELLS), color: handle ? TEXT : GRAY, action: () => input.on.editSocial(row.key) })
     if (!isNarrow) spans.push({ text: cut(link || "—", linkWidth), color: link ? row.social.color : MUTED })
     return { spans }
   }
@@ -319,7 +330,9 @@ export function settingsMenu(state: () => SettingsMenuInput): MenuSpec {
 
 /** Redes ▾ in the bar: the accounts with a user name that builds a link, in as many columns as fit; a press opens one. */
 export function socialsMenu(state: () => { socials: Readonly<Record<string, string>>; open(key: string): void }): MenuSpec {
-  const CELL = 5 + 11 + 28
+  // An account in Redes ▾: its badge, its network's name, its user name.
+  const NAME_CELLS = 11
+  const CELL = BADGE_CELLS + NAME_CELLS + HANDLE_CELLS
   return {
     key: "socials",
     title: "Redes Sociales",
@@ -336,8 +349,8 @@ export function socialsMenu(state: () => { socials: Readonly<Record<string, stri
           const open = (): void => input.open(one.key)
           return [
             { text: pad(` ${accountLabel(one.social.badge, one.key)}`, 5), color: one.social.color, bold: true, action: open },
-            { text: pad(one.social.name, 11), color: one.social.color, bold: true, action: open },
-            { text: pad(input.socials[one.key] ?? "", 28), color: TEXT, action: open },
+            { text: pad(one.social.name, NAME_CELLS), color: one.social.color, bold: true, action: open },
+            { text: pad(input.socials[one.key] ?? "", HANDLE_CELLS), color: TEXT, action: open },
             { text: "  " },
           ]
         }),
