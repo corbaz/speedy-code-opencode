@@ -30,6 +30,7 @@ import {
 } from "./footer"
 import { dialogAnswer, dialogCommand, fileCopyCommand, findCommand, infoCommand, mkdirCommand, pasteCommand, renameCommand, trashCommand } from "./file-tools"
 import { CLIPBOARD_READ, POWERSHELL } from "./powershell"
+import { FOCUS_TARGET, cliConfigPath, cyclesTo, focusOf, verbosityOf, type Focus, type Verbosity } from "./focus"
 import { shotCommand, shotName, shotSaid, shotTold } from "./shot"
 import { createViewerReader, isInDraft, mediaSaid, popupCheckCommand, popupKind, popupPaste, promptInsertion, viewerCommand, type ViewerScript } from "./viewer"
 import { EMPTY_EXPLORER, createExplorer, infoRows, slashed, type ExplorerIO, type ExplorerState } from "./explorer"
@@ -2147,6 +2148,8 @@ export default Plugin.define({
           return openMenu("sessions")
         case "agent":
           return openMenu("agent")
+        case "focus":
+          return openMenu("focus")
         case "reload":
           if (behind() > 0) return updateAndReload()
           return context.keymap.dispatch("location.reload")
@@ -2370,6 +2373,40 @@ export default Plugin.define({
       })
     }, 1500)
 
+    // The focus view, as cli.json says it (session.verbosity): read now and every two seconds, so a change in
+    // OpenCode's own settings shows in the footer too.
+    const cliConfig = cliConfigPath(process.env, homedir())
+    const [focusNow, setFocusNow] = createSignal<Focus | undefined>(undefined)
+    const readVerbosity = async (): Promise<Verbosity> => verbosityOf(await readFile(cliConfig, "utf8").catch(() => ""))
+    const followFocus = async () => {
+      const now = focusOf(await readVerbosity())
+      if (now !== focusNow()) setFocusNow(now)
+    }
+    void followFocus()
+    const focusWatch = setInterval(() => void followFocus(), 2000)
+    /** Foco on or off: OpenCode's own verbosity cycle, run until cli.json holds low (on) or high (off). */
+    const setFocus = async (target: "on" | "off") => {
+      closeMenu()
+      const want = FOCUS_TARGET[target]
+      // OpenCode's verbosity cycle is a command of a session's screen: on the home screen there is none to run.
+      if (!context.keymap.commands().some((one) => one.id === "session.verbosity.cycle")) {
+        if ((await readVerbosity()) !== want) toast("Foco se cambia dentro de una sesión: abrí o empezá una y probá de nuevo.", "warning")
+        return
+      }
+      for (let tries = 0; tries < 3; tries++) {
+        const before = await readVerbosity()
+        if (before === want) break
+        if (cyclesTo(before, want) === 0) break
+        context.keymap.dispatch("session.verbosity.cycle")
+        // The cycle writes cli.json: waited for, so the next run starts from the level it left.
+        for (let waited = 0; waited < 2000 && (await readVerbosity()) === before; waited += 100) {
+          await new Promise((done) => setTimeout(done, 100))
+        }
+      }
+      await followFocus()
+      if ((await readVerbosity()) !== want) toast(`No pude cambiar el foco; en OpenCode: Configuración → Verbosity → ${want}.`, "warning")
+    }
+
     let ticks = 0
     const ticking = setInterval(() => {
       setClock(Date.now())
@@ -2488,6 +2525,7 @@ export default Plugin.define({
           icons: settings.icons,
           folder: folderLabel(context.location?.directory ?? process.cwd(), homedir(), sep === "\\" ? "\\" : "/"),
           branch: context.data.location.vcs.info()?.branch?.current,
+          focus: focusNow(),
         })
         const result = footerFit(controls, footerRoom(columnsNow()))
         hiddenNow = hiddenGroups(controls, result) as FooterControl[]
@@ -2506,9 +2544,22 @@ export default Plugin.define({
               onMouseOver={() => setTipped(control.name)}
               onMouseOut={() => setTipped((now) => (now === control.name ? "" : now))}
             >
-              <Tinted fg={control.color} bold={control.bold}>
-                {control.text}
-              </Tinted>
+              <Show
+                when={control.parts}
+                fallback={
+                  <Tinted fg={control.color} bold={control.bold}>
+                    {control.text}
+                  </Tinted>
+                }
+              >
+                <box flexDirection="row" flexShrink={0}>
+                  {(control.parts ?? []).map((part) => (
+                    <Tinted fg={part.color} bold={control.bold}>
+                      {part.text}
+                    </Tinted>
+                  ))}
+                </box>
+              </Show>
               {/* ⚙ → Ver labels: what the control does, just above it and centered on it while the pointer is on it. */}
               <Show when={settings.labels && control.tip !== undefined && tipped() === control.name}>
                 <box
@@ -2651,6 +2702,8 @@ export default Plugin.define({
       fontFamily: () => settings.fontFamily,
       hidden: () => hiddenNow,
       runControl: (id) => void runControl(id),
+      focus: () => focusNow(),
+      setFocus: (target) => void setFocus(target),
       copyDesktopFont: () => {
         void (async () => {
           const isCopied =
@@ -2829,6 +2882,7 @@ export default Plugin.define({
       disposeHome()
       clearInterval(ticking)
       clearInterval(copiesWatch)
+      clearInterval(focusWatch)
       clipboardWatcher?.kill()
       // The popup of images, up or standing by, goes with the plugin.
       copiesStandby?.end()

@@ -59,6 +59,7 @@ other test framework in the project.
 | `src/engine.ts` | Spawning the engine: errors as `error` lines, stderr drained, Windows tree kill |
 | `src/powershell.ts` | Windows PowerShell by its own path, never the bare name |
 | `src/icons.ts` | The two icon sets: emojis and Nerd Fonts glyphs, with each control's color |
+| `src/focus.ts` | Foco: OpenCode's transcript verbosity read from cli.json, and the levels the menu asks for |
 | `src/agents.ts` | The agents a person can pick, as the footer's menu lists them |
 | `src/sessions.ts` | The sessions OpenCode keeps, as the footer's menu lists them |
 | `src/update.ts` | Updates from GitHub: whether main has new commits, and taking them |

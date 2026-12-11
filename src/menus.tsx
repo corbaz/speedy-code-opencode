@@ -11,6 +11,7 @@ import { For, Show, createSignal } from "solid-js"
 import { AGENT_COLOR, DISABLED_COLOR, LABEL_FILL, LABEL_TEXT, SESSIONS_COLOR, cells, fit, labelCase, type FooterControl, type SpeechState } from "./footer"
 import { sessionStamp, type SessionRow } from "./sessions"
 import type { AgentRow } from "./agents"
+import { FOCUS_COLOR, FOCUS_MEDIUM_COLOR, FOCUS_OFF_COLOR, FOCUS_ON_COLOR, FOCUS_STATES, type Focus } from "./focus"
 import { clipParts, type HistoryClip } from "./history"
 import { copiedMeta, copiedNumber, textLine, thumbRows, type CopiedImage, type CopiedText } from "./clipboard-history"
 import { iconText, type IconSet } from "./icons"
@@ -28,7 +29,7 @@ import { SOCIALS, accountLabel, accountUrl, accountsOf, type Social } from "./so
 import { distinctVoices, micName, voiceTitle, type Voice } from "./voices"
 
 /** The menu on screen; empty when none is. */
-export type MenuName = "" | "voices" | "mic" | "history" | "socials" | "settings" | "more" | "new" | "sessions" | "agent" | "texts" | "copied"
+export type MenuName = "" | "voices" | "mic" | "history" | "socials" | "settings" | "more" | "new" | "sessions" | "agent" | "focus" | "texts" | "copied"
 
 /** One pasted image the port kept: its file and the moment it was pasted. */
 export interface KeptImage {
@@ -186,6 +187,10 @@ export interface MenuApi {
   readonly cancelNew: () => void
   /** Goes to a session of the `☰` menu. */
   readonly openSession: (id: string) => void
+  /** The focus view as cli.json says it; undefined until it was read. */
+  readonly focus: () => Focus | undefined
+  /** Foco on or off: OpenCode's verbosity low or high. */
+  readonly setFocus: (target: "on" | "off") => void
   /** Goes to the next agent, as Tab does. */
   readonly cycleAgent: () => void
   /** Opens the host's own list of agents, to pick one. */
@@ -823,6 +828,36 @@ function AgentsMenu(props: { api: MenuApi }) {
   )
 }
 
+/**
+ * The focus view's menu, as Claude Code's: off and on, each in its color with what it shows; a click on one sets
+ * OpenCode's verbosity. Medium, picked in OpenCode's own settings, is marked in neither.
+ */
+function FocusMenu(props: { api: MenuApi }) {
+  const api = props.api
+  return (
+    <box flexDirection="column">
+      <For each={FOCUS_STATES}>
+        {([id, name, what]) => (
+          <box flexDirection="column" flexShrink={0} onMouseUp={() => api.setFocus(id)}>
+            <box flexDirection="row" flexShrink={0}>
+              <Label text={api.focus() === id ? " ● " : " ○ "} color={api.focus() === id ? FOCUS_ON_COLOR : "#868e96"} bold />
+              <Label text={`${name} (${id})`} color={id === "on" ? FOCUS_ON_COLOR : FOCUS_OFF_COLOR} bold />
+              <Show when={api.focus() === id}>
+                <Label text="  (en uso)" dim />
+              </Show>
+            </box>
+            <Label text={`    ${what}`} dim />
+          </box>
+        )}
+      </For>
+      <Show when={api.focus() === "medium"}>
+        <Label text="  Ahora está en medio (verbosity medium): agrupa los pasos." color={FOCUS_MEDIUM_COLOR} />
+      </Show>
+      <Label text="  OpenCode lo guarda en cli.json (session.verbosity); también se cambia en su Configuración → Verbosity." dim />
+    </box>
+  )
+}
+
 /** The networks menu: every account with a user name, to open its profile; nothing is set here. */
 function SocialsMenu(props: { api: MenuApi }) {
   const api = props.api
@@ -1254,6 +1289,8 @@ function menuHeadingText(open: MenuName, settings: SpeedySettings): { title: str
       return { title: "Historial de Chats", color: SESSIONS_COLOR }
     case "agent":
       return { title: "Agentes y Permisos", color: AGENT_COLOR }
+    case "focus":
+      return { title: "Modo Foco", color: FOCUS_COLOR }
     case "new":
       return { title: "+ Nuevo Chat", color: NEW_SESSION_COLOR }
     case "more":
@@ -1304,6 +1341,9 @@ export function MenuFrame(props: { api: MenuApi }) {
         </Show>
         <Show when={api.state.open === "agent"}>
           <AgentsMenu api={api} />
+        </Show>
+        <Show when={api.state.open === "focus"}>
+          <FocusMenu api={api} />
         </Show>
         <Show when={api.state.open === "sessions"}>
           <SessionsMenu api={api} />

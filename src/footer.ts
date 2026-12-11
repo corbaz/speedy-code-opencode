@@ -6,6 +6,7 @@
  * hands the footer its own slot and width, so nothing here touches a host API.
  */
 
+import { FOCUS_COLOR, focusColor, focusWord, type Focus } from "./focus"
 import { NERD_COLORS, nerdText, type IconSet } from "./icons"
 import { POWERSHELL } from "./powershell"
 
@@ -52,6 +53,7 @@ export const FOOTER_RANKS: Readonly<Record<string, number>> = {
   exit: 0,
   divider: 0,
   agent: 1,
+  focus: 1,
   settings: 1,
   config: 1,
   closeall: 1,
@@ -314,6 +316,8 @@ export interface FooterControl extends FooterGroup {
   readonly bold?: boolean
   /** What it does, shown above it while the pointer is on it (⚙ → Ver labels). */
   readonly tip?: string
+  /** The text in pieces of their own colors (Foco light blue, on green, off red); `text` is then their whole. */
+  readonly parts?: ReadonlyArray<{ readonly text: string; readonly color: string }>
 }
 
 /** One network drawn as a badge, like the original footer draws the linked ones. */
@@ -344,6 +348,8 @@ export interface FooterInput {
   readonly socials?: readonly FooterSocial[]
   /** The icons the controls are drawn with: emojis unless Nerd Fonts glyphs are asked for. */
   readonly icons?: IconSet
+  /** The focus view as cli.json says it (verbosity low, medium or high); absent until it was read. */
+  readonly focus?: Focus
   /** The folder drawn after the exit, home as ~; none draws nothing. */
   readonly folder?: string
   /** Its git branch, beside it. */
@@ -398,6 +404,7 @@ const TIPS: Readonly<Record<string, string>> = {
   effort: "esfuerzo",
   voice: "voz del narrador",
   agent: "agente",
+  focus: "Modo Foco",
   compact: "Compactar Chat",
   history: "Historial de Audios",
   mics: "micrófono",
@@ -503,6 +510,20 @@ export function footerControls(input: FooterInput): FooterControl[] {
 
   // The agent decides what runs without asking: the host tells no plugin which one is picked, so none is named.
   controls.push(control("agent", "agent", " Agente ▾ ", AGENT_COLOR))
+  // The focus view right of the agent, as Claude Code's Foco is right of the mode: Foco light blue, the state in its color.
+  if (input.focus !== undefined) {
+    const word = focusWord(input.focus)
+    controls.push({
+      ...control("focus", "focus", ` Foco: ${word} ▾ `, FOCUS_COLOR),
+      bold: true,
+      panel: ` Foco: ${word} `,
+      parts: [
+        { text: " Foco: ", color: FOCUS_COLOR },
+        { text: word, color: focusColor(input.focus) },
+        { text: " ▾ ", color: FOCUS_COLOR },
+      ],
+    })
+  }
 
   // A dim bar between the footer's parts, as the one before the model: each goes with the control after it.
   const separator = (next: string): FooterControl => ({ name: `${SEPARATOR}${next}`, text: "│", color: DISABLED_COLOR, width: cells("│") })

@@ -2,7 +2,8 @@
 
 Usage: cli_prefs.py [--check] [path]
 
-Only the keys in PREFS are touched: one missing is added, one with another value is changed, and
+Only the keys in PREFS and DEFAULTS are touched: one of PREFS missing is added, one with another value is
+changed; one of DEFAULTS is added only where it is missing, so a value the person chose stays. And
 everything else in the file (theme, keybinds, plugins) stays as it is. A copy of the file as it was
 goes to cli.json.bak before any change, and the file is replaced whole at once, never half written.
 A file OpenCode has not made yet is written with these keys alone.
@@ -20,6 +21,10 @@ import tempfile
 
 # The session sidebar stays hidden: the plugin's own status line and footer say what it says.
 PREFS = {("session", "sidebar"): "hide"}
+# Foco off by default, as in Claude Code: the transcript shows every tool call and thought (verbosity high).
+# OpenCode's own default is low, which hides them; a level the person picked (speedy's Foco, or OpenCode's
+# settings) is kept.
+DEFAULTS = {("session", "verbosity"): "high"}
 
 
 def load(path: str) -> dict:
@@ -40,6 +45,10 @@ def pending(config: dict) -> list:
         now = held.get(key) if isinstance(held, dict) else None
         if now != value:
             found.append((section, key, now, value))
+    for (section, key), value in DEFAULTS.items():
+        held = config.get(section)
+        if not (isinstance(held, dict) and key in held):
+            found.append((section, key, None, value))
     return found
 
 
@@ -74,7 +83,7 @@ def main() -> int:
     path = arguments[0] if arguments else os.path.join(os.path.expanduser("~"), ".config", "opencode", "cli.json")
     try:
         if "--check" in sys.argv[1:]:
-            hidden = not pending(load(path))
+            hidden = not [one for one in pending(load(path)) if (one[0], one[1]) in PREFS]
             print("ok oculta" if hidden else "fail a la vista")
             return 0 if hidden else 1
         print(apply(path))

@@ -23,10 +23,10 @@ describe.skipIf(!python)("OpenCode's own preferences", () => {
       expect(await prefs(path, "--check")).toEqual({ out: "fail a la vista", code: 1 })
       expect(await readFile(path, "utf8")).toBe(before)
 
-      expect(await prefs(path)).toEqual({ out: "session.sidebar: — → hide", code: 0 })
+      expect(await prefs(path)).toEqual({ out: "session.sidebar: — → hide, session.verbosity: — → high", code: 0 })
       expect(JSON.parse(await readFile(path, "utf8"))).toEqual({
         theme: { name: "x" },
-        session: { scrollbar: false, sidebar: "hide" },
+        session: { scrollbar: false, sidebar: "hide", verbosity: "high" },
       })
       expect(await readFile(`${path}.bak`, "utf8")).toBe(before)
 
@@ -42,7 +42,19 @@ describe.skipIf(!python)("OpenCode's own preferences", () => {
     const path = join(folder, "cli.json")
     try {
       expect((await prefs(path)).code).toBe(0)
-      expect(JSON.parse(await readFile(path, "utf8")).session).toEqual({ sidebar: "hide" })
+      expect(JSON.parse(await readFile(path, "utf8")).session).toEqual({ sidebar: "hide", verbosity: "high" })
+    } finally {
+      await rm(folder, { recursive: true, force: true })
+    }
+  })
+
+  test("Foco off by default: verbosity high only where none was chosen; one chosen (low, Foco on) stays", async () => {
+    const folder = await mkdtemp(join(tmpdir(), "speedy-prefs-"))
+    const path = join(folder, "cli.json")
+    await writeFile(path, JSON.stringify({ session: { sidebar: "hide", verbosity: "low" } }))
+    try {
+      expect(await prefs(path)).toEqual({ out: "ya estaba bien", code: 0 })
+      expect(JSON.parse(await readFile(path, "utf8")).session).toEqual({ sidebar: "hide", verbosity: "low" })
     } finally {
       await rm(folder, { recursive: true, force: true })
     }

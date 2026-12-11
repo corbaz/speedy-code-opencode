@@ -153,6 +153,13 @@ Palette commands mirror the main ones: `speedy-code: configuración`, `voces`,
 - `Agente ▾`, beside the voice, opens the menu of the agents a person picks: OpenCode has no permission
   modes, what runs without asking is the agent's. Each one with the host's description; a button goes
   to the next one, as Tab, and another opens the host's own list. The host tells no plugin which agent is picked, so the control names none.
+- `Foco: on ▾` / `Foco: off ▾`, right of `Agente ▾`, as Claude Code's Foco is right of the mode: Foco in light
+  blue, `on` green, `off` red, `medio` yellow. It is OpenCode's transcript verbosity (`session.verbosity` in
+  `cli.json`): on is `low` (the steps folded into one row), off is `high` (every tool call and thought), medio is
+  `medium`. Its **Modo Foco** menu lists **Foco desactivado (off)** and **Foco activado (on)**; a click runs
+  OpenCode's own verbosity cycle until cli.json holds the level, inside a session (the home screen has no such
+  command, and says so). Off by default, as in Claude Code: the setup sets `session.verbosity` to `high` where
+  none was chosen; a level picked here or in OpenCode's settings is kept.
 - `☰`, after `+`, opens the menu of the sessions OpenCode keeps, newest first, each with its folder and
   when it last changed; the list scrolls, and a click goes to one.
 - `+` asks for the new session's name and opens it under that title; an
@@ -251,7 +258,7 @@ status line and the footer show under the prompt, and `opencode plugin list` nam
 its Python environment and model under `~/.config/opencode/speedy-code`.
 
 The setup also sets `session.sidebar` to `hide` in `~/.config/opencode/cli.json`, so OpenCode's
-session sidebar stays out of the way (a copy of the file as it was is kept as `cli.json.bak`).
+session sidebar stays out of the way, and `session.verbosity` to `high` where none was chosen (Foco off) (a copy of the file as it was is kept as `cli.json.bak`).
 `ctrl+x` then `b` shows it again.
 
 ### Update
