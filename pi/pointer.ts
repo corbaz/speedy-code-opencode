@@ -25,3 +25,15 @@ export function pointersOf(data: string): Pointer[] {
   }
   return found
 }
+
+/**
+ * Whether a press fell outside a box on the screen (a menu's). A box whose place is not known yet (not laid
+ * out) has no outside: a press is not taken for one away from it.
+ */
+export function isOutside(
+  bounds: { readonly row: number; readonly col: number; readonly width: number; readonly height: number } | undefined,
+  at: { readonly x: number; readonly y: number },
+): boolean {
+  if (!bounds) return false
+  return at.y < bounds.row || at.y >= bounds.row + bounds.height || at.x < bounds.col || at.x >= bounds.col + bounds.width
+}

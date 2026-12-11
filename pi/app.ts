@@ -17,13 +17,14 @@ import { statusLine } from "../src/statusline"
 import { openLink, readClipboard, writeClipboard } from "../src/system"
 import { answerText } from "./answer"
 import { aside } from "./aside"
-import { MODE_COMMAND, MODE_ID, MORE_ID, barView, controlAt, hitAt, hasModes, piControls, type BarView } from "./bar"
+import type { Git } from "../src/update"
+import { MODE_COMMAND, MODE_ID, MORE_ID, PLAIN_COLOR, asksModes, barView, controlAt, hitAt, hasModes, piControls, type BarView } from "./bar"
 import type { PiApi, PiComponent, PiContext, PiKeybindings, PiOverlayHandle, PiTui } from "./host"
 import { MUTED, MenuView, TEXT, type MenuSpec, type Row } from "./menu"
 import { effortMenu, focusMenu } from "./menus"
 import { BOLD, RESET, ansi } from "./paint"
-import { isEscape } from "./keys"
-import { pointersOf } from "./pointer"
+import { isEscape, typedText } from "./keys"
+import { isOutside, pointersOf } from "./pointer"
 import { PLUGIN_ROOT, appName, pythonPath } from "./env"
 import type { Shell } from "./shell"
 import { isFocusHeld, loadFocus, loadSettings, saveFocus, saveSettings } from "./store"
@@ -92,6 +93,9 @@ const keptNotice = globalThis as unknown as Record<symbol, Notice | undefined>
 const kept = globalThis as unknown as Record<symbol, string | undefined>
 
 const ENTER = "\r"
+/** The bar's row and the window's columns where Pi has not said them yet: a small screen's. */
+const ROWS_UNKNOWN = 20
+const COLUMNS_UNKNOWN = 100
 
 export interface App {
   /** Another session took the place of the one before: the bar goes to it, and what sounds goes on. */
@@ -110,11 +114,19 @@ export interface App {
   refresh(): void
 }
 
+/** What the app takes from the machine, where a run must not: a test starts no engine and asks no network. */
+export interface AppDeps {
+  /** The engine's Python; speedy's own unless given. */
+  readonly python?: string
+  /** git in speedy's clone, as the update asks it; the machine's unless given. */
+  readonly git?: Git
+}
+
 /**
  * One of these lives as long as Pi does: a session that starts (`+`, `☰`) takes it over with `bind`, so a
  * narration sounding and a popup open are still its own after the session that started them is gone.
  */
-export function startApp(firstPi: PiApi, firstCtx: PiContext): App {
+export function startApp(firstPi: PiApi, firstCtx: PiContext, deps: AppDeps = {}): App {
   // Pi as the session now running gives it: the ones of a session gone throw when used.
   let pi = firstPi
   let ctx = firstCtx
@@ -176,7 +188,8 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext): App {
     const folder = ctx.cwd
     try {
       execFile("git", ["-C", folder, "rev-parse", "--abbrev-ref", "HEAD"], { windowsHide: true, timeout: 3000 }, (error, stdout) => {
-        if (withPi(() => ctx.cwd, "") !== folder) return
+        // Answered late: the app stopped, or another session came, meanwhile.
+        if (isStopped || withPi(() => ctx.cwd, "") !== folder) return
         branch = error ? "" : String(stdout).trim()
         redraw()
       })
@@ -246,8 +259,14 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext): App {
     redraw()
   }
 
-  /** Whether the host has permission modes to pick (Gentle's); not asked yet in this session while undefined. */
+  /** Whether the host has permission modes to pick (Gentle's); not known in this session while undefined. */
   let modes: boolean | undefined
+  let modesFrom = Date.now()
+  const modesNow = (): boolean => {
+    // A lookup that failed is not an answer: it is asked again, not kept as "none".
+    if (asksModes(modes, Date.now() - modesFrom)) modes = withPi(() => hasModes(pi.getCommands()), undefined)
+    return modes ?? false
+  }
   const controlsNow = (): FooterControl[] => {
     const active = settings.picks.active
     // A badge's worth per account with a user name that builds a link: with one or more, Redes ▾ is in the bar.
@@ -275,8 +294,7 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext): App {
         focus: focusNow(),
       }),
       settings.icons,
-      // Asked once a session: every extension has registered its commands by the time one starts.
-      (modes ??= withPi(() => hasModes(pi.getCommands()), false)),
+      modesNow(),
     )
   }
 
@@ -308,7 +326,7 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext): App {
   // place from the screen's last row, so a screen that changed size since the pointer told the bar's row moves it too.
   const rowsOver = (): number => {
     const rows = tui?.terminal.rows
-    const bar = barRow === undefined ? (rows === undefined ? 20 : rows - 1 - ROWS_UNDER_BAR) : barRow + (rows === undefined ? 0 : rows - barRows)
+    const bar = barRow === undefined ? (rows === undefined ? ROWS_UNKNOWN : rows - 1 - ROWS_UNDER_BAR) : barRow + (rows === undefined ? 0 : rows - barRows)
     return bar - (status ? 1 : 0)
   }
 
@@ -326,7 +344,7 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext): App {
     // Over the bar's own columns, centered on them (beside Gentle Shell's side panel, not over it), its last line
     // right above the bar however many rows it has: held from below, it grows upward as its rows come.
     const place = () => {
-      const columns = barWidth || tui?.terminal.columns || 100
+      const columns = barWidth || tui?.terminal.columns || COLUMNS_UNKNOWN
       shown.layOut(columns, Math.max(3, rowsOver()), settings.icons)
       const under = Math.max(0, (tui?.terminal.rows ?? rowsOver()) - rowsOver())
       return { width: shown.width, anchor: "bottom-left" as const, margin: { top: 0, right: 0, bottom: under, left: barColumn + Math.max(0, Math.floor((columns - shown.width) / 2)) } }
@@ -357,10 +375,13 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext): App {
             if (keybindings.matches(data, "tui.select.up")) shown.move(-1)
             else if (keybindings.matches(data, "tui.select.down")) shown.move(1)
             else if (keybindings.matches(data, "tui.select.confirm")) act(shown.selected === undefined ? undefined : shown.rows[shown.selected]?.action)
-            else if (pointersOf(data).length === 0 && !data.startsWith("\x1b")) {
-              // A key that is text closes the menu and is typed in the prompt, as if the menu were not there.
+            else {
+              // A key that writes closes the menu and is typed in the prompt, as if the menu were not there. One
+              // that writes nothing (a control, an arrow that is not the menu's) is not the prompt's either.
+              const typed = typedText(data)
+              if (typed === undefined) return
               close()
-              prompt.paste(data)
+              prompt.paste(typed)
               return
             }
             redraw()
@@ -388,7 +409,7 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext): App {
   const moreMenu = (): MenuSpec => ({
     key: MORE_ID,
     title: "Más",
-    color: "#adb5bd",
+    color: PLAIN_COLOR,
     build: () => {
       const hidden = view?.hidden ?? []
       if (hidden.length === 0) return [{ spans: [{ text: "Todos los botones están en la barra.", color: MUTED }] }]
@@ -472,7 +493,7 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext): App {
     cwd: () => withPi(() => ctx.cwd, process.cwd()),
     prompt,
     widget: (key, lines) => withPi(() => ctx.ui.setWidget(key, lines), undefined),
-    engine: { platform: process.platform, root: PLUGIN_ROOT, python: pythonPath() },
+    engine: { platform: process.platform, root: PLUGIN_ROOT, python: deps.python ?? pythonPath() },
     settings: () => settings,
     update,
     say,
@@ -501,6 +522,7 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext): App {
     name: appName(),
     settings: () => hostCommand("/settings"),
     ask: (title, placeholder) => withPi(() => ctx.ui.input(title, placeholder), Promise.resolve(undefined)),
+    git: deps.git,
   })
 
   /** 🔄: Pi loads its extensions again; with a newer speedy waiting on GitHub, that one is taken first. */
@@ -532,6 +554,8 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext): App {
       case "clear":
         return prompt.set("")
       case "send":
+        // With a menu of speedy's open the key would be the menu's, and confirm its row.
+        closeMenu()
         return press(ENTER)
       case "model":
         return hostCommand("/model")
@@ -587,7 +611,7 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext): App {
         closeMenu()
         return ctx.shutdown()
     }
-    say(`${id}: todavía no está en Pi (rama pi en construcción)`, "warning")
+    say(`${id}: ese botón no hace nada en Pi`, "warning")
   }
 
   const flash = (id: string): void => {
@@ -608,9 +632,8 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext): App {
       explorer.pointerAt(pointer.x, pointer.y)
       if (pointer.y !== barRow) hideTip()
       if (pointer.kind !== "press" || !menu || pointer.y === barRow) continue
-      const bounds = menu.handle?.getBounds()
-      const isInside = bounds !== undefined && pointer.y >= bounds.row && pointer.y < bounds.row + bounds.height && pointer.x >= bounds.col && pointer.x < bounds.col + bounds.width
-      if (!isInside) closeMenu()
+      // A menu not laid out yet has no outside: a press is not taken for one away from it.
+      if (isOutside(menu.handle?.getBounds(), pointer)) closeMenu()
     }
     return false
   }
@@ -701,6 +724,7 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext): App {
   const start = (): void => {
     // The conversation is drawn as Foco was last chosen: Pi itself starts every session with the tools folded.
     modes = undefined
+    modesFrom = Date.now()
     keptFocus = loadFocus()
     focusSince = Date.now()
     setFocus(keptFocus)
