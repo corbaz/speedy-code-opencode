@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { DRAFT_BACK_TRIES, createDrafts } from "../pi/draft"
+import { DRAFT_BACK_TRIES, NOTICE_FRESH_MS, createDrafts, createKeptNotice, type Notice } from "../pi/draft"
 
 /** A prompt, the slot that outlives the app, and the waits run by hand. */
 function world(text: string) {
@@ -91,5 +91,55 @@ describe("what was written in the prompt when a control runs a command of Pi's",
     other.prompt.now = ""
     other.command(false)
     expect(other.slot.kept).toBeUndefined()
+  })
+})
+
+describe("what an update left to say, across the reload that clears Pi's notices", () => {
+  function world() {
+    const slot = { kept: undefined as Notice | undefined, get: () => slot.kept, set: (notice: Notice | undefined) => void (slot.kept = notice) }
+    const waits: Array<() => void> = []
+    const said: string[] = []
+    const state = { isLive: true, now: 1000 }
+    const make = () => createKeptNotice({ slot, isLive: () => state.isLive, later: (work) => void waits.push(work), say: (notice) => void said.push(notice), now: () => state.now })
+    return { slot, waits, said, state, make }
+  }
+
+  test("kept before the reload, it is said once by the app that starts after it", () => {
+    const at = world()
+    at.make().keep("no pude actualizar: sin red")
+    const next = at.make()
+    next.sayKept()
+    expect(at.said).toEqual([])
+    at.waits.shift()?.()
+    expect(at.said).toEqual(["no pude actualizar: sin red"])
+    expect(at.slot.kept).toBeUndefined()
+    next.sayKept()
+    expect(at.waits.length).toBe(0)
+  })
+
+  test("an app stopped before it was said leaves it kept: the one that starts next says it", () => {
+    const at = world()
+    at.make().keep("no pude actualizar: sin red")
+    at.make().sayKept()
+    at.state.isLive = false
+    at.waits.shift()?.()
+    expect(at.said).toEqual([])
+    expect(at.slot.kept?.text).toBe("no pude actualizar: sin red")
+    at.state.isLive = true
+    at.make().sayKept()
+    at.waits.shift()?.()
+    expect(at.said).toEqual(["no pude actualizar: sin red"])
+  })
+
+  test("a reload that never came: a start long after does not say it; nothing wrong, nothing kept", () => {
+    const at = world()
+    at.make().keep("no pude actualizar: sin red")
+    at.state.now += NOTICE_FRESH_MS + 1
+    at.make().sayKept()
+    expect(at.waits.length).toBe(0)
+    expect(at.slot.kept).toBeUndefined()
+
+    at.make().keep("")
+    expect(at.slot.kept).toBeUndefined()
   })
 })

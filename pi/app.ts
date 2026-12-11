@@ -33,7 +33,7 @@ import { createVoice } from "./voice"
 import { createEar } from "./ear"
 import { createCopies } from "./copies"
 import { createConfig, reloader } from "./config"
-import { createDrafts } from "./draft"
+import { createDrafts, createKeptNotice, type Notice } from "./draft"
 import { createExplorerPart, promptTop } from "./explorer"
 import { PI_NOTES, lastUsage, linkAt, piVersion, startedAt, statusView, usageOf, type StatusView, type Usage } from "./status"
 
@@ -88,7 +88,7 @@ function watchPointer(host: PiTui, listener: (data: string) => boolean): (() => 
 const DRAFT = Symbol.for("speedy-code.pi.draft")
 /** What an update left to say, kept across the reload that clears Pi's notices: said once the bar is back. */
 const NOTICE = Symbol.for("speedy-code.pi.notice")
-const NOTICE_AFTER_MS = 1500
+const keptNotice = globalThis as unknown as Record<symbol, Notice | undefined>
 const kept = globalThis as unknown as Record<symbol, string | undefined>
 
 const ENTER = "\r"
@@ -508,7 +508,7 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext): App {
     behind: () => config.behind(),
     takeUpdate: () => config.takeUpdate(),
     reload: (problem) => {
-      kept[NOTICE] = problem || undefined
+      notices.keep(problem)
       hostCommand("/reload", true)
     },
   })
@@ -688,16 +688,16 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext): App {
     status = undefined
   }
   /** What an update left to say before the reload that started this app: Pi cleared it, so it is said again. */
-  const sayKeptNotice = (): void => {
-    const notice = kept[NOTICE]
-    if (!notice) return
-    kept[NOTICE] = undefined
-    setTimeout(() => {
-      if (isStopped) return
+  const notices = createKeptNotice({
+    slot: { get: () => keptNotice[NOTICE], set: (notice) => void (keptNotice[NOTICE] = notice) },
+    isLive: () => !isStopped && isBound,
+    later: (work, ms) => void setTimeout(work, ms),
+    say: (notice) => {
       debug(`said again after the reload: ${notice}`)
       say(notice, "error")
-    }, NOTICE_AFTER_MS)
-  }
+    },
+    now: Date.now,
+  })
   const start = (): void => {
     // The conversation is drawn as Foco was last chosen: Pi itself starts every session with the tools folded.
     modes = undefined
@@ -709,7 +709,7 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext): App {
     askBranch()
     drafts.restore()
     mountBar()
-    sayKeptNotice()
+    notices.sayKept()
   }
   start()
 

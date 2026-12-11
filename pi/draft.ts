@@ -2,7 +2,8 @@
  * What was written in the prompt when a control runs a command of Pi's own (`/model`, `/new`): Pi runs them
  * only from its prompt, so the command takes the draft's place, and the draft goes back afterwards. At once
  * while the session stays, also when a command that starts one starts none (`/resume` left with Escape); and
- * in the next session when one does start, from a slot that outlives the app.
+ * in the next session when one does start, from a slot that outlives the app. What an update left to say
+ * crosses a reload the same way (createKeptNotice).
  */
 
 /** The prompt is looked at this often, this many times (about 2 s): still not empty, the draft is let go. */
@@ -48,6 +49,52 @@ export function createDrafts(input: {
     },
     drop() {
       input.slot.set(undefined)
+    },
+  }
+}
+
+/** What is left to say, and when it was kept. */
+export type Notice = { readonly text: string; readonly at: number }
+
+/** Said this long after the bar is back: Pi clears its notices as it loads its extensions again. */
+export const NOTICE_AFTER_MS = 1500
+/** Kept longer than this, the reload it waited for never came: it is not a later start's to say. */
+export const NOTICE_FRESH_MS = 60000
+
+export type KeptNotice = {
+  /** What went wrong, kept for the app that starts after the reload; nothing wrong, nothing kept. */
+  keep(problem: string): void
+  /** An app started: what was kept for it is said, once. */
+  sayKept(): void
+}
+
+/**
+ * What an update left to say (why it was not taken, packages that could not be installed), across the reload
+ * that follows it: Pi clears what was said as it loads its extensions again, so it is said once more by the
+ * app that starts then. The slot outlives the app, as the draft's does.
+ */
+export function createKeptNotice(input: {
+  readonly slot: { get(): Notice | undefined; set(notice: Notice | undefined): void }
+  readonly isLive: () => boolean
+  readonly later: (work: () => void, ms: number) => void
+  readonly say: (notice: string) => void
+  readonly now: () => number
+}): KeptNotice {
+  return {
+    keep(problem) {
+      input.slot.set(problem ? { text: problem, at: input.now() } : undefined)
+    },
+    sayKept() {
+      const kept = input.slot.get()
+      if (!kept) return
+      if (input.now() - kept.at > NOTICE_FRESH_MS) return input.slot.set(undefined)
+      input.later(() => {
+        const notice = input.slot.get()
+        // Stopped before it was said (a second reload): it stays kept, for the app that starts next.
+        if (!notice || !input.isLive()) return
+        input.slot.set(undefined)
+        input.say(notice.text)
+      }, NOTICE_AFTER_MS)
     },
   }
 }
