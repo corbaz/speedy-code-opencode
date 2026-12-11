@@ -12,7 +12,7 @@ import type { ListeningState } from "../src/footer"
 import { createPolisher } from "../src/polish"
 import { run } from "../src/system"
 import { parseMics } from "../src/voices"
-import { aside } from "./aside"
+import { aside, single } from "./aside"
 import { controlFile, removeControl, writeControl } from "./control"
 import { micMenu } from "./menus"
 import { tint } from "./paint"
@@ -124,7 +124,8 @@ export function createEar(shell: Shell, voice: { quiet(): Promise<void> }): Ear 
   return {
     state: () => state,
     polishing: () => isPolishing,
-    async toggle() {
+    // One at a time: a second press while the voice goes quiet, or the last phrase is written, starts nothing.
+    toggle: single(async () => {
       if (state === "off") {
         // The voice would be heard by the microphone near the speakers: it pauses.
         await voice.quiet()
@@ -134,7 +135,7 @@ export function createEar(shell: Shell, voice: { quiet(): Promise<void> }): Ear 
       }
       // The engine still writes the phrase under way before it ends.
       await dictation.finish()
-    },
+    }),
     openMics() {
       shell.openMenu(micsSpec)
       void loadMics()

@@ -17,9 +17,11 @@ import { FONT_FAMILIES, adjustLevel, cloneSettings, importClaude, movePart, rese
 import { DESKTOP_FONT, DESKTOP_FONT_COPIED } from "../src/settings-text"
 import { SOCIALS, accountUrl, networkOf, nextAccount, withoutEmptyAccounts } from "../src/socials"
 import { openLink, run, writeClipboard } from "../src/system"
-import { behindOrigin, takeUpdate, type Git } from "../src/update"
+import { behindOrigin, takeUpdate as pullUpdate, type Git } from "../src/update"
 import { parseMics, parseVoices } from "../src/voices"
+import { aside, oneAtATime } from "./aside"
 import { pythonPath } from "./env"
+import { createLines } from "./lines"
 import { moveShown, settingsMenu, socialsMenu, type SettingsTab, type SetupCheck } from "./settings-menu"
 import type { MenuSpec } from "./menu"
 import type { Shell } from "./shell"
@@ -79,6 +81,8 @@ export interface ConfigHost {
   settings(): void
   /** Asks for a line of text; nothing when it was let go. */
   ask(title: string, placeholder: string): Promise<string | undefined>
+  /** git in speedy's clone; the machine's unless given. */
+  readonly git?: Git
 }
 
 /**
@@ -126,6 +130,35 @@ export function reloader(input: {
   }
 }
 
+/** The dictation's model as ⚙ shows it: what the engine's own check said (`ok …`, `fail …`). */
+export function modelCheck(hasPackages: boolean, said: string): SetupCheck {
+  if (!hasPackages) return { state: "fail", detail: "faltan los paquetes" }
+  if (said.startsWith("ok ")) return { state: "ok", detail: said.slice(3) }
+  return { state: "fail", detail: said.startsWith("fail ") ? said.slice(5) : "no pude comprobarlo" }
+}
+
+/** The narrator's voices as ⚙ shows them: how many the service listed. */
+export function voicesCheck(hasPackages: boolean, count: number): SetupCheck {
+  if (!hasPackages) return { state: "fail", detail: "faltan los paquetes" }
+  return count > 0 ? { state: "ok", detail: `${count} voces` } : { state: "fail", detail: "sin conexión" }
+}
+
+/** What to say of an installer that ended: nothing when it ended well; else its code and its last words. */
+export function installerProblem(code: number | null, lastWords: string): string {
+  if (code === 0) return ""
+  if (code === null) return "el instalador no terminó"
+  return `el instalador terminó con un error (${code})${lastWords ? `: ${lastWords}` : ""}`
+}
+
+/** How long what a button did stays under the open tab. */
+const NOTE_MS = 6000
+/** How long a first press on Desinstalar waits for the second. */
+const REMOVE_CONFIRM_MS = 10000
+/** The settings' clock: the status line's minute, the version every two ticks, GitHub every hour. */
+const TICK_MS = 30000
+const VERSION_EVERY_TICKS = 2
+const UPDATE_EVERY_TICKS = 120
+
 export function createConfig(shell: Shell, host: ConfigHost): Config {
   const root = shell.engine.root
   let tab: SettingsTab = "setup"
@@ -143,7 +176,7 @@ export function createConfig(shell: Shell, host: ConfigHost): Config {
     noteTimer = setTimeout(() => {
       note = ""
       shell.redraw()
-    }, 6000)
+    }, NOTE_MS)
     shell.redraw()
   }
   const setCheck = (name: string, check: SetupCheck): void => {
@@ -153,21 +186,25 @@ export function createConfig(shell: Shell, host: ConfigHost): Config {
 
   // ---- What is installed, checked as the engine uses it
 
-  const checkSetup = async (): Promise<void> => {
+  const failed = (message: string): void => shell.say(message, "error")
+  /** One of the setup's own scripts, run with the engine's Python; what it says is read as UTF-8. */
+  const script = (name: string, ...args: string[]) => run([pythonPath(), join(root, "setup", name), ...args], { PYTHONIOENCODING: "utf-8" })
+
+  // One check at a time: asked again while it runs (the installer ended meanwhile), it runs once more after.
+  const checkSetup = oneAtATime(async (): Promise<void> => {
     const python = pythonPath()
     const isOwned = python !== "python" && python !== "python3"
-    const script = (name: string, ...args: string[]) => run([python, join(root, "setup", name), ...args])
     setCheck("uv", (await run(["uv", "--version"])).code === 0 ? { state: "ok", detail: "listo" } : { state: "fail", detail: "falta" })
     setCheck("python", isOwned ? { state: "ok", detail: "listo" } : { state: "fail", detail: "falta" })
     const hasPackages = (await run([python, "-c", "import edge_tts, transcribe_cpp, sounddevice, numpy"])).code === 0
     setCheck("packages", hasPackages ? { state: "ok", detail: "listos" } : { state: "fail", detail: "faltan" })
     const loaded = hasPackages ? (await run([python, join(root, "engine", "listen.py"), "--check", shell.settings().picks.active || "es"])).stdout.trim() : ""
-    setCheck("model", loaded.startsWith("ok ") ? { state: "ok", detail: loaded.slice(3) } : { state: "fail", detail: loaded.startsWith("fail ") ? loaded.slice(5) : "faltan los paquetes" })
+    setCheck("model", modelCheck(hasPackages, loaded))
     const listed = hasPackages ? await run([python, join(root, "engine", "listen.py"), "--list"]) : undefined
     const mics = listed?.code === 0 ? parseMics(listed.stdout) : []
     setCheck("mics", mics.length > 0 ? { state: "ok", detail: `${mics.length} conectado(s)` } : { state: "fail", detail: hasPackages ? "ninguno conectado" : "se buscan al instalar" })
     const voices = hasPackages ? parseVoices((await run([python, "-m", "edge_tts", "--list-voices"])).stdout) : []
-    setCheck("voices", voices.length > 0 ? { state: "ok", detail: `${voices.length} voces` } : { state: "fail", detail: "sin conexión" })
+    setCheck("voices", voicesCheck(hasPackages, voices.length))
     setCheck("pi", checkOf((await script("pi_extension.py", "--check")).stdout.trim()))
     setCheck("font", checkOf((await script("nerd_font.py", "--check")).stdout.trim()))
     setCheck("fonts", checkOf((await script("terminal_font.py", "--check")).stdout.trim()))
@@ -175,7 +212,7 @@ export function createConfig(shell: Shell, host: ConfigHost): Config {
     // alone: that goes over the network.
     for (const name of ["ffmpeg", "git", "bun", "access"]) setCheck(name, checkOf((await script("extras.py", name)).stdout.trim()))
     setCheck("groq", process.env.GROQ_API_KEY ? { state: "ok", detail: "presente" } : { state: "fail", detail: "falta GROQ_API_KEY" })
-  }
+  })
 
   /**
    * speedy in the list of extensions of each home, Pi's and Gentle Shell's: the one this session was not
@@ -183,7 +220,7 @@ export function createConfig(shell: Shell, host: ConfigHost): Config {
    */
   const register = async (): Promise<void> => {
     setCheck("pi", { state: "working", detail: "Registrando speedy-code en Pi y Gentle Shell" })
-    const result = await run([pythonPath(), join(root, "setup", "pi_extension.py")], { PYTHONIOENCODING: "utf-8" })
+    const result = await script("pi_extension.py")
     const said = result.stdout.trim()
     setCheck("pi", result.code === 0 ? { state: "ok", detail: said } : { state: "fail", detail: said || "no pude registrarlo" })
   }
@@ -198,7 +235,7 @@ export function createConfig(shell: Shell, host: ConfigHost): Config {
    */
   const runSetup = (what: "all" | "lean" | "remove" = "all"): void => {
     if (installing) return
-    if (what === "remove" && Date.now() - removeAskedAt > 10000) {
+    if (what === "remove" && Date.now() - removeAskedAt > REMOVE_CONFIRM_MS) {
       removeAskedAt = Date.now()
       setupLog = [
         "¿Seguro? Se borran el entorno de Python, el modelo de dictado y el ffmpeg propio (vuelven con Instalar).",
@@ -217,34 +254,44 @@ export function createConfig(shell: Shell, host: ConfigHost): Config {
       installer = undefined
       shell.engine.python = pythonPath()
       shell.redraw()
-      if (!isStopped) void checkSetup()
+      if (!isStopped) aside(checkSetup(), failed)
     }
     const argv = setupCommand(what === "remove" ? "uninstall" : "install", shell.engine.platform, root)
     try {
       const env = what === "lean" ? { ...process.env, SPEEDY_NO_DICTATION: "1" } : process.env
-      const child = spawn(argv[0] as string, argv.slice(1), { stdio: ["ignore", "pipe", "ignore"], windowsHide: true, env })
+      const child = spawn(argv[0] as string, argv.slice(1), { stdio: ["ignore", "pipe", "pipe"], windowsHide: true, env })
       installer = child
-      let pending = ""
-      child.stdout?.setEncoding("utf8")
-      child.stdout?.on("data", (chunk: string) => {
-        pending += chunk
-        const lines = pending.split(/\r?\n/)
-        pending = lines.pop() ?? ""
-        for (const line of lines) {
-          const read = setupLine(line)
-          if (read.kind === "check") setCheck(read.name, read.check)
-          else if (read.kind === "info") {
-            setupLog = [...setupLog, read.text].slice(-6)
-            shell.redraw()
-          }
+      const steps = createLines((line) => {
+        const read = setupLine(line)
+        if (read.kind === "check") setCheck(read.name, read.check)
+        else if (read.kind === "info") {
+          setupLog = [...setupLog, read.text].slice(-6)
+          shell.redraw()
         }
       })
+      child.stdout?.setEncoding("utf8")
+      child.stdout?.on("data", (chunk: string) => steps.push(chunk))
+      // What it says of its errors: the last line is the reason given when it ends badly.
+      let lastWords = ""
+      const errors = createLines((line) => {
+        if (line.trim()) lastWords = line.trim()
+      })
+      child.stderr?.setEncoding("utf8")
+      child.stderr?.on("data", (chunk: string) => errors.push(chunk))
       child.on("error", (error) => {
         shell.say(`no pude correr el instalador: ${error.message}`, "error")
         finish()
       })
-      // The installer made the Python the registration runs with.
-      child.on("exit", () => (what === "remove" || isStopped ? finish() : void register().then(finish, finish)))
+      child.on("exit", (code) => {
+        // Its last step, said with no line end after it, is a step too.
+        steps.end()
+        errors.end()
+        const problem = installerProblem(code, lastWords)
+        if (problem) tell(problem, "error")
+        // The installer made the Python the registration runs with; one that ended badly may have made it too.
+        if (what === "remove" || isStopped) finish()
+        else void register().then(finish, finish)
+      })
     } catch (error) {
       shell.say(`no pude correr el instalador: ${error instanceof Error ? error.message : String(error)}`, "error")
       finish()
@@ -326,7 +373,7 @@ export function createConfig(shell: Shell, host: ConfigHost): Config {
       shell.redraw()
     })
   }
-  const git: Git = (args) =>
+  const git: Git = host.git ?? ((args) =>
     new Promise((done) => {
       try {
         execFile("git", ["-C", clone, ...args], { windowsHide: true, timeout: 120000 }, (error, stdout, stderr) => {
@@ -336,7 +383,7 @@ export function createConfig(shell: Shell, host: ConfigHost): Config {
       } catch (error) {
         done({ code: 1, stdout: "", stderr: String(error) })
       }
-    })
+    }))
   const checkUpdate = async (): Promise<void> => {
     const found = await behindOrigin(git)
     if (found === behind) return
@@ -348,13 +395,12 @@ export function createConfig(shell: Shell, host: ConfigHost): Config {
     ticks += 1
     // The minute the status line counts the session in.
     shell.redraw()
-    if (ticks % 2 === 0) askVersion()
-    // GitHub every hour: 120 ticks of 30 seconds.
-    if (ticks % 120 === 0) void checkUpdate()
-  }, 30000)
+    if (ticks % VERSION_EVERY_TICKS === 0) askVersion()
+    if (ticks % UPDATE_EVERY_TICKS === 0) aside(checkUpdate(), failed)
+  }, TICK_MS)
   ticking.unref?.()
   askVersion()
-  void checkUpdate()
+  aside(checkUpdate(), failed)
 
   // ---- The settings as they start
 
@@ -399,7 +445,7 @@ export function createConfig(shell: Shell, host: ConfigHost): Config {
     on: {
       tab: (next) => {
         tab = next
-        if (next === "setup" && !installing) void checkSetup()
+        if (next === "setup" && !installing) aside(checkSetup(), failed)
       },
       runSetup,
       toggleBar: () => shell.update((draft) => void (draft.statusBar = !draft.statusBar)),
@@ -409,8 +455,8 @@ export function createConfig(shell: Shell, host: ConfigHost): Config {
       adjustLevel: (key, delta) => shell.update((draft) => void (draft.barLevels = adjustLevel(draft.barLevels, key, delta))),
       movePart: (key, delta) => shell.update((draft) => void (draft.barOrder = moveShown(draft.barOrder, key, delta, movePart))),
       resetBar: () => shell.update((draft) => void Object.assign(draft, resetSettings(cloneSettings(draft)))),
-      editSocial: (key) => void editSocial(key),
-      addAccount: (id) => void addAccount(id),
+      editSocial: (key) => aside(editSocial(key), failed),
+      addAccount: (id) => aside(addAccount(id), failed),
       removeAccount: (key) => {
         if (key.includes("#")) shell.update((draft) => void delete draft.socials[key])
       },
@@ -423,7 +469,7 @@ export function createConfig(shell: Shell, host: ConfigHost): Config {
     open() {
       const wasOpen = shell.menuOpen() === menu.key
       shell.openMenu(menu)
-      if (!wasOpen && tab === "setup" && !installing) void checkSetup()
+      if (!wasOpen && tab === "setup" && !installing) aside(checkSetup(), failed)
     },
     openSocials: () =>
       shell.openMenu(
@@ -431,7 +477,7 @@ export function createConfig(shell: Shell, host: ConfigHost): Config {
           socials: shell.settings().socials,
           open: (key) => {
             shell.closeMenu()
-            void openSocial(key)
+            aside(openSocial(key), failed)
           },
         })),
       ),
@@ -439,7 +485,7 @@ export function createConfig(shell: Shell, host: ConfigHost): Config {
     behind: () => behind,
     async takeUpdate() {
       shell.say("actualizando desde GitHub…")
-      const taken = await takeUpdate(git)
+      const taken = await pullUpdate(git)
       if (!taken.ok) {
         const problem = `no pude actualizar: ${taken.why}`
         shell.say(problem, "error")

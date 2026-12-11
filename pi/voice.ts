@@ -65,10 +65,13 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
   let kept = { answer: "", lang: "", mode: "answer" as NarrationMode, file: "" }
   // The narrations started and listed before their file is written.
   const startedClips = new Set<string>()
-  // Whether the narration being started is a 📎 row's: it goes to the history as it starts.
+  // Whether the narration about to be asked for is a 📎 row's.
   let isRowRead = false
   // The narration under way: one asked for after it takes its place.
   let narrating = 0
+  // The narration that is a 📎 row's, by its number: it goes to the history as it starts. None while 0, and a
+  // narration that took its place is not it.
+  let rowNarration = 0
 
   const narration = new Narration({
     speak: createSpeaker(shell.engine),
@@ -78,8 +81,8 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
       const isAgain = kept.file !== ""
       const file = isAgain ? kept.file : join(audioDir, historyName(input.text, new Date()))
       kept = { ...kept, file }
-      if (isRowRead) {
-        isRowRead = false
+      if (rowNarration !== 0 && rowNarration === narrating) {
+        rowNarration = 0
         readingRow = ""
         if (!isAgain) startedClips.add(file)
         source = file
@@ -131,12 +134,14 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
    * made first, whole, and then played there, with its bar to seek and its speeds.
    */
   const narrate = async (answer: string, inPopup = false, mode: NarrationMode = "answer"): Promise<void> => {
+    // A row's narration in the history is the one marked playing in the popup, as anywhere else. Taken as the
+    // narration is asked for, before anything is waited for: it is this narration's, not the next one's.
+    const isRow = isRowRead
+    isRowRead = false
     const picks = settings().picks
     const voice = voiceFor(picks, picks.active)
     const lang = picks.active || "es"
     const wantsPopup = inPopup && (await viewers.hasPopup())
-    // A row's narration in the history is the one marked playing in the popup, as anywhere else.
-    const isRow = isRowRead
     // Any other narration ends a 📎 row still reading.
     if (!isRow) {
       readRun += 1
@@ -145,11 +150,9 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
     const shownFrom = (file: string): string => (isRow ? file : "")
     // Said again where there is the popup: the file it was kept in plays there.
     const isSame = kept.answer === answer && kept.lang === lang && kept.mode === mode
-    if (wantsPopup && isSame && (await playInViewer(kept.file, shownFrom(kept.file)))) {
-      isRowRead = false
-      return
-    }
+    if (wantsPopup && isSame && (await playInViewer(kept.file, shownFrom(kept.file)))) return
     const mine = ++narrating
+    rowNarration = isRow ? mine : 0
     // The same answer in the same language keeps the file it was kept in: it is not kept again.
     if (!isSame) kept = { answer, lang, mode, file: "" }
     // A whole text a 📎 row reads is cut where the voice engine and a model can take it.
@@ -222,6 +225,8 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
   const loadVoices = async (): Promise<EngineVoice[]> => {
     const result = await run([shell.engine.python, "-m", "edge_tts", "--list-voices"])
     const found = result.code === 0 ? parseVoices(result.stdout) : []
+    // Not listed is not none: said, so the empty menu is not taken for a language without voices.
+    if (result.code !== 0) shell.say("no pude listar las voces: revisá la conexión o instalá desde ⚙", "warning")
     voices = found.length > 0 || voices === undefined ? found : voices
     shell.redraw()
     return found

@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import { checkOf, installPackages, reloader, setupCommand, setupLine } from "../pi/config"
+import { DEFAULT_SETTINGS, cloneSettings } from "../src/settings"
+import type { Git } from "../src/update"
+import { checkOf, createConfig, installPackages, installerProblem, modelCheck, reloader, setupCommand, setupLine, voicesCheck } from "../pi/config"
+import type { Shell } from "../pi/shell"
 
 describe("the installer as ⚙ reads it", () => {
   test("a step at work, done or failed is that step's state, with what it said", () => {
@@ -59,5 +63,70 @@ describe("the installer as ⚙ reads it", () => {
     const upToDate = reloader({ behind: () => 0, takeUpdate: async () => (did.push("never"), ""), reload: (problem) => did.push(`plain reload [${problem}]`) })
     await upToDate()
     expect(did.slice(2)).toEqual(["reload []", "plain reload []"])
+  })
+})
+
+describe("what ⚙ says of each thing it checks", () => {
+  test("the dictation's model: what the engine said; without the packages, that; with no word of it, that it could not be checked", () => {
+    expect(modelCheck(true, "ok base, 142 MB")).toEqual({ state: "ok", detail: "base, 142 MB" })
+    expect(modelCheck(true, "fail falta el modelo")).toEqual({ state: "fail", detail: "falta el modelo" })
+    expect(modelCheck(false, "")).toEqual({ state: "fail", detail: "faltan los paquetes" })
+    expect(modelCheck(true, "")).toEqual({ state: "fail", detail: "no pude comprobarlo" })
+  })
+
+  test("the voices: how many; without the packages, that; with the packages and none listed, no connection", () => {
+    expect(voicesCheck(true, 12)).toEqual({ state: "ok", detail: "12 voces" })
+    expect(voicesCheck(false, 0)).toEqual({ state: "fail", detail: "faltan los paquetes" })
+    expect(voicesCheck(true, 0)).toEqual({ state: "fail", detail: "sin conexión" })
+  })
+
+  test("an installer that ends with an error is said, with its last words; one that ends well says nothing", () => {
+    expect(installerProblem(0, "")).toBe("")
+    expect(installerProblem(0, "a warning")).toBe("")
+    expect(installerProblem(3, "uv: no space left on device")).toBe("el instalador terminó con un error (3): uv: no space left on device")
+    expect(installerProblem(1, "")).toBe("el instalador terminó con un error (1)")
+    // Ended by a signal: no code.
+    expect(installerProblem(null, "")).toBe("el instalador no terminó")
+  })
+})
+
+describe("the update as ⚙ keeps it", () => {
+  test("what GitHub has more is counted; one that cannot be taken says why and stays waiting; one taken waits no more", async () => {
+    let canMerge = false
+    const said: string[] = []
+    const answer = (stdout: string) => ({ code: 0, stdout, stderr: "" })
+    const git: Git = async (args) => {
+      if (args[0] === "rev-list") return answer("3\n")
+      if (args[0] === "merge" && !canMerge) return { code: 1, stdout: "", stderr: "hint: diverging branches\nfatal: Not possible to fast-forward, aborting.\n" }
+      return answer("")
+    }
+    let settings = { ...cloneSettings(DEFAULT_SETTINGS), imported: true }
+    const shell = {
+      engine: { platform: process.platform, root: join(tmpdir(), "speedy-no-such-clone"), python: "python" },
+      settings: () => settings,
+      update: (change: (draft: typeof settings) => void) => {
+        const draft = cloneSettings(settings) as typeof settings
+        change(draft)
+        settings = draft
+      },
+      say: (message: string) => void said.push(message),
+      redraw() {},
+      openMenu() {},
+      closeMenu() {},
+      menuOpen: () => "",
+    } as unknown as Shell
+    const config = createConfig(shell, { name: "Pi", settings() {}, ask: async () => undefined, git })
+    try {
+      for (let tries = 0; tries < 100 && config.behind() !== 3; tries++) await new Promise((done) => setTimeout(done, 5))
+      expect(config.behind()).toBe(3)
+      expect(await config.takeUpdate()).toBe("no pude actualizar: fatal: Not possible to fast-forward, aborting.")
+      expect(config.behind()).toBe(3)
+      canMerge = true
+      expect(await config.takeUpdate()).toBe("")
+      expect(config.behind()).toBe(0)
+      expect(said).toEqual(["actualizando desde GitHub…", "no pude actualizar: fatal: Not possible to fast-forward, aborting.", "actualizando desde GitHub…"])
+    } finally {
+      config.stop()
+    }
   })
 })

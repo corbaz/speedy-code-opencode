@@ -16,7 +16,7 @@ import { clipboardDir, copiesCommand, copiesOf, copiesSaid, wakeText, type Copie
 import { POWERSHELL } from "../src/powershell"
 import { shotCommand, shotName, shotSaid, shotTold } from "../src/shot"
 import { run } from "../src/system"
-import { aside } from "./aside"
+import { aside, within } from "./aside"
 import { systemName } from "./ear"
 import { copiedMenu, textsMenu } from "./menus"
 import type { Shell } from "./shell"
@@ -55,6 +55,9 @@ export function withoutPath(draft: string, path: string): string {
   }
   return text.split(path).join("")
 }
+
+/** How long the popup of the images copied is waited for to come up. */
+const POPUP_UP_MS = 15000
 
 export function createCopies(shell: Shell, viewers: Viewers, info: (path: string) => void): Copies {
   const { platform, root, python } = shell.engine
@@ -274,6 +277,8 @@ export function createCopies(shell: Shell, viewers: Viewers, info: (path: string
     isOpening = true
     try {
       shell.closeMenu()
+      // One that ended by itself is no popup any more.
+      if (popup && !popup.isAlive) popup = undefined
       // A second ▾ with the popup up closes it.
       if (popup) {
         popup.end()
@@ -286,6 +291,7 @@ export function createCopies(shell: Shell, viewers: Viewers, info: (path: string
       const said = wakeText(inPrompt(), process.env.SPEEDY_PLACE ?? "", process.env.SPEEDY_BRANCH ?? "")
       // A second try reads the same wake file, so none that the first never read is left behind.
       let isShown = false
+      let isLate = false
       let last: CopiesRun | undefined
       for (let attempt = 0; attempt < 2 && !isShown; attempt++) {
         const one = attempt === 0 && standing ? standing : start(last?.wake)
@@ -294,15 +300,24 @@ export function createCopies(shell: Shell, viewers: Viewers, info: (path: string
         await writeFile(one.wake, said)
         popup = one
         if (attempt === 0) ready()
-        isShown = await one.up
+        // A popup that neither comes up nor ends is not waited for: it is ended, and the menu shows the images.
+        const came = await within(one.up, POPUP_UP_MS)
+        if (came === "late") one.end()
+        isShown = came === true
         // Closed meanwhile, by a second ▾ or 🧹: nothing more.
-        if (one.isEnded) return
+        if (one.isEnded && came !== "late") return
+        if (came === "late") {
+          isLate = true
+          break
+        }
         // One woken from standing by that had ended meanwhile gets a second try, started now.
         if (!isShown && one !== standing) break
       }
       if (!isShown) {
+        if (popup && (!popup.isAlive || popup.isEnded)) popup = undefined
         if (last) await rm(last.wake, { force: true }).catch(() => undefined)
-        isMissing = true
+        // Late once is not a system without the popup: the next ▾ tries it again.
+        isMissing = !isLate
         await keepPasted()
         await refresh()
         shell.openMenu(imagesSpec)

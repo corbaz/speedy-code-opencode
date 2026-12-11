@@ -16,6 +16,7 @@ import { run } from "../src/system"
 import { createViewerReader, mediaSaid, popupCheckCommand, popupKind, viewerCommand, type ViewerScript } from "../src/viewer"
 import { controlFile, removeControl, writeControl } from "./control"
 import { appName } from "./env"
+import { createLines } from "./lines"
 import type { Shell } from "./shell"
 
 export interface ViewOptions {
@@ -185,17 +186,22 @@ export function createViewers(shell: Shell, onPopupState: (state: SpeechState) =
         shell.prompt.paste(said.text)
       })
       child.stdout?.setEncoding("utf8")
-      child.stdout?.on("data", (chunk: string) => {
-        reader.push(chunk)
-        if (/(^|\n)shown\r?\n/.test(chunk)) tell(true)
+      // Read by whole lines: one cut between two pieces of the output is still heard.
+      const lines = createLines((line) => {
+        if (line === "shown") tell(true)
         // `media playing`, `media paused`: the popup's own button. The control file is set to match, so the
         // next pause or play asked from the bar is a change the popup sees.
         if (!control || popupControl !== control) return
-        for (const said of mediaSaid(chunk)) {
+        for (const said of mediaSaid(line)) {
           const state = said === "playing" ? "playing" : "paused"
-          void writeControl(control, state === "playing" ? "play" : "pause")
+          // A control file that cannot be written (its folder gone) changes nothing here: the bar says the state.
+          writeControl(control, state === "playing" ? "play" : "pause").catch(() => undefined)
           setPopup(state)
         }
+      })
+      child.stdout?.on("data", (chunk: string) => {
+        reader.push(chunk)
+        lines.push(chunk)
       })
       let isClosed = false
       const closed = (): void => {
@@ -233,8 +239,14 @@ export function createViewers(shell: Shell, onPopupState: (state: SpeechState) =
   const hasPopup = async (): Promise<boolean> => {
     if (shell.engine.platform === "win32") return true
     if (shell.engine.platform !== "darwin") return false
-    macPopup ??= run(popupCheckCommand(shell.engine.python)).then((result) => result.code === 0)
-    return macPopup
+    macPopup ??= run(popupCheckCommand(shell.engine.python)).then(
+      (result) => result.code === 0,
+      () => false,
+    )
+    const has = await macPopup
+    // Not there now is asked again the next time: the setup may bring it meanwhile.
+    if (!has) macPopup = undefined
+    return has
   }
 
   const play = async (path: string): Promise<boolean> => {

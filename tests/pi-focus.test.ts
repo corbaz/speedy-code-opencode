@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 
 import { focusMenu } from "../pi/menus"
 import { FOCUS_HOLD_MS, isFocusHeld, loadFocus, saveFocus } from "../pi/store"
@@ -38,6 +38,8 @@ describe("Foco in Pi", () => {
       const file = join(folder, "deep", "focus")
       expect(loadFocus(file)).toBe("off")
       saveFocus("on", file)
+      // Written whole beside it and put in its place: no half file, nothing left over.
+      expect(readdirSync(dirname(file))).toEqual(["focus"])
       expect(loadFocus(file)).toBe("on")
       saveFocus("off", file)
       expect(loadFocus(file)).toBe("off")

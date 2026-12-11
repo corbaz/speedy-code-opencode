@@ -54,8 +54,18 @@ export function spawnLines(command: { argv: string[]; env: Record<string, string
       pending = lines.pop() ?? ""
       for (const line of lines) onLine(line)
     })
-    child.on("error", onEnd)
-    child.on("close", onEnd)
+    // Its end is told once, though a program that never started says it twice (its error, then its close); what
+    // it said last, with no line end after it, is a line too.
+    let isOver = false
+    const over = (): void => {
+      if (isOver) return
+      isOver = true
+      if (pending) onLine(pending)
+      pending = ""
+      onEnd()
+    }
+    child.on("error", over)
+    child.on("close", over)
     return () => {
       try {
         child.kill()

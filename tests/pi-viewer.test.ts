@@ -6,6 +6,7 @@ import { join } from "node:path"
 
 import { DEFAULT_SETTINGS } from "../src/settings"
 import type { Shell } from "../pi/shell"
+import { createLines } from "../pi/lines"
 import { createViewers } from "../pi/viewer"
 
 /** A process as the popups hold one: what it says, and how it ends. */
@@ -59,5 +60,33 @@ describe("the popup a narration plays in", () => {
       expect(states).toEqual(["playing", "idle"])
       expect(said).toEqual([])
     })
+  })
+
+  test("what the popup says is read by lines: one cut between two pieces is still heard", async () => {
+    await sound(async ({ path, child, states, viewers }) => {
+      expect(await viewers.play(path)).toBe(true)
+      child.stdout.emit("data", "sho")
+      child.stdout.emit("data", "wn\r\nmedia pa")
+      expect(states).toEqual(["playing"])
+      child.stdout.emit("data", "used\n")
+      expect(states).toEqual(["playing", "paused"])
+      child.stdout.emit("data", "media playing\nmedia paused\n")
+      expect(states).toEqual(["playing", "paused", "playing", "paused"])
+      child.emit("exit", 0)
+    })
+  })
+
+  test("lines come whole, each once, whatever the pieces", () => {
+    const got: string[] = []
+    const lines = createLines((line) => got.push(line))
+    lines.push("uno\ndo")
+    lines.push("s\r\n\ntres")
+    expect(got).toEqual(["uno", "dos", ""])
+    lines.push("\ncuatro")
+    expect(got).toEqual(["uno", "dos", "", "tres"])
+    // What was said last, with no line end, is given when the process ends, once.
+    lines.end()
+    lines.end()
+    expect(got).toEqual(["uno", "dos", "", "tres", "cuatro"])
   })
 })

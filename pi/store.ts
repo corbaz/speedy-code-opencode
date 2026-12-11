@@ -49,9 +49,12 @@ export function loadFocus(file = FOCUS_FILE): "on" | "off" {
   }
 }
 
+/** Written whole beside it, then put in its place, as the settings are: a reader never sees half. */
 export function saveFocus(focus: "on" | "off", file = FOCUS_FILE): void {
   mkdirSync(dirname(file), { recursive: true })
-  writeFileSync(file, `${focus}\n`, "utf8")
+  const temporary = `${file}.tmp`
+  writeFileSync(temporary, `${focus}\n`, "utf8")
+  renameSync(temporary, file)
 }
 
 /** How long after a session starts the tools' view is put back to the choice kept. */
