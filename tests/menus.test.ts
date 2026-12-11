@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { INITIAL_MENU, SETUP_STEPS, folderName, menuHeading } from "../src/menus"
+import { DESKTOP_FONT, DESKTOP_FONT_LINES, INITIAL_MENU, SETUP_STEPS, folderName, menuHeading } from "../src/menus"
 import { DEFAULT_SETTINGS, cloneSettings, settingsFromSaved } from "../src/settings"
 
 describe("menuHeading", () => {
@@ -50,4 +50,10 @@ describe("folderName", () => {
     expect(folderName("")).toBe("")
     expect(INITIAL_MENU.newFolder).toBe("")
   })
+})
+
+test("DESKTOP_FONT_LINES: ⚙ → OpenCode says the Nerd Font Claude Desktop's terminal needs and where Desktop sets it", () => {
+  expect(DESKTOP_FONT).toBe("JetBrainsMono NF")
+  expect(DESKTOP_FONT_LINES.join("\n")).toContain("Configuración → Apariencia → Code font family: JetBrainsMono NF")
+  expect(DESKTOP_FONT_LINES.join("\n")).toContain("Code font size")
 })

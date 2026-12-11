@@ -36,7 +36,7 @@ export interface KeptImage {
   readonly stamp: string
 }
 
-export type SettingsTab = "setup" | "bar" | "socials"
+export type SettingsTab = "setup" | "bar" | "socials" | "opencode"
 
 /** One step the installer runs, as the settings menu shows it. */
 export interface SetupCheck {
@@ -123,6 +123,18 @@ const SETTINGS_TABS: ReadonlyArray<readonly [SettingsTab, string, string, string
   ["setup", "Instalación", "#51cf66", "Instalar"],
   ["bar", "Barra de Estado", "#4dabf7", "Barra"],
   ["socials", "Redes Sociales", "#f783ac", "Redes"],
+  ["opencode", "OpenCode", "#ffa94d", "OpenCode"],
+]
+
+/**
+ * The font Claude Desktop's terminal needs for the Nerd Fonts icons, and where Desktop sets it: Desktop keeps its
+ * font in its own storage, which speedy cannot write, so ⚙ says it (OpenCode's, Claude Code's and agy's tab alike).
+ */
+export const DESKTOP_FONT = "JetBrainsMono NF"
+export const DESKTOP_FONT_LINES: readonly string[] = [
+  "  Para ver los iconos Nerd Fonts en la terminal de Claude Desktop, en Desktop:",
+  `  Configuración → Apariencia → Code font family: ${DESKTOP_FONT}`,
+  "  El tamaño de letra se cambia ahí, en Code font size: los tamaños de speedy no llegan a Desktop.",
 ]
 
 const FEMALE = "#f783ac"
@@ -1091,6 +1103,21 @@ function SettingsMenu(props: { api: MenuApi }) {
     const per = Math.ceil(all.length / tables())
     return Array.from({ length: tables() }, (_, index) => all.slice(index * per, (index + 1) * per))
   }
+  // OpenCode's own settings, as 🔧 opens them, then how Claude Desktop's terminal gets the font of the icons.
+  const opencodeTab = () => (
+    <box flexDirection="column">
+      <Btn label=" 🔧 Configuración de OpenCode " bold color="black" bg="#ffa94d" onPress={() => {
+          api.close()
+          api.runControl("config")
+        }} />
+      <Label text="  Abre las opciones propias de OpenCode. También con 🔧 en la barra." dim />
+      <box marginTop={1}>
+        <Label text="Claude Desktop · su terminal" color="#ffa94d" bold />
+      </box>
+      <For each={DESKTOP_FONT_LINES}>{(line, index) => <Label text={line} bold={index() === 1} dim={index() !== 1} />}</For>
+    </box>
+  )
+
   const socialsTab = () => (
     <box flexDirection="row" columnGap={3}>
       <For each={halves()}>
@@ -1177,6 +1204,7 @@ function SettingsMenu(props: { api: MenuApi }) {
       <Show when={api.state.settingsTab === "setup"}>{setupTab()}</Show>
       <Show when={api.state.settingsTab === "bar"}>{barTab()}</Show>
       <Show when={api.state.settingsTab === "socials"}>{socialsTab()}</Show>
+      <Show when={api.state.settingsTab === "opencode"}>{opencodeTab()}</Show>
     </box>
   )
 }
