@@ -7,6 +7,7 @@ import { cells } from "../src/footer"
 import type { PiApi, PiCommandContext, PiComponent, PiContext, PiOverlayOptions, PiTui } from "../pi/host"
 import { plainOf } from "../pi/paint"
 import { startApp } from "../pi/app"
+import { GENTLE_STATE } from "../pi/gentle"
 import { DATA_ROOT } from "../pi/store"
 
 // The app's data is the test run's own folder (tests/setup.ts names it before anything loads). Run without
@@ -274,6 +275,40 @@ describe("speedy's app in Pi, a session after another", () => {
       await app.move(join(home, "no-such-folder"), command)
       expect(one.at.said.at(-1)).toContain("no es una carpeta")
       expect(did.length).toBe(2)
+    } finally {
+      app.stop()
+    }
+  })
+
+  test.skipIf(!isOwnHome)("in Gentle Shell its own bar is not drawn while speedy's status line is, and is its own again when the app stops", () => {
+    const one = session()
+    const header = { render: (width: number) => [`gentle ${width}`] }
+    const terminal = one.tui.terminal as unknown as Record<symbol, unknown>
+    terminal[GENTLE_STATE] = { active: false, parts: new Map([["header", header]]) }
+    const app = startApp(one.pi, one.ctx, {
+      python: join(home, "no-python"),
+      git: NO_GIT,
+      host: { name: "gentle-shell", version: "5.3.0", notes: "https://example.test/v" },
+    })
+    try {
+      expect(bar(one).status).toContain("gentle-shell:v5.3.0")
+      expect(header.render(80)).toEqual([])
+    } finally {
+      app.stop()
+    }
+    expect(header.render(80)).toEqual(["gentle 80"])
+  })
+
+  test.skipIf(!isOwnHome)("in Pi itself nothing of Gentle Shell's is looked for on the terminal", () => {
+    const one = session()
+    const app = startApp(one.pi, one.ctx, {
+      python: join(home, "no-python"),
+      git: NO_GIT,
+      host: { name: "pi", version: "1.10.0", notes: "https://example.test/v" },
+    })
+    try {
+      expect(bar(one).status).toContain("pi:v1.10.0")
+      expect((one.tui.terminal as unknown as Record<symbol, unknown>)[GENTLE_STATE]).toBeUndefined()
     } finally {
       app.stop()
     }

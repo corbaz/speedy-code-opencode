@@ -27,6 +27,7 @@ import { isEscape, typedText } from "./keys"
 import { isOutside, pointersOf } from "./pointer"
 import { PLUGIN_ROOT, appName, pythonPath } from "./env"
 import type { Shell } from "./shell"
+import { quietGentleBar } from "./gentle"
 import { isFocusHeld, loadFocus, loadSettings, saveFocus, saveSettings } from "./store"
 import { promptInsertion } from "../src/viewer"
 import { createViewers } from "./viewer"
@@ -37,7 +38,7 @@ import { createConfig, reloader } from "./config"
 import { createDrafts, createKeptNotice, type Notice } from "./draft"
 import { createExplorerPart, promptTop } from "./explorer"
 import { MOVE_COMMAND, folderName, moveRequest, moveSession, piSessions, sameFolder, type MoveRequest, type Sessions } from "./workspace"
-import { GO_PROVIDER, askGoLimits, hostLine, lastUsage, linkAt, startedAt, statusView, usageOf, type HostLine, type Limits, type StatusView, type Usage } from "./status"
+import { GENTLE_SHELL, GO_PROVIDER, askGoLimits, hostLine, lastUsage, linkAt, startedAt, statusView, usageOf, type HostLine, type Limits, type StatusView, type Usage } from "./status"
 
 /** How long a control stays green after its click. */
 const FLASH_MS = 1000
@@ -181,6 +182,8 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext, deps: AppDeps = {}
   let isStopped = false
   /** Ends the watch of the pointer; none while it cannot be watched. */
   let unwatch: (() => void) | undefined
+  /** Puts Gentle Shell's own bar back, while it is kept from drawing. */
+  let loudBar: (() => void) | undefined
 
   const redraw = (): void => tui?.requestRender()
   const say = (message: string, kind: "info" | "warning" | "error" = "info"): void =>
@@ -699,6 +702,9 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext, deps: AppDeps = {}
       tui = screen
       unwatch?.()
       unwatch = watchPointer(screen, onPointers)
+      // Gentle Shell's own bar says what speedy's status line says: one of the two is drawn.
+      loudBar?.()
+      loudBar = host.name === GENTLE_SHELL ? quietGentleBar(screen.terminal, () => settings.statusBar) : undefined
       // The session's screen is up: the explorer opens on it, once per session.
       if (isExplorerDue) {
         isExplorerDue = false
@@ -760,6 +766,8 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext, deps: AppDeps = {}
     flashed = ""
     unwatch?.()
     unwatch = undefined
+    loudBar?.()
+    loudBar = undefined
     hideTip()
     closeMenu()
     explorer.unbind()
