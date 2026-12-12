@@ -142,7 +142,7 @@ describe("the installer as it runs", () => {
     const child = installer()
     const steps: string[] = []
     const ends: Array<[number | null, string]> = []
-    readInstaller(child as never, (line) => steps.push(line), (code, lastWords) => ends.push([code, lastWords]))
+    readInstaller(child as never, (line) => steps.push(line), (code, lastWords) => ends.push([code, lastWords]), () => ends.push([-1, "failed"]))
     child.stdout.emit("data", "paso uno\npaso d")
     child.stderr.emit("data", "warning: lento\n")
     // The process is gone; its pipes still hold what it said last.
@@ -153,5 +153,20 @@ describe("the installer as it runs", () => {
     child.emit("close", 3)
     expect(steps).toEqual(["paso uno", "paso dos"])
     expect(ends).toEqual([[3, "error: sin espacio en disco"]])
+  })
+
+  test("one that cannot be started is told once, as not run: the close that follows its error is not an ending", () => {
+    const child = installer()
+    const ends: string[] = []
+    readInstaller(child as never, () => {}, (code) => ends.push(`ended ${code}`), (error) => ends.push(`failed ${error.message}`))
+    child.emit("error", new Error("spawn ENOENT"))
+    child.emit("close", -4058)
+    expect(ends).toEqual(["failed spawn ENOENT"])
+    // And one that ended is not told again by an error after it.
+    const other = installer()
+    readInstaller(other as never, () => {}, (code) => ends.push(`ended ${code}`), (error) => ends.push(`failed ${error.message}`))
+    other.emit("close", 0)
+    other.emit("error", new Error("late"))
+    expect(ends).toEqual(["failed spawn ENOENT", "ended 0"])
   })
 })

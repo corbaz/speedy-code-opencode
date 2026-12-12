@@ -152,12 +152,14 @@ export function installerProblem(code: number | null, lastWords: string): string
 
 /**
  * Reads an installer as it runs: each whole line of its steps, and, once all it said has come (its close: its
- * exit may come while its pipes still hold what it said last), how it ended and its last words of error.
+ * exit may come while its pipes still hold what it said last), how it ended and its last words of error. One
+ * that could not be started is told as that, once: the close that follows its error is not an ending.
  */
 export function readInstaller(
   child: Pick<ChildProcess, "stdout" | "stderr" | "on">,
   onStep: (line: string) => void,
   onEnd: (code: number | null, lastWords: string) => void,
+  onFailed: (error: Error) => void,
 ): void {
   const steps = createLines(onStep)
   child.stdout?.setEncoding("utf8")
@@ -168,7 +170,15 @@ export function readInstaller(
   })
   child.stderr?.setEncoding("utf8")
   child.stderr?.on("data", (chunk: string) => errors.push(chunk))
+  let isOver = false
+  child.on("error", (error: Error) => {
+    if (isOver) return
+    isOver = true
+    onFailed(error)
+  })
   child.on("close", (code: number | null) => {
+    if (isOver) return
+    isOver = true
     // Its last step, said with no line end after it, is a step too.
     steps.end()
     errors.end()
@@ -304,11 +314,11 @@ export function createConfig(shell: Shell, host: ConfigHost): Config {
           if (what === "remove" || isStopped) finish()
           else void register().then(finish, finish)
         },
+        (error) => {
+          shell.say(`no pude correr el instalador: ${error.message}`, "error")
+          finish()
+        },
       )
-      child.on("error", (error) => {
-        shell.say(`no pude correr el instalador: ${error.message}`, "error")
-        finish()
-      })
     } catch (error) {
       shell.say(`no pude correr el instalador: ${error instanceof Error ? error.message : String(error)}`, "error")
       finish()
