@@ -24,7 +24,7 @@ describe("Gentle Shell's own bar while speedy's status line is drawn", () => {
     expect(part.render(80)).toEqual(["bar 80"])
     expect(part.handleMouse?.({})).toEqual({ handled: true })
     expect(part.digest?.()).toBe("d1")
-    restore()
+    restore?.()
   })
 
   test("the header Gentle Shell registers for the next session is quiet too, and the same part twice is wrapped once", () => {
@@ -38,7 +38,7 @@ describe("Gentle Shell's own bar while speedy's status line is drawn", () => {
     const other = header()
     parts.set("statusbar", other)
     expect(other.render(80)).toEqual(["bar 80"])
-    restore()
+    restore?.()
   })
 
   test("stopped, everything is as Gentle Shell made it: the part's own calls and the map's own set", () => {
@@ -46,7 +46,7 @@ describe("Gentle Shell's own bar while speedy's status line is drawn", () => {
     const own = { render: part.render, digest: part.digest, handleMouse: part.handleMouse }
     const parts = new Map([["header", part]])
     const restore = quietGentleBar(terminalWith(parts), () => true)
-    restore()
+    restore?.()
     expect(part.render).toBe(own.render)
     expect(part.digest).toBe(own.digest)
     expect(part.handleMouse).toBe(own.handleMouse)
@@ -54,28 +54,30 @@ describe("Gentle Shell's own bar while speedy's status line is drawn", () => {
     const later = header()
     parts.set("header", later)
     expect(later.render(80)).toEqual(["bar 80"])
-    restore()
+    restore?.()
   })
 
   test("with no terminal, or one whose state is not Gentle Shell's, nothing is done and nothing thrown", () => {
-    expect(() => quietGentleBar(undefined, () => true)()).not.toThrow()
-    expect(() => quietGentleBar({ [GENTLE_STATE]: { parts: "no" } }, () => true)()).not.toThrow()
+    expect(quietGentleBar(undefined, () => true)).toBeUndefined()
+    expect(quietGentleBar({ [GENTLE_STATE]: { parts: "no" } }, () => true)).toBeUndefined()
     const frozen = Object.freeze(header())
     const parts = new Map<string, Part>([["header", frozen]])
     const restore = quietGentleBar(terminalWith(parts), () => true)
     // A part that cannot be changed is drawn as Gentle Shell draws it.
     expect(frozen.render(80)).toEqual(["bar 80"])
-    restore()
+    restore?.()
   })
 
-  test("before Gentle Shell made its state, the state is made as Gentle Shell makes it, and its header is quiet when it comes", () => {
-    const terminal: Record<symbol, { active?: boolean; parts: Map<string, Part> } | undefined> = {}
-    const restore = quietGentleBar(terminal, () => true)
-    const state = terminal[GENTLE_STATE]
-    expect(state?.active).toBe(false)
+  test("where Gentle Shell's state is not there (plain Pi, or Gentle Shell not up yet) none is made: asked again once it is, its header is quiet", () => {
+    const terminal: Record<symbol, { active: boolean; parts: Map<string, Part> } | undefined> = {}
+    expect(quietGentleBar(terminal, () => true)).toBeUndefined()
+    expect(terminal[GENTLE_STATE]).toBeUndefined()
+
     const part = header()
-    state?.parts.set("header", part)
+    terminal[GENTLE_STATE] = { active: false, parts: new Map([["header", part]]) }
+    const restore = quietGentleBar(terminal, () => true)
     expect(part.render(80)).toEqual([])
-    restore()
+    restore?.()
+    expect(part.render(80)).toEqual(["bar 80"])
   })
 })

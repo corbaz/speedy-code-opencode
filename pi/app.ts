@@ -38,7 +38,7 @@ import { createConfig, reloader } from "./config"
 import { createDrafts, createKeptNotice, type Notice } from "./draft"
 import { createExplorerPart, promptTop } from "./explorer"
 import { MOVE_COMMAND, folderName, moveRequest, moveSession, piSessions, sameFolder, type MoveRequest, type Sessions } from "./workspace"
-import { GENTLE_SHELL, GO_PROVIDER, askGoLimits, hostLine, lastUsage, linkAt, startedAt, statusView, usageOf, type HostLine, type Limits, type StatusView, type Usage } from "./status"
+import { GO_PROVIDER, askGoLimits, hostLine, lastUsage, linkAt, startedAt, statusView, usageOf, type HostLine, type Limits, type StatusView, type Usage } from "./status"
 
 /** How long a control stays green after its click. */
 const FLASH_MS = 1000
@@ -702,9 +702,8 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext, deps: AppDeps = {}
       tui = screen
       unwatch?.()
       unwatch = watchPointer(screen, onPointers)
-      // Gentle Shell's own bar says what speedy's status line says: one of the two is drawn.
       loudBar?.()
-      loudBar = host.name === GENTLE_SHELL ? quietGentleBar(screen.terminal, () => settings.statusBar) : undefined
+      loudBar = undefined
       // The session's screen is up: the explorer opens on it, once per session.
       if (isExplorerDue) {
         isExplorerDue = false
@@ -713,6 +712,9 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext, deps: AppDeps = {}
       debug(`widget up, pointer watched: ${unwatch !== undefined}`)
       return {
         render(width) {
+          // Gentle's own bar, where its package is loaded, says what speedy's status line says: one of the two
+          // is drawn. Gentle may come up after this bar does, so it is looked for until it is there.
+          loudBar ??= quietGentleBar(screen.terminal, () => settings.statusBar)
           holdFocus()
           barWidth = width
           view = barView(controlsNow(), width, { icons: settings.icons, flashed, origin: barColumn })

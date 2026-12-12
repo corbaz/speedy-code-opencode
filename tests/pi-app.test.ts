@@ -280,35 +280,37 @@ describe("speedy's app in Pi, a session after another", () => {
     }
   })
 
-  test.skipIf(!isOwnHome)("in Gentle Shell its own bar is not drawn while speedy's status line is, and is its own again when the app stops", () => {
-    const one = session()
-    const header = { render: (width: number) => [`gentle ${width}`] }
-    const terminal = one.tui.terminal as unknown as Record<symbol, unknown>
-    terminal[GENTLE_STATE] = { active: false, parts: new Map([["header", header]]) }
-    const app = startApp(one.pi, one.ctx, {
-      python: join(home, "no-python"),
-      git: NO_GIT,
-      host: { name: "gentle-shell", version: "5.3.0", notes: "https://example.test/v" },
-    })
-    try {
-      expect(bar(one).status).toContain("gentle-shell:v5.3.0")
-      expect(header.render(80)).toEqual([])
-    } finally {
-      app.stop()
+  test.skipIf(!isOwnHome)("where Gentle's own bar is loaded (Gentle Shell, or a Pi with its package) it is not drawn while speedy's status line is, and is its own again when the app stops", () => {
+    for (const name of ["gentle-shell", "pi"]) {
+      const one = session()
+      const header = { render: (width: number) => [`gentle ${width}`] }
+      const terminal = one.tui.terminal as unknown as Record<symbol, unknown>
+      terminal[GENTLE_STATE] = { active: false, parts: new Map([["header", header]]) }
+      const app = startApp(one.pi, one.ctx, { python: join(home, "no-python"), git: NO_GIT, host: { name, version: "5.3.0", notes: "https://example.test/v" } })
+      try {
+        expect(bar(one).status).toContain(`${name}:v5.3.0`)
+        expect(header.render(80)).toEqual([])
+      } finally {
+        app.stop()
+      }
+      expect(header.render(80)).toEqual(["gentle 80"])
     }
-    expect(header.render(80)).toEqual(["gentle 80"])
   })
 
-  test.skipIf(!isOwnHome)("in Pi itself nothing of Gentle Shell's is looked for on the terminal", () => {
+  test.skipIf(!isOwnHome)("Gentle's bar that comes after speedy's own is up is quiet from the next time speedy's is drawn; with none, nothing is put on the terminal", () => {
     const one = session()
-    const app = startApp(one.pi, one.ctx, {
-      python: join(home, "no-python"),
-      git: NO_GIT,
-      host: { name: "pi", version: "1.10.0", notes: "https://example.test/v" },
-    })
+    const terminal = one.tui.terminal as unknown as Record<symbol, unknown>
+    const app = startApp(one.pi, one.ctx, { python: join(home, "no-python"), git: NO_GIT, host: { name: "pi", version: "1.10.0", notes: "https://example.test/v" } })
     try {
-      expect(bar(one).status).toContain("pi:v1.10.0")
-      expect((one.tui.terminal as unknown as Record<symbol, unknown>)[GENTLE_STATE]).toBeUndefined()
+      const widget = one.at.widget?.(one.tui, undefined)
+      expect(widget?.render(200).length).toBe(2)
+      expect(terminal[GENTLE_STATE]).toBeUndefined()
+
+      const header = { render: (width: number) => [`gentle ${width}`] }
+      terminal[GENTLE_STATE] = { active: false, parts: new Map([["header", header]]) }
+      expect(header.render(80)).toEqual(["gentle 80"])
+      widget?.render(200)
+      expect(header.render(80)).toEqual([])
     } finally {
       app.stop()
     }

@@ -1,6 +1,7 @@
 /**
  * Gentle Shell's own status bar, the row over the conversation with the folder, the mode, the model, the
- * context, the cost and the usage: not drawn while speedy's status line is, which says the same.
+ * context, the cost and the usage: not drawn while speedy's status line is, which says the same. It is there
+ * wherever Gentle's package is loaded: in Gentle Shell, and in a plain Pi that has it as a package.
  *
  * Gentle Shell has no setting that takes that row away (its header goes on top, under the prompt or split in
  * two). It draws the row from a part named `header` that it keeps in a state on the terminal, under a symbol
@@ -22,16 +23,12 @@ type Own = Pick<Part, "render" | "digest" | "handleMouse">
 
 /**
  * Keeps Gentle Shell's header from drawing while `isQuiet` says so: the one registered now and each one it
- * registers later (a session that comes makes its own). Gives what puts everything back.
+ * registers later (a session that comes makes its own). Gives what puts everything back; nothing where the
+ * terminal holds no state of Gentle Shell's (plain Pi, or Gentle Shell not up yet: it is asked again then).
  */
-export function quietGentleBar(terminal: object | undefined, isQuiet: () => boolean): () => void {
-  if (!terminal) return () => {}
-  const held = terminal as Record<symbol, { active?: boolean; parts?: unknown } | undefined>
-  // Gentle Shell makes the state the first time one of its extensions asks for it, in this shape: made here
-  // first, it finds it and uses it.
-  const state = (held[GENTLE_STATE] ??= { active: false, parts: new Map<string, Part>() })
-  const parts = state.parts
-  if (!(parts instanceof Map)) return () => {}
+export function quietGentleBar(terminal: object | undefined, isQuiet: () => boolean): (() => void) | undefined {
+  const parts = (terminal as Record<symbol, { parts?: unknown } | undefined> | undefined)?.[GENTLE_STATE]?.parts
+  if (!(parts instanceof Map)) return undefined
 
   const owns = new WeakMap<Part, Own>()
   const quiet = (part: Part | undefined): void => {
