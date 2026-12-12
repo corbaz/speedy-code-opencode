@@ -299,7 +299,7 @@ The same clone carries speedy-code for the Pi coding agent (`pi`, `@earendil-wor
 Gentle Shell's CLI (`gentle-shell`: Pi with the `gentle-pi` package and a home of its own; not its desktop app).
 It is one extension, `pi/index.ts`, drawn through Pi's own extension API, and it reuses this port's modules and
 the same engine: the bar, the status line, the narrator, the dictation, the histories of texts and images, 📸,
-⚙ and the explorer are the ones OpenCode has, with the same names and colors. Tested with Pi 1.9.1 and Gentle
+⚙ and the explorer are the ones OpenCode has, with the same names and colors. Tested with Pi 1.10.0 and Gentle
 Shell 5.3.0, on Windows and macOS.
 
 ### Install
@@ -337,18 +337,32 @@ Pi gives an extension less than OpenCode gives a plugin, and nothing is faked:
 - **The explorer is laid over the right of the screen**, not beside the conversation: Pi has no side panel.
   In Gentle Shell it stands over Gentle's own rail, as wide as it (53 cells), and the conversation keeps its
   whole width; in plain Pi it is 42 cells over the end of the conversation's lines, and ends above the prompt.
-- **📍 Cambiar espacio de trabajo** copies the command that opens Pi in that folder (`cd '<folder>'; pi`, or
-  `gentle-shell`; `cd '<folder>' && pi` on macOS and Linux) and says so: Pi works in the folder it was opened
-  in, and no session is moved. The folder goes between single quotes, so nothing in its name is run by the
-  shell the command is pasted into.
+  It is open from the start, and again with each session, as in OpenCode.
+- **📍 Cambiar espacio de trabajo** opens **Trabajar en \<folder\>**, as in OpenCode: **Nuevo Chat** starts a
+  session in that folder, **Seguir esta** takes this conversation there. Pi keeps a session's folder for
+  good, so the window is given a session of that folder: a new one, or a copy of this conversation (the one
+  of the folder left stays as it is). Only a command can put another session in the window, so the menu runs
+  `/speedy-carpeta`, which also takes a folder typed after it (`/speedy-carpeta ../other`). A folder the
+  session already works in is said, and a new chat nothing is said in leaves no session behind.
 - **Foco** is how much of each tool's output shows, Pi's own ctrl+o: off shows it whole, on folds it. Pi has no
   way for an extension to hide the thinking or the steps. Off by default, as in the other apps; the choice is
   kept and each session starts with it, also where another extension (Gentle's) folds the output as it starts.
 - **Modo ▾**, right before Foco, is there only where Gentle is loaded (Gentle Shell, or a Pi with `gentle-pi`
   as a package): it opens Gentle's own picker of the session's permissions (`/gentle:yolo`). Plain Pi has
   neither permission modes nor agents, and shows nothing there.
-- The status line opens with Pi's version (`pi:v1.9.1 »`) and has no 5-hour or weekly windows: Pi reports no
-  plan's use.
+- The status line opens with the program it runs in and that program's own version, a link to its notes:
+  `pi:v1.10.0 »` in Pi, `gentle-shell:v5.3.0 »` in Gentle Shell (the version its home was set up with).
+- **The 5-hour, weekly and monthly windows are OpenCode Go's.** Pi tells no plan's use, so they are asked of
+  OpenCode Go itself (`https://opencode.ai/zen/go/v1/usage`, what OpenCode asks) with the key Pi already uses
+  that provider with, as a session starts, after each turn and when the model changes. They show only while
+  the session's model is OpenCode Go's: with another provider's model no key is read, nothing is asked, and
+  the line has no windows.
+- **Gentle's own bar is not drawn while speedy's status line is.** Gentle draws a row over the conversation
+  with the folder, the mode, the model, the context and the cost, in Gentle Shell and in a Pi that has
+  `gentle-pi` as a package, and has no setting that takes it away. speedy's line says the same, so one of the
+  two is drawn: ⚙ → Barra de Estado → **Ocultar la barra** brings Gentle's back. This goes through the state
+  Gentle keeps on the terminal for its bars, which is its experiment and not an API: if a Gentle update
+  changes it, nothing breaks and its bar simply stays.
 - A pasted image gets no chip over the prompt, and agy's ▣ Avisos is agy's alone.
 
 ## Development
