@@ -37,7 +37,7 @@ import { createConfig, reloader } from "./config"
 import { createDrafts, createKeptNotice, type Notice } from "./draft"
 import { createExplorerPart, promptTop } from "./explorer"
 import { MOVE_COMMAND, folderName, moveRequest, moveSession, piSessions, sameFolder, type MoveRequest, type Sessions } from "./workspace"
-import { hostLine, lastUsage, linkAt, startedAt, statusView, usageOf, type HostLine, type StatusView, type Usage } from "./status"
+import { GO_PROVIDER, askGoLimits, hostLine, lastUsage, linkAt, startedAt, statusView, usageOf, type HostLine, type Limits, type StatusView, type Usage } from "./status"
 
 /** How long a control stays green after its click. */
 const FLASH_MS = 1000
@@ -125,6 +125,8 @@ export interface AppDeps {
   readonly python?: string
   /** git in speedy's clone, as the update asks it; the machine's unless given. */
   readonly git?: Git
+  /** The plan's windows, asked with the provider's key; OpenCode Go's own address unless given. */
+  readonly limits?: (key: string) => Promise<Limits | undefined>
   /** The sessions a move to another folder writes; Pi's own keeper of them unless given. */
   readonly sessions?: Sessions
   /** The program speedy runs in, as the status line names it; the one found running unless given. */
@@ -164,6 +166,8 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext, deps: AppDeps = {}
   /** What the session's last answer cost and when the session started: read as an answer ends, not at every draw. */
   let usage: Usage | undefined
   let startedMs = Date.now()
+  /** The plan's windows, as last answered; none for a model of another provider. */
+  let limits: Limits = {}
   /** The bar's line on the screen, and the column it starts at, as the pointer last told them. */
   let barRow: number | undefined
   /** The screen's rows when the pointer told the bar's row. */
@@ -215,7 +219,29 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext, deps: AppDeps = {}
     startedMs = startedAt(entries) ?? startedMs
   }
 
-  /** The status line: OpenCode's, of Pi's session. The plan's windows are not Pi's to know, so it has none. */
+  /**
+   * The plan's windows (5 hours, the week, the month). Pi tells none: OpenCode Go does, asked with the key Pi
+   * uses it with, so they are asked while the session's model is of that provider, and gone with another.
+   */
+  const askLimits = (): void => {
+    const session = ctx
+    if (withPi(() => session.model?.provider, undefined) !== GO_PROVIDER) {
+      limits = {}
+      return
+    }
+    const answer = async (): Promise<void> => {
+      const key = await session.modelRegistry?.getApiKeyForProvider(GO_PROVIDER)
+      const asked = key ? await (deps.limits ?? askGoLimits)(key) : undefined
+      // Answered late: the app stopped, another session came, or the model is another's, meanwhile.
+      if (!asked || isStopped || ctx !== session || withPi(() => ctx.model?.provider, undefined) !== GO_PROVIDER) return
+      limits = asked
+      redraw()
+    }
+    // No key, or no answer: the line is drawn without the windows.
+    void answer().catch(() => undefined)
+  }
+
+  /** The status line: OpenCode's, of Pi's session. */
   const statusRuns = (columns: number) =>
     statusLine(
       {
@@ -224,6 +250,7 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext, deps: AppDeps = {}
         branch,
         version: host.version,
         host: { name: host.name, notes: host.notes },
+        limits,
         app: config.version(),
         update: config.behind() > 0,
         durationMs: Date.now() - startedMs,
@@ -766,6 +793,7 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext, deps: AppDeps = {}
     startedMs = Date.now()
     readSession()
     askBranch()
+    askLimits()
     drafts.restore()
     mountBar()
     notices.sayKept()
@@ -796,7 +824,11 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext, deps: AppDeps = {}
       config.stop()
       viewers.closeAll()
     },
-    refresh: redraw,
+    refresh() {
+      // The model may be another provider's now: its plan's windows come, or go.
+      askLimits()
+      redraw()
+    },
     started: () => drafts.drop(),
     heard(message) {
       // An answer that ends tells its cost itself: Pi writes it to the session only after saying it ended.
@@ -809,6 +841,7 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext, deps: AppDeps = {}
     },
     settled() {
       readSession()
+      askLimits()
       redraw()
       voice.settled()
     },

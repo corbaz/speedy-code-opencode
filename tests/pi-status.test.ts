@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { join } from "node:path"
 
-import { GENTLE_NOTES, PI_NOTES, gentleVersion, hostLine, lastUsage, linkAt, piVersion, startedAt, statusView, usageOf } from "../pi/status"
+import { GENTLE_NOTES, GO_USAGE, PI_NOTES, askGoLimits, gentleVersion, goLimits, hostLine, lastUsage, linkAt, piVersion, startedAt, statusView, usageOf } from "../pi/status"
 import { plainOf } from "../pi/paint"
 
 describe("what Pi's session tells the status line", () => {
@@ -98,5 +98,50 @@ describe("the program the line opens with", () => {
   test("in Gentle Shell the line opens with Gentle Shell's name, version and notes; in Pi, with Pi's", () => {
     expect(hostLine({ GENTLE_PI_AGENT_HOME: home }, () => "1.10.0", () => "5.3.1")).toEqual({ name: "gentle-shell", version: "5.3.1", notes: GENTLE_NOTES })
     expect(hostLine({}, () => "1.10.0", () => "5.3.1")).toEqual({ name: "pi", version: "1.10.0", notes: PI_NOTES })
+  })
+})
+
+describe("the plan's windows, asked of OpenCode Go", () => {
+  const answer = {
+    usage: {
+      rolling: { status: "ok", percent: 6, resetsAt: "2026-12-12T14:13:17.000Z" },
+      weekly: { status: "ok", percent: 0, resetsAt: "2026-12-14T00:00:00.000Z" },
+      monthly: { status: "rate-limited", percent: 100, resetsAt: "2027-01-09T20:30:48.000Z" },
+    },
+  }
+
+  test("the rolling window is the 5-hour one; 0% is a window too; a reset is a moment", () => {
+    expect(goLimits(answer)).toEqual({
+      five_hour: { percent: 6, resetsAt: Date.parse("2026-12-12T14:13:17.000Z") },
+      seven_day: { percent: 0, resetsAt: Date.parse("2026-12-14T00:00:00.000Z") },
+      monthly: { percent: 100, resetsAt: Date.parse("2027-01-09T20:30:48.000Z") },
+    })
+  })
+
+  test("a window with no number is none, one with no reset has none, and an answer of another shape has no window", () => {
+    expect(goLimits({ usage: { rolling: { percent: "6" }, weekly: { percent: 4 }, monthly: null } })).toEqual({ five_hour: undefined, seven_day: { percent: 4, resetsAt: undefined }, monthly: undefined })
+    expect(goLimits({ usage: { weekly: { percent: 4, resetsAt: "soon" } } }).seven_day).toEqual({ percent: 4, resetsAt: undefined })
+    for (const other of [undefined, null, "no", 7, {}, { usage: "x" }]) expect(goLimits(other)).toEqual({ five_hour: undefined, seven_day: undefined, monthly: undefined })
+  })
+
+  test("it is asked with the provider's own key, and of its own address alone", async () => {
+    const asked: Array<{ url: string; authorization: string }> = []
+    const windows = await askGoLimits("the-key", async (url, init) => {
+      asked.push({ url: String(url), authorization: new Headers(init?.headers).get("authorization") ?? "" })
+      return new Response(JSON.stringify(answer), { status: 200 })
+    })
+    expect(asked).toEqual([{ url: GO_USAGE, authorization: "Bearer the-key" }])
+    expect(GO_USAGE).toBe("https://opencode.ai/zen/go/v1/usage")
+    expect(windows?.five_hour?.percent).toBe(6)
+  })
+
+  test("an answer that is no answer (refused, not JSON, the network down) gives none, and throws nothing", async () => {
+    expect(await askGoLimits("k", async () => new Response("no", { status: 403 }))).toBeUndefined()
+    expect(await askGoLimits("k", async () => new Response("<html>", { status: 200 }))).toBeUndefined()
+    expect(
+      await askGoLimits("k", async () => {
+        throw new Error("offline")
+      }),
+    ).toBeUndefined()
   })
 })

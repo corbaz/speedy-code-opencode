@@ -137,6 +137,45 @@ export function hostLine(
   return gentleHome ? { name: GENTLE_SHELL, version: ofGentle(gentleHome), notes: GENTLE_NOTES } : { name: "pi", version: ofPi(), notes: PI_NOTES }
 }
 
+/** The provider whose plan has windows: OpenCode Go, as Pi names it. */
+export const GO_PROVIDER = "opencode-go"
+/** Where OpenCode Go tells how much of its plan is used: what OpenCode itself asks. */
+export const GO_USAGE = "https://opencode.ai/zen/go/v1/usage"
+/** How long the answer is waited for. */
+const GO_USAGE_MOST_MS = 15000
+
+/** The plan's windows, as the status line takes them. */
+export interface Limits {
+  readonly five_hour?: StatusLimit
+  readonly seven_day?: StatusLimit
+  readonly monthly?: StatusLimit
+}
+
+/** OpenCode Go's answer as the line's windows: its rolling window is the 5-hour one. An answer of another shape has none. */
+export function goLimits(answer: unknown): Limits {
+  const usage = (answer as { usage?: Record<string, { percent?: unknown; resetsAt?: unknown } | null | undefined> } | null | undefined)?.usage
+  const window = (name: string): StatusLimit | undefined => {
+    const one = usage && typeof usage === "object" ? usage[name] : undefined
+    if (!one || typeof one.percent !== "number") return undefined
+    const at = typeof one.resetsAt === "number" ? one.resetsAt : typeof one.resetsAt === "string" ? Date.parse(one.resetsAt) : Number.NaN
+    return { percent: one.percent, resetsAt: Number.isFinite(at) ? at : undefined }
+  }
+  return { five_hour: window("rolling"), seven_day: window("weekly"), monthly: window("monthly") }
+}
+
+/**
+ * The plan's windows, asked of OpenCode Go with the key the provider is used with: the key goes to that
+ * address alone. None when it is refused, does not answer in time or answers something else.
+ */
+export async function askGoLimits(key: string, ask: (url: string, init?: RequestInit) => Promise<Response> = fetch): Promise<Limits | undefined> {
+  try {
+    const response = await ask(GO_USAGE, { headers: { authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(GO_USAGE_MOST_MS) })
+    return response.ok ? goLimits(await response.json()) : undefined
+  } catch {
+    return undefined
+  }
+}
+
 /** A stretch of the line that a click opens: its cells, and where it goes. */
 export interface StatusLink {
   readonly from: number

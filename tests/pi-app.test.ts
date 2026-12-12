@@ -183,6 +183,47 @@ describe("speedy's app in Pi, a session after another", () => {
     }
   })
 
+  test.skipIf(!isOwnHome)("the plan's windows are on the line while the model is OpenCode Go's, asked with Pi's key for it; with another provider's they go", async () => {
+    const one = session({ id: "glm", provider: "opencode-go", contextWindow: 1000000 })
+    const keys: string[] = []
+    const app = startApp(one.pi, one.ctx, {
+      python: join(home, "no-python"),
+      git: NO_GIT,
+      limits: async (key) => (keys.push(key), { five_hour: { percent: 6 }, seven_day: { percent: 4 }, monthly: { percent: 2 } }),
+    })
+    try {
+      await settle()
+      expect(one.at.keysAsked).toEqual(["opencode-go"])
+      expect(keys).toEqual(["the-key"])
+      const line = bar(one).status
+      for (const window of ["5hs", "semana"]) expect(line).toContain(window)
+      expect(line).toContain("6%")
+
+      // The model is another provider's now: no key is asked, and the windows are gone.
+      one.at.model = { id: "claude", provider: "anthropic", contextWindow: 200000 }
+      app.refresh()
+      await settle()
+      expect(keys.length).toBe(1)
+      expect(bar(one).status).not.toContain("5hs")
+    } finally {
+      app.stop()
+    }
+  })
+
+  test.skipIf(!isOwnHome)("with a model of another provider no key is asked and nothing is asked of the network", async () => {
+    const one = session()
+    const asked: string[] = []
+    const app = startApp(one.pi, one.ctx, { python: join(home, "no-python"), git: NO_GIT, limits: async (key) => (asked.push(key), undefined) })
+    try {
+      await settle()
+      expect(one.at.keysAsked).toEqual([])
+      expect(asked).toEqual([])
+      expect(bar(one).status).not.toContain("5hs")
+    } finally {
+      app.stop()
+    }
+  })
+
   test.skipIf(!isOwnHome)("the explorer is open with each session's screen, once per session", async () => {
     const first = session()
     const app = startApp(first.pi, first.ctx, { python: join(home, "no-python"), git: NO_GIT })
