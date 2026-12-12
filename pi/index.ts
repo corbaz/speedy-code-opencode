@@ -6,6 +6,7 @@
 
 import { startApp, type App } from "./app"
 import type { PiApi, PiContext } from "./host"
+import { MOVE_COMMAND } from "./workspace"
 
 /** The app, kept for the whole process: each session that starts takes it over. */
 const APP = Symbol.for("speedy-code.pi.app")
@@ -31,4 +32,9 @@ export default function speedyCode(pi: PiApi): void {
   pi.on("message_end", (event: never) => held[APP]?.heard((event as { message?: unknown }).message))
   pi.on("agent_start", () => held[APP]?.started())
   pi.on("agent_settled", () => held[APP]?.settled())
+  // 📍 runs it: a session of another folder takes the window through a call Pi gives a command alone.
+  pi.registerCommand?.(MOVE_COMMAND, {
+    description: "speedy-code: pasa a trabajar en otra carpeta",
+    handler: async (args, ctx) => held[APP]?.move(args, ctx),
+  })
 }

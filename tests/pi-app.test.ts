@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test"
+import { mkdirSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { cells } from "../src/footer"
-import type { PiApi, PiComponent, PiContext, PiTui } from "../pi/host"
+import type { PiApi, PiCommandContext, PiComponent, PiContext, PiOverlayOptions, PiTui } from "../pi/host"
 import { plainOf } from "../pi/paint"
 import { startApp } from "../pi/app"
 import { DATA_ROOT } from "../pi/store"
@@ -23,9 +24,13 @@ interface OpenMenu {
 const KEYS: Record<string, string> = { "tui.select.cancel": "\x1b", "tui.select.up": "\x1b[A", "tui.select.down": "\x1b[B", "tui.select.confirm": "\r" }
 
 /** Pi as the app uses it, a session's worth: what it shows is kept to be looked at. */
-function session() {
+function session(model: { id: string; provider?: string; contextWindow?: number } = { id: "model-x", contextWindow: 200000 }) {
   const at = {
     said: [] as string[],
+    /** What was laid over the screen: a menu's name shown, the explorer's panel. */
+    layers: [] as PiOverlayOptions[],
+    model,
+    keysAsked: [] as string[],
     editor: "",
     widget: undefined as ((tui: PiTui, theme: unknown) => PiComponent) | undefined,
     menus: [] as OpenMenu[],
@@ -36,14 +41,20 @@ function session() {
   const tui = {
     terminal: { columns: 200, rows: 40 },
     requestRender() {},
-    showOverlay: () => handle(() => undefined),
+    showOverlay: (_component: PiComponent, options: PiOverlayOptions = {}) => {
+      at.layers.push(options)
+      return handle(() => undefined)
+    },
     inputListeners: at.listeners,
   } as unknown as PiTui
   const ctx = {
     mode: "tui",
     cwd: home,
-    model: { id: "model-x", contextWindow: 200000 },
-    sessionManager: { getBranch: () => [] },
+    get model() {
+      return at.model
+    },
+    modelRegistry: { getApiKeyForProvider: async (provider: string) => (at.keysAsked.push(provider), "the-key") },
+    sessionManager: { getBranch: () => [], getSessionFile: () => undefined, getSessionDir: () => join(home, "sessions") },
     isIdle: () => true,
     shutdown() {},
     compact() {},
@@ -82,6 +93,8 @@ function bar(one: ReturnType<typeof session>) {
   const plain = plainOf(lines[row] as string)
   return {
     plain,
+    /** The status line over the controls. */
+    status: lines.length > 1 ? plainOf(lines[0] as string) : "",
     click(label: string): void {
       const x = cells(plain.slice(0, plain.indexOf(label))) + 1
       expect(plain).toContain(label)
@@ -91,6 +104,12 @@ function bar(one: ReturnType<typeof session>) {
 }
 
 const NO_GIT = async () => ({ code: 1, stdout: "", stderr: "" })
+/** What is not waited for (a folder read, an answer asked) has come. */
+const settle = (): Promise<void> => new Promise((done) => setTimeout(done, 80))
+/** Waits for what takes the machine a while (a folder read): until it is so, or two seconds went by. */
+async function until(isSo: () => boolean): Promise<void> {
+  for (let waited = 0; !isSo() && waited < 2000; waited += 20) await new Promise((done) => setTimeout(done, 20))
+}
 const press = (x: number, y: number): string => `\x1b[<0;${x + 1};${y + 1}M`
 
 describe("speedy's app in Pi, a session after another", () => {
@@ -159,6 +178,61 @@ describe("speedy's app in Pi, a session after another", () => {
       app.stop()
       expect(second.at.widget).toBeUndefined()
       expect(second.at.listeners.size).toBe(0)
+    } finally {
+      app.stop()
+    }
+  })
+
+  test.skipIf(!isOwnHome)("the explorer is open with each session's screen, once per session", async () => {
+    const first = session()
+    const app = startApp(first.pi, first.ctx, { python: join(home, "no-python"), git: NO_GIT })
+    const panels = (one: ReturnType<typeof session>): number => one.at.layers.filter((layer) => layer.anchor === "top-right").length
+    try {
+      // Pi draws the bar: the session's screen is up.
+      bar(first)
+      await until(() => panels(first) > 0)
+      expect(panels(first)).toBe(1)
+      // Drawn again, the bar opens no second panel.
+      bar(first)
+      await settle()
+      await settle()
+      expect(panels(first)).toBe(1)
+
+      const second = session()
+      app.bind(second.pi, second.ctx)
+      bar(second)
+      await until(() => panels(second) > 0)
+      expect(panels(second)).toBe(1)
+    } finally {
+      app.stop()
+    }
+  })
+
+  test.skipIf(!isOwnHome)("the command that moves the window: a session of the folder written after it takes the window; no folder, or the one worked in, is said", async () => {
+    const one = session()
+    const did: string[] = []
+    const other = join(home, "otra carpeta")
+    mkdirSync(other, { recursive: true })
+    const app = startApp(one.pi, one.ctx, {
+      python: join(home, "no-python"),
+      git: NO_GIT,
+      sessions: { fresh: async (folder) => (did.push(`fresh ${folder}`), join(home, "fresh.jsonl")), copy: async (from, folder) => (did.push(`copy ${from} ${folder}`), join(home, "copy.jsonl")) },
+    })
+    const command = Object.assign(Object.create(one.ctx as object), { switchSession: async (file: string) => (did.push(`switch ${file}`), { cancelled: false }) }) as PiCommandContext
+    try {
+      await app.move("", command)
+      expect(one.at.said.at(-1)).toBe("speedy: decime la carpeta: /speedy-carpeta <carpeta>")
+      await app.move(home, command)
+      expect(one.at.said.at(-1)).toMatch(/^speedy: la sesión ya trabaja en /)
+      expect(did).toEqual([])
+
+      await app.move(`"${other}"`, command)
+      expect(did).toEqual([`fresh ${other}`, `switch ${join(home, "fresh.jsonl")}`])
+
+      // What is not a folder is said, and nothing is switched.
+      await app.move(join(home, "no-such-folder"), command)
+      expect(one.at.said.at(-1)).toContain("no es una carpeta")
+      expect(did.length).toBe(2)
     } finally {
       app.stop()
     }

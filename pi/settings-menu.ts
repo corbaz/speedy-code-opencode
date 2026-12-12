@@ -27,27 +27,8 @@ export const PI_SETUP_STEPS: ReadonlyArray<readonly [string, string]> = SETUP_ST
   step[0] === "sidebar" ? (["pi", "speedy-code en Pi y Gentle Shell"] as const) : step,
 )
 
-/**
- * The status line's parts Pi can fill. The plan's windows (5 hours, the week, the month) are told by no call of
- * Pi's, so its line never has them, and ⚙ offers neither their place nor their colors.
- */
-export const isPiPart = (key: BarPart): boolean => key !== "five_hour" && key !== "seven_day" && key !== "monthly"
-const PI_LEVELS = LEVEL_KEYS.filter((key) => !key.startsWith("limit"))
-/** A part's name in ⚙: the line opens with Pi's version, not OpenCode's. */
-const partName = (key: BarPart): string => (key === "core" ? "Versión de Pi" : (BAR_PARTS.find(([part]) => part === key)?.[1] ?? key))
-
-/**
- * A part moved one place among the ones Pi shows: the ones it does not show keep their place in the saved
- * order (OpenCode's port reads the same shape), and are stepped over.
- */
-export function moveShown(order: readonly BarPart[], key: BarPart, delta: -1 | 1, move: (order: readonly BarPart[], key: BarPart, delta: -1 | 1) => BarPart[]): BarPart[] {
-  const placeOf = (list: readonly BarPart[]): number => list.filter(isPiPart).indexOf(key)
-  const target = placeOf(order) + delta
-  let moved = [...order]
-  if (placeOf(order) < 0 || target < 0 || target >= order.filter(isPiPart).length) return moved
-  for (let step = 0; step < order.length && placeOf(moved) !== target; step++) moved = move(moved, key, delta)
-  return moved
-}
+/** A part's name in ⚙: the line opens with the program's own version (Pi's, Gentle Shell's), not OpenCode's. */
+const partName = (key: BarPart, hostName: string): string => (key === "core" ? `Versión de ${hostName}` : (BAR_PARTS.find(([part]) => part === key)?.[1] ?? key))
 
 export interface SettingsMenuInput {
   readonly tab: SettingsTab
@@ -167,11 +148,11 @@ function setupRows(input: SettingsMenuInput, inside: number, isNarrow: boolean):
 
 function tablesRows(input: SettingsMenuInput, inside: number, isNarrow: boolean): Row[] {
   const levels = input.settings.barLevels
-  const order = input.settings.barOrder.filter(isPiPart)
+  const order = input.settings.barOrder
   const nameWidth = Math.min(26, Math.max(10, inside - 12))
   const isSide = !isNarrow && inside >= 38 + 12 + 4 + 3 + nameWidth + 1 + 7
   const reset = button(" Restaurar los valores por defecto ", "#4dabf7", () => input.on.resetBar())
-  const colors = PI_LEVELS.map((key): Row => {
+  const colors = LEVEL_KEYS.map((key): Row => {
     const color = LEVEL_COLORS[key]
     const [label, note] = LEVEL_LABELS[key]
     const text = isNarrow ? label.replace(" usado", "").replace(" desde", "") : label
@@ -191,7 +172,7 @@ function tablesRows(input: SettingsMenuInput, inside: number, isNarrow: boolean)
     return {
       spans: [
         { text: `${`${index + 1}`.padStart(2)} `, color: PRIORITY_COLOR, bold: true },
-        { text: `${pad(partName(key), nameWidth)} `, color: TEXT },
+        { text: `${pad(partName(key, input.hostName), nameWidth)} `, color: TEXT },
         arrow(" ▲ ", -1, index > 0),
         { text: " " },
         arrow(" ▼ ", 1, index < order.length - 1),

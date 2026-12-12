@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 
 import { cells } from "../src/footer"
 import { DEFAULT_SETTINGS, cloneSettings, movePart } from "../src/settings"
-import { PI_SETUP_STEPS, beside, moveShown, settingsMenu, socialsMenu, wrapItems, type SettingsMenuInput } from "../pi/settings-menu"
+import { PI_SETUP_STEPS, beside, settingsMenu, socialsMenu, wrapItems, type SettingsMenuInput } from "../pi/settings-menu"
 
 const line = (row: { spans: readonly { text: string }[] }) => row.spans.map((span) => span.text).join("")
 
@@ -87,21 +87,25 @@ describe("the settings menu", () => {
     expect(rows.find((row) => line(row).includes(" 1 "))?.spans.find((span) => span.text === " ▲ ")?.action).toBeUndefined()
   })
 
-  test("the plan's windows, which Pi cannot know, have no place and no colors; the line's first part is Pi's version", () => {
+  test("the plan's windows have their place and their colors, as in OpenCode; the line's first part is the program's version", () => {
     const text = settingsMenu(() => input()).build(160).map(line).join("\n")
-    expect(text).not.toMatch(/Límite/)
+    for (const name of ["Límite de 5 horas", "Límite semanal", "Límite mensual"]) expect(text).toContain(name)
+    expect(text).toContain("Límite usado · amarillo desde")
     expect(text).toContain("Versión de Pi")
     expect(text).not.toContain("OpenCode")
     expect(text).toContain("Contexto usado · rojo desde")
+    const inGentle = settingsMenu(() => input({ hostName: "Gentle Shell" })).build(160).map(line).join("\n")
+    expect(inGentle).toContain("Versión de Gentle Shell")
+    expect(inGentle).not.toContain("Versión de Pi")
   })
 
-  test("a part moves one place among the ones shown, stepping over the plan's windows, which keep their place", () => {
-    const order = ["core", "app", "five_hour", "seven_day", "monthly", "context", "time", "tokens"] as const
-    expect(moveShown(order, "context", -1, movePart)).toEqual(["core", "context", "app", "five_hour", "seven_day", "monthly", "time", "tokens"])
-    expect(moveShown(order, "app", 1, movePart)).toEqual(["core", "five_hour", "seven_day", "monthly", "context", "app", "time", "tokens"])
-    expect(moveShown(order, "core", -1, movePart)).toEqual([...order])
-    expect(moveShown(order, "tokens", 1, movePart)).toEqual([...order])
-    expect(moveShown(order, "monthly", 1, movePart)).toEqual([...order])
+  test("every part of the line has its row in the priorities, in the saved order, and its arrows move that part", () => {
+    const said: string[] = []
+    const rows = settingsMenu(() => input({}, said)).build(160)
+    const order = DEFAULT_SETTINGS.barOrder
+    for (let place = 1; place <= order.length; place++) expect(rows.some((row) => new RegExp(`(^|\\s)${place} \\S`).test(line(row)))).toBe(true)
+    rows.find((row) => line(row).includes("Límite semanal"))?.spans.find((span) => span.text === " ▼ ")?.action?.()
+    expect(said).toEqual(["move seven_day 1"])
   })
 
   test("no row is wider than the menu, wide or narrow, on any tab", () => {

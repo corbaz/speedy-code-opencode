@@ -22,7 +22,7 @@ import { parseMics, parseVoices } from "../src/voices"
 import { aside, oneAtATime } from "./aside"
 import { pythonPath } from "./env"
 import { createLines } from "./lines"
-import { moveShown, settingsMenu, socialsMenu, type SettingsTab, type SetupCheck } from "./settings-menu"
+import { settingsMenu, socialsMenu, type SettingsTab, type SetupCheck } from "./settings-menu"
 import type { MenuSpec } from "./menu"
 import type { Shell } from "./shell"
 
@@ -480,7 +480,7 @@ export function createConfig(shell: Shell, host: ConfigHost): Config {
       toggleLabels: () => shell.update((draft) => void (draft.labels = !draft.labels)),
       setFont,
       adjustLevel: (key, delta) => shell.update((draft) => void (draft.barLevels = adjustLevel(draft.barLevels, key, delta))),
-      movePart: (key, delta) => shell.update((draft) => void (draft.barOrder = moveShown(draft.barOrder, key, delta, movePart))),
+      movePart: (key, delta) => shell.update((draft) => void (draft.barOrder = movePart(draft.barOrder, key, delta))),
       resetBar: () => shell.update((draft) => void Object.assign(draft, resetSettings(cloneSettings(draft)))),
       editSocial: (key) => aside(editSocial(key), failed),
       addAccount: (id) => aside(addAccount(id), failed),

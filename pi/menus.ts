@@ -46,6 +46,36 @@ export function effortMenu(input: { current: string; pick: (level: string) => vo
   }
 }
 
+// ---- 📍: a folder to work in
+
+const NEW_CHAT_COLOR = "#51cf66"
+const KEEP_COLOR = "#74c0fc"
+
+/** A folder's last part: what the menu is named after. */
+const lastPart = (folder: string): string => folder.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || folder
+
+/**
+ * 📍 on a folder of the explorer: the window's work goes there, in a new chat or with this conversation, as
+ * OpenCode's menu offers. Pi keeps a session in the folder it was made in, so this one goes on there in a copy.
+ */
+export function workMenu(input: { folder: string; pick: (kind: "new" | "keep") => void }): MenuSpec {
+  const said = (text: string, width: number, kind: "new" | "keep"): Row[] =>
+    wrapped(text, width - 4).map((line): Row => ({ spans: [{ text: `    ${line}`, color: MUTED }], action: () => input.pick(kind) }))
+  return {
+    key: "work",
+    title: `Trabajar en ${lastPart(input.folder)}`,
+    color: NEW_CHAT_COLOR,
+    build: (width) => [
+      { spans: [{ text: cut(input.folder, width), color: TEXT }] },
+      { spans: [{ text: "" }] },
+      choice("Nuevo Chat", NEW_CHAT_COLOR, false, () => input.pick("new")),
+      ...said("Una sesión nueva en esa carpeta.", width, "new"),
+      choice("Seguir esta", KEEP_COLOR, false, () => input.pick("keep")),
+      ...said("Esta conversación sigue ahí, en una copia: la de esta carpeta queda como está.", width, "keep"),
+    ],
+  }
+}
+
 // ---- Foco
 
 /**

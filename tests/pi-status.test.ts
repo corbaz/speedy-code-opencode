@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { join } from "node:path"
 
-import { lastUsage, linkAt, piVersion, startedAt, statusView, usageOf } from "../pi/status"
+import { GENTLE_NOTES, PI_NOTES, gentleVersion, hostLine, lastUsage, linkAt, piVersion, startedAt, statusView, usageOf } from "../pi/status"
 import { plainOf } from "../pi/paint"
 
 describe("what Pi's session tells the status line", () => {
@@ -73,5 +73,30 @@ describe("the status line drawn", () => {
         throw new Error("gone")
       }),
     ).toBe("")
+  })
+})
+
+describe("the program the line opens with", () => {
+  const home = "C:\\Users\\ana\\.gentle-shell\\agent"
+  const config = JSON.stringify({ provisioned: { [home]: { gentleAi: "5.3.0", gentlePi: "5.3.1", at: "2026-12-11T16:57:58.721Z" } } })
+  // The file system finds the file whatever the case it is asked with, as Windows' and macOS' do.
+  const read = (path: string) => (path.replace(/\\/g, "/").toLowerCase() === "c:/users/ana/.gentle-shell/config.json" ? config : undefined)
+
+  test("Gentle Shell's version is the one it set its home up with, whatever the case and slashes its home is named with", () => {
+    expect(gentleVersion(home, read)).toBe("5.3.1")
+    expect(gentleVersion("c:/users/ana/.gentle-shell/agent/", read)).toBe("5.3.1")
+  })
+
+  test("with no home told, no file, a file that is not JSON or another home in it, there is no version", () => {
+    expect(gentleVersion(undefined, read)).toBe("")
+    expect(gentleVersion(home, () => undefined)).toBe("")
+    expect(gentleVersion(home, () => "{ not json")).toBe("")
+    expect(gentleVersion("C:\\Users\\otra\\.gentle-shell\\agent", () => config)).toBe("")
+    expect(gentleVersion(home, () => JSON.stringify({ provisioned: { [home]: { gentlePi: 5 } } }))).toBe("")
+  })
+
+  test("in Gentle Shell the line opens with Gentle Shell's name, version and notes; in Pi, with Pi's", () => {
+    expect(hostLine({ GENTLE_PI_AGENT_HOME: home }, () => "1.10.0", () => "5.3.1")).toEqual({ name: "gentle-shell", version: "5.3.1", notes: GENTLE_NOTES })
+    expect(hostLine({}, () => "1.10.0", () => "5.3.1")).toEqual({ name: "pi", version: "1.10.0", notes: PI_NOTES })
   })
 })

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { PANEL_WIDTH, panelWidth, promptTop, workInCommand } from "../pi/explorer"
+import { PANEL_WIDTH, panelWidth, promptTop } from "../pi/explorer"
 
 const RULE = "\x1b[38;5;240m" + "─".repeat(60) + "\x1b[0m"
 
@@ -38,15 +38,5 @@ describe("where the explorer's panel stands in Pi", () => {
     expect(promptTop(lines, 34)).toBe(31)
     const lone = [RULE, ...Array.from({ length: 30 }, () => "texto"), RULE, "status"]
     expect(promptTop(lone, 32)).toBe(32)
-  })
-
-  test("the command 📍 copies takes the folder as it is named: nothing in its name is run by the shell", () => {
-    expect(workInCommand("darwin", "/Users/ana/mis docs", "pi")).toBe("cd '/Users/ana/mis docs' && pi")
-    expect(workInCommand("linux", "/tmp/it's $(touch x) `y` \"z\"", "pi")).toBe("cd '/tmp/it'\\''s $(touch x) `y` \"z\"' && pi")
-    expect(workInCommand("win32", "C:/Users/ana/mis docs", "gentle-shell")).toBe("cd 'C:\\Users\\ana\\mis docs'; gentle-shell")
-    expect(workInCommand("win32", "C:/a/it's $(x)", "pi")).toBe("cd 'C:\\a\\it''s $(x)'; pi")
-    // PowerShell ends a single-quoted text at a typographic quote too (‘ ’ ‚ ‛): each is doubled, as ' is.
-    expect(workInCommand("win32", "C:/a/d’; calc; ‘b ‚c ‛d", "pi")).toBe("cd 'C:\\a\\d’’; calc; ‘‘b ‚‚c ‛‛d'; pi")
-    expect(workInCommand("darwin", "/a/d’; calc; ‘b", "pi")).toBe("cd '/a/d’; calc; ‘b' && pi")
   })
 })

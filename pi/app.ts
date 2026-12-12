@@ -4,9 +4,9 @@
  */
 
 import { execFile } from "node:child_process"
-import { appendFileSync } from "node:fs"
+import { appendFileSync, rmSync, statSync } from "node:fs"
 import { homedir } from "node:os"
-import { sep } from "node:path"
+import { resolve, sep } from "node:path"
 
 import { LABEL_FILL, LABEL_TEXT, cells, folderLabel, footerControls, type FooterControl, type SpeechState } from "../src/footer"
 import { iconText } from "../src/icons"
@@ -19,9 +19,9 @@ import { answerText } from "./answer"
 import { aside } from "./aside"
 import type { Git } from "../src/update"
 import { MODE_COMMAND, MODE_ID, MORE_ID, PLAIN_COLOR, asksModes, barView, controlAt, hitAt, hasModes, piControls, type BarView } from "./bar"
-import type { PiApi, PiComponent, PiContext, PiKeybindings, PiOverlayHandle, PiTui } from "./host"
+import type { PiApi, PiCommandContext, PiComponent, PiContext, PiKeybindings, PiOverlayHandle, PiTui } from "./host"
 import { MUTED, MenuView, TEXT, type MenuSpec, type Row } from "./menu"
-import { effortMenu, focusMenu } from "./menus"
+import { effortMenu, focusMenu, workMenu } from "./menus"
 import { BOLD, RESET, ansi } from "./paint"
 import { isEscape, typedText } from "./keys"
 import { isOutside, pointersOf } from "./pointer"
@@ -36,18 +36,21 @@ import { createCopies } from "./copies"
 import { createConfig, reloader } from "./config"
 import { createDrafts, createKeptNotice, type Notice } from "./draft"
 import { createExplorerPart, promptTop } from "./explorer"
-import { PI_NOTES, lastUsage, linkAt, piVersion, startedAt, statusView, usageOf, type StatusView, type Usage } from "./status"
+import { MOVE_COMMAND, folderName, moveRequest, moveSession, piSessions, sameFolder, type MoveRequest, type Sessions } from "./workspace"
+import { hostLine, lastUsage, linkAt, startedAt, statusView, usageOf, type HostLine, type StatusView, type Usage } from "./status"
 
 /** How long a control stays green after its click. */
 const FLASH_MS = 1000
 /** How long a control's name stays up where the pointer cannot be followed off the bar. */
 const TIP_MS = 3000
+/** How long a folder picked with 📍 waits for the command that moves the window there. */
+const MOVE_WAIT_MS = 10000
 /** The widget's name among Pi's. */
 const WIDGET = "speedy-code"
 /** The rows Pi keeps under the bar (its own footer) when the bar's row was never told by the pointer. */
 const ROWS_UNDER_BAR = 2
-/** Pi's version, as its package says it: it opens the status line. */
-const PI_VERSION = piVersion()
+/** The program speedy runs in, as the status line opens: Pi with its version, or Gentle Shell with its own. */
+const HOST = hostLine()
 
 /** What happens, written to the file SPEEDY_PI_DEBUG names: nothing is written without it. */
 const debug = (what: string): void => {
@@ -112,6 +115,8 @@ export interface App {
   settled(): void
   /** The model or the thinking level changed: the bar says the new one. */
   refresh(): void
+  /** The command that moves the window's work: to the folder 📍 left waiting, else to the one written after it. */
+  move(typed: string, command: PiCommandContext): Promise<void>
 }
 
 /** What the app takes from the machine, where a run must not: a test starts no engine and asks no network. */
@@ -120,6 +125,10 @@ export interface AppDeps {
   readonly python?: string
   /** git in speedy's clone, as the update asks it; the machine's unless given. */
   readonly git?: Git
+  /** The sessions a move to another folder writes; Pi's own keeper of them unless given. */
+  readonly sessions?: Sessions
+  /** The program speedy runs in, as the status line names it; the one found running unless given. */
+  readonly host?: HostLine
 }
 
 /**
@@ -130,6 +139,7 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext, deps: AppDeps = {}
   // Pi as the session now running gives it: the ones of a session gone throw when used.
   let pi = firstPi
   let ctx = firstCtx
+  const host = deps.host ?? HOST
   /** False between a session going and the next one coming: nothing of Pi's is touched then. */
   let isBound = true
   /** Runs what touches Pi's session; with none, or one just gone, gives `otherwise`. */
@@ -212,8 +222,8 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext, deps: AppDeps = {}
         cwd: withPi(() => ctx.cwd, process.cwd()),
         home: homedir(),
         branch,
-        version: PI_VERSION,
-        host: { name: "pi", notes: PI_NOTES },
+        version: host.version,
+        host: { name: host.name, notes: host.notes },
         app: config.version(),
         update: config.behind() > 0,
         durationMs: Date.now() - startedMs,
@@ -515,7 +525,24 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext, deps: AppDeps = {}
   const viewers = createViewers(shell, (state) => onPopupState(state))
   const voice = createVoice(shell, viewers, { set: (listener) => void (onPopupState = listener) })
   const ear = createEar(shell, voice)
-  const explorer = createExplorerPart(shell, viewers, { name: appName(), command: process.env.GENTLE_PI_AGENT_HOME ? "gentle-shell" : "pi" })
+  /** The folder 📍 was pressed on and what was picked for it, until the command that moves the window takes it. */
+  let waitingMove: (MoveRequest & { at: number }) | undefined
+  /** 📍 on a folder of the explorer: the window's work goes there, unless the session already works there. */
+  const workIn = (path: string): void => {
+    const folder = process.platform === "win32" ? path.replace(/\//g, "\\") : path
+    if (sameFolder(folder, withPi(() => ctx.cwd, ""), process.platform)) return say(`la sesión ya trabaja en ${folderName(folder)}.`)
+    openMenu(
+      workMenu({
+        folder,
+        pick: (kind) => {
+          waitingMove = { folder, kind, at: Date.now() }
+          // Pi gives the call that puts another session in the window to a command alone: it is run as typed.
+          hostCommand(`/${MOVE_COMMAND}`, true)
+        },
+      }),
+    )
+  }
+  const explorer = createExplorerPart(shell, viewers, workIn)
   // What is known of a file, in a dialog over the popups: the explorer's own.
   const copies = createCopies(shell, viewers, (path) => explorer.info(path))
   const config = createConfig(shell, {
@@ -641,10 +668,15 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext, deps: AppDeps = {}
 
   const mountBar = (): void => void ctx.ui.setWidget(
     WIDGET,
-    (host) => {
-      tui = host
+    (screen) => {
+      tui = screen
       unwatch?.()
-      unwatch = watchPointer(host, onPointers)
+      unwatch = watchPointer(screen, onPointers)
+      // The session's screen is up: the explorer opens on it, once per session.
+      if (isExplorerDue) {
+        isExplorerDue = false
+        explorer.bind()
+      }
       debug(`widget up, pointer watched: ${unwatch !== undefined}`)
       return {
         render(width) {
@@ -658,7 +690,7 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext, deps: AppDeps = {}
           // The status line, where it is drawn, is the widget's first row: the controls are the one under it.
           const controlsY = status ? 1 : 0
           barRow = event.screenY - event.y + controlsY
-          barRows = host.terminal.rows
+          barRows = screen.terminal.rows
           barColumn = event.screenX - event.x
           if (!view) return undefined
           if (event.y !== controlsY) {
@@ -721,7 +753,10 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext, deps: AppDeps = {}
     },
     now: Date.now,
   })
+  /** A session started and its explorer is not up yet: it opens with the session's screen. */
+  let isExplorerDue = false
   const start = (): void => {
+    isExplorerDue = true
     // The conversation is drawn as Foco was last chosen: Pi itself starts every session with the tools folded.
     modes = undefined
     modesFrom = Date.now()
@@ -749,7 +784,6 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext, deps: AppDeps = {}
       branch = ""
       answer = ""
       start()
-      explorer.bind()
     },
     unbind,
     stop() {
@@ -777,6 +811,33 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext, deps: AppDeps = {}
       readSession()
       redraw()
       voice.settled()
+    },
+    async move(typed, command) {
+      const waiting = waitingMove && Date.now() - waitingMove.at <= MOVE_WAIT_MS ? waitingMove : undefined
+      waitingMove = undefined
+      const asked = moveRequest(waiting, typed)
+      if (!asked) return say(`decime la carpeta: /${MOVE_COMMAND} <carpeta>`, "warning")
+      const folder = resolve(command.cwd, asked.folder)
+      if (sameFolder(folder, command.cwd, process.platform)) return say(`la sesión ya trabaja en ${folderName(folder)}.`)
+      const isKind = (path: string, kind: "isDirectory" | "isFile"): boolean => {
+        try {
+          return statSync(path)[kind]()
+        } catch {
+          return false
+        }
+      }
+      const problem = await moveSession({
+        folder,
+        kind: asked.kind,
+        current: command.sessionManager.getSessionFile?.(),
+        isFolder: (path) => isKind(path, "isDirectory"),
+        isFile: (path) => isKind(path, "isFile"),
+        sessions: deps.sessions ?? piSessions({ cwd: command.cwd, sessionDir: command.sessionManager.getSessionDir?.() }),
+        switchTo: (file) => command.switchSession(file),
+        remove: (file) => rmSync(file, { force: true }),
+      })
+      // Moved, the session that comes says so itself (its folder is on the bar); what went wrong is said here.
+      if (problem) say(problem, "error")
     },
   }
 }

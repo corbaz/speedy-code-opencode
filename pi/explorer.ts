@@ -65,23 +65,14 @@ export interface ExplorerPart {
   pointerAt(x: number, y: number): void
   /** Escape, with a row's menu open: it closes; whether there was one. */
   closeMenu(): boolean
-  /** The session is going: the panel goes with its screen; `bind` brings it back in the next one. */
+  /** The session is going: the panel goes with its screen. */
   unbind(): void
+  /** A session's screen is up: the panel is open on that session's folder. */
   bind(): void
   stop(): void
 }
 
-/**
- * The line 📍 copies: go to a folder and open the host there. The folder is taken as it is named: between
- * single quotes nothing in it (`$( )`, a backtick, a quote) is run by the shell it is pasted into. PowerShell
- * ends such a text at a typographic quote too (‘ ’ ‚ ‛), so each of those is doubled as `'` is.
- */
-export function workInCommand(platform: NodeJS.Platform, path: string, hostCommand: string): string {
-  if (platform === "win32") return `cd '${path.replace(/\//g, "\\").replace(/['\u2018\u2019\u201a\u201b]/g, "$&$&")}'; ${hostCommand}`
-  return `cd '${path.replace(/'/g, "'\\''")}' && ${hostCommand}`
-}
-
-export function createExplorerPart(shell: Shell, viewers: Viewers, host: { name: string; command: string }): ExplorerPart {
+export function createExplorerPart(shell: Shell, viewers: Viewers, workIn: (folder: string) => void): ExplorerPart {
   let state: ExplorerState | undefined
   let handle: PiOverlayHandle | undefined
   let isOpen = false
@@ -114,13 +105,6 @@ export function createExplorerPart(shell: Shell, viewers: Viewers, host: { name:
 
   const failed = (message: string): void => shell.say(message, "error")
 
-  /** 📍 on a folder. Pi works in the folder it was opened in, for the whole session: it says so, and how to go there. */
-  const workIn = async (path: string): Promise<void> => {
-    const command = workInCommand(shell.engine.platform, path, host.command)
-    const isCopied = await writeClipboard(command)
-    shell.say(`${host.name} trabaja en la carpeta donde se abrió. ${isCopied ? "Copié el comando para abrirlo ahí" : "Para abrirlo ahí"}: ${command}`)
-  }
-
   const view = new ExplorerView({
     state: () => state ?? explorer.state(),
     icons: () => shell.settings().icons,
@@ -141,7 +125,7 @@ export function createExplorerPart(shell: Shell, viewers: Viewers, host: { name:
       else if (kind === "work") {
         explorer.dropClip()
         explorer.flash(`work:${path}`)
-        aside(workIn(path), failed)
+        workIn(path)
       } else aside(explorer.trash(path), failed)
     },
     collapse: () => explorer.collapse(),
@@ -261,8 +245,10 @@ export function createExplorerPart(shell: Shell, viewers: Viewers, host: { name:
     },
     unbind: hide,
     bind() {
-      if (!isOpen) return
-      // The folder the next session works in may be another: the tree is read for it.
+      // Open from the start and again on each session that comes (a new one, another one, one of another
+      // folder), on that session's folder: as OpenCode's.
+      isOpen = true
+      explorer.clearFilter()
       aside(explorer.open(slashed(shell.cwd())).then(show), failed)
     },
     stop() {

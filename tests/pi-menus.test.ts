@@ -5,7 +5,7 @@ import { EFFORT_TONES } from "../src/footer"
 import { answerText } from "../pi/answer"
 import { DEFAULT_PICKS } from "../src/settings"
 import type { Voice } from "../src/voices"
-import { EFFORT_LEVELS, copiedMenu, effortMenu, focusMenu, historyMenu, micMenu, textsMenu, voiceMenu, type VoiceMenuInput } from "../pi/menus"
+import { EFFORT_LEVELS, copiedMenu, effortMenu, focusMenu, historyMenu, micMenu, textsMenu, voiceMenu, workMenu, type VoiceMenuInput } from "../pi/menus"
 
 describe("the answer Pi's assistant ended", () => {
   test("is the text of its message, its blocks joined, its thinking and its tool calls left out", () => {
@@ -47,6 +47,31 @@ describe("the effort menu", () => {
     expect(levels[0]?.spans[0]?.text).toBe("○ ")
     levels[2]?.action?.()
     expect(picked).toEqual(["low"])
+  })
+})
+
+describe("the menu 📍 opens for a folder", () => {
+  test("names the folder, and offers a new chat there or this conversation there; a click says which", () => {
+    const picked: string[] = []
+    const menu = workMenu({ folder: "C:\\www\\alfajor", pick: (kind) => picked.push(kind) })
+    expect(menu.title).toBe("Trabajar en alfajor")
+    const rows = menu.build(70)
+    const text = rows.map((row) => row.spans.map((span) => span.text).join("")).join("\n")
+    expect(text).toContain("C:\\www\\alfajor")
+    const choices = rows.filter((row) => row.spans[1]?.bold)
+    expect(choices.map((row) => row.spans[1]?.text)).toEqual(["Nuevo Chat", "Seguir esta"])
+    choices[0]?.action?.()
+    choices[1]?.action?.()
+    expect(picked).toEqual(["new", "keep"])
+    // The line under a choice says what it does, and picks it too.
+    rows.find((row) => row.spans.some((span) => span.text.includes("copia")))?.action?.()
+    expect(picked).toEqual(["new", "keep", "keep"])
+  })
+
+  test("a folder of a Unix path is named by its last part, and no row is wider than the room", () => {
+    const menu = workMenu({ folder: "/Users/ana/mis docs/", pick: () => {} })
+    expect(menu.title).toBe("Trabajar en mis docs")
+    for (const row of menu.build(30)) expect(cells(row.spans.map((span) => span.text).join(""))).toBeLessThanOrEqual(30)
   })
 })
 

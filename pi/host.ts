@@ -102,14 +102,29 @@ export interface PiContext {
   readonly cwd: string
   readonly ui: PiUi
   readonly model?: PiModel
-  readonly sessionManager: { getBranch(): ReadonlyArray<{ readonly type?: string; readonly message?: unknown }> }
+  /** Pi's providers and what each is used with: the key of one, as Pi resolves it (its file, the environment). */
+  readonly modelRegistry?: { getApiKeyForProvider(provider: string): Promise<string | undefined> }
+  readonly sessionManager: {
+    getBranch(): ReadonlyArray<{ readonly type?: string; readonly message?: unknown }>
+    /** The session's file; none while nothing was said in it, or where Pi keeps none. */
+    getSessionFile?(): string | undefined
+    /** The folder the session's file is kept in. */
+    getSessionDir?(): string
+  }
   isIdle(): boolean
   shutdown(): void
   compact(options?: { onComplete?: () => void; onError?: (error: Error) => void }): void
 }
 
+/** Pi as a command of an extension gets it: what a session's own context has, and the calls that put another session in the window. */
+export interface PiCommandContext extends PiContext {
+  switchSession(sessionPath: string): Promise<{ cancelled: boolean }>
+}
+
 export interface PiApi {
   on(event: string, handler: (event: never, ctx: PiContext) => unknown): void
+  /** A slash command of the extension's own. */
+  registerCommand?(name: string, options: { description?: string; handler: (args: string, ctx: PiCommandContext) => Promise<void> }): void
   /** The slash commands this session has: Pi's own and its extensions'. */
   getCommands(): ReadonlyArray<{ readonly name: string }>
   getThinkingLevel(): string

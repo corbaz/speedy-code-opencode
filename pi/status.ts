@@ -1,17 +1,20 @@
 /**
  * The status line in Pi: the line OpenCode's port draws over its controls (src/statusline.ts), drawn over
- * speedy's bar from what Pi knows of the session. Pi's own footer stays where it is, under both.
+ * speedy's bar from what Pi knows of the session, and from what OpenCode Go tells of its plan's windows.
+ * Pi's own footer stays where it is, under both.
  */
 
 import { existsSync, readFileSync, realpathSync } from "node:fs"
 import { dirname, join } from "node:path"
 
 import { cells } from "../src/footer"
-import type { Run } from "../src/statusline"
+import type { Run, StatusLimit } from "../src/statusline"
 import { BOLD, RESET, ansi } from "./paint"
 
 /** Where a click on Pi's version goes: the notes of that version. */
 export const PI_NOTES = "https://github.com/earendil-works/pi/releases/tag/v"
+/** Where a click on Gentle Shell's version goes. */
+export const GENTLE_NOTES = "https://github.com/Gentleman-Programming/gentle-shell/releases/tag/v"
 
 /** What an assistant's message cost, as the session keeps it. */
 export interface Usage {
@@ -91,6 +94,47 @@ function readIfThere(path: string): string | undefined {
   } catch {
     return undefined
   }
+}
+
+/** A folder's name as two spellings of it compare: one kind of slash, none at its end, one case. */
+const folderKey = (path: string): string => path.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase()
+
+/**
+ * Gentle Shell's version. It starts Pi as a program of its own, so the script that runs is Pi's and says
+ * nothing of it: the version is the one Gentle Shell wrote down when it set its home up, in `config.json`
+ * beside that home (`provisioned[<home>].gentlePi`). Empty where it is not told.
+ */
+export function gentleVersion(agentHome: string | undefined = process.env.GENTLE_PI_AGENT_HOME, read: (path: string) => string | undefined = readIfThere): string {
+  if (!agentHome) return ""
+  try {
+    const config = JSON.parse(read(join(dirname(agentHome.replace(/[\\/]+$/, "")), "config.json")) ?? "") as { provisioned?: Record<string, { gentlePi?: unknown }> }
+    const home = Object.entries(config.provisioned ?? {}).find(([folder]) => folderKey(folder) === folderKey(agentHome))
+    const version = home?.[1]?.gentlePi
+    return typeof version === "string" ? version : ""
+  } catch {
+    // No file, or not Gentle Shell's: the line opens without a version.
+    return ""
+  }
+}
+
+/** Gentle Shell as the status line names it. */
+export const GENTLE_SHELL = "gentle-shell"
+
+/** The program the line opens with: its name before the version, the version, and where its notes are. */
+export interface HostLine {
+  readonly name: string
+  readonly version: string
+  readonly notes: string
+}
+
+/** Gentle Shell tells its Pi where its home is: there the line is Gentle Shell's; in plain Pi, Pi's. */
+export function hostLine(
+  env: Record<string, string | undefined> = process.env,
+  ofPi: () => string = piVersion,
+  ofGentle: (agentHome: string) => string = gentleVersion,
+): HostLine {
+  const gentleHome = env.GENTLE_PI_AGENT_HOME
+  return gentleHome ? { name: GENTLE_SHELL, version: ofGentle(gentleHome), notes: GENTLE_NOTES } : { name: "pi", version: ofPi(), notes: PI_NOTES }
 }
 
 /** A stretch of the line that a click opens: its cells, and where it goes. */
