@@ -142,4 +142,13 @@ describe("what an update left to say, across the reload that clears Pi's notices
     at.make().keep("")
     expect(at.slot.kept).toBeUndefined()
   })
+
+  test("a notice kept by an older speedy, as a plain text, is said as it is", () => {
+    const at = world()
+    at.slot.set("actualicé, pero no pude instalar los paquetes" as unknown as Notice)
+    at.make().sayKept()
+    at.waits.shift()?.()
+    expect(at.said).toEqual(["actualicé, pero no pude instalar los paquetes"])
+    expect(at.slot.kept).toBeUndefined()
+  })
 })

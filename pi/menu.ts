@@ -65,7 +65,8 @@ export class MenuView {
     this.icons = icons
     // Never wider than the window: Pi refuses a line longer than the room it gave.
     this.width = Math.max(1, Math.min(columns, Math.max(MENU_LEAST, this.spec.wide ? columns : MENU_WIDTH)))
-    this.rows = this.spec.build(this.width - 4).slice(0, Math.max(1, most - 2))
+    // Rows are built for the least width at least: narrower, they are cut as they are drawn.
+    this.rows = this.spec.build(Math.max(MENU_LEAST, this.width) - 4).slice(0, Math.max(1, most - 2))
     if (this.selected !== undefined && this.rows[this.selected]?.action === undefined) this.selected = undefined
   }
 

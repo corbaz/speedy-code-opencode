@@ -69,6 +69,15 @@ export type KeptNotice = {
 }
 
 /**
+ * What the slot holds, as a notice: the speedy an update replaces may have kept it as a plain text (the reload
+ * that brings this one in), which is a notice of now.
+ */
+function whole(kept: Notice | string | undefined, now: number): Notice | undefined {
+  if (!kept) return undefined
+  return typeof kept === "string" ? { text: kept, at: now } : kept
+}
+
+/**
  * What an update left to say (why it was not taken, packages that could not be installed), across the reload
  * that follows it: Pi clears what was said as it loads its extensions again, so it is said once more by the
  * app that starts then. The slot outlives the app, as the draft's does.
@@ -85,11 +94,11 @@ export function createKeptNotice(input: {
       input.slot.set(problem ? { text: problem, at: input.now() } : undefined)
     },
     sayKept() {
-      const kept = input.slot.get()
+      const kept = whole(input.slot.get(), input.now())
       if (!kept) return
       if (input.now() - kept.at > NOTICE_FRESH_MS) return input.slot.set(undefined)
       input.later(() => {
-        const notice = input.slot.get()
+        const notice = whole(input.slot.get(), input.now())
         // Stopped before it was said (a second reload): it stays kept, for the app that starts next.
         if (!notice || !input.isLive()) return
         input.slot.set(undefined)

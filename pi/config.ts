@@ -6,7 +6,7 @@
  * lives in that clone, so Pi installs, repairs and removes that same one, and no model is kept twice.
  */
 
-import { execFile, spawn } from "node:child_process"
+import { execFile, spawn, type ChildProcess } from "node:child_process"
 import { readFile, readdir } from "node:fs/promises"
 import { homedir } from "node:os"
 import { join, sep } from "node:path"
@@ -150,6 +150,32 @@ export function installerProblem(code: number | null, lastWords: string): string
   return `el instalador terminó con un error (${code})${lastWords ? `: ${lastWords}` : ""}`
 }
 
+/**
+ * Reads an installer as it runs: each whole line of its steps, and, once all it said has come (its close: its
+ * exit may come while its pipes still hold what it said last), how it ended and its last words of error.
+ */
+export function readInstaller(
+  child: Pick<ChildProcess, "stdout" | "stderr" | "on">,
+  onStep: (line: string) => void,
+  onEnd: (code: number | null, lastWords: string) => void,
+): void {
+  const steps = createLines(onStep)
+  child.stdout?.setEncoding("utf8")
+  child.stdout?.on("data", (chunk: string) => steps.push(chunk))
+  let lastWords = ""
+  const errors = createLines((line) => {
+    if (line.trim()) lastWords = line.trim()
+  })
+  child.stderr?.setEncoding("utf8")
+  child.stderr?.on("data", (chunk: string) => errors.push(chunk))
+  child.on("close", (code: number | null) => {
+    // Its last step, said with no line end after it, is a step too.
+    steps.end()
+    errors.end()
+    onEnd(code, lastWords)
+  })
+}
+
 /** How long what a button did stays under the open tab. */
 const NOTE_MS = 6000
 /** How long a first press on Desinstalar waits for the second. */
@@ -261,36 +287,27 @@ export function createConfig(shell: Shell, host: ConfigHost): Config {
       const env = what === "lean" ? { ...process.env, SPEEDY_NO_DICTATION: "1" } : process.env
       const child = spawn(argv[0] as string, argv.slice(1), { stdio: ["ignore", "pipe", "pipe"], windowsHide: true, env })
       installer = child
-      const steps = createLines((line) => {
-        const read = setupLine(line)
-        if (read.kind === "check") setCheck(read.name, read.check)
-        else if (read.kind === "info") {
-          setupLog = [...setupLog, read.text].slice(-6)
-          shell.redraw()
-        }
-      })
-      child.stdout?.setEncoding("utf8")
-      child.stdout?.on("data", (chunk: string) => steps.push(chunk))
-      // What it says of its errors: the last line is the reason given when it ends badly.
-      let lastWords = ""
-      const errors = createLines((line) => {
-        if (line.trim()) lastWords = line.trim()
-      })
-      child.stderr?.setEncoding("utf8")
-      child.stderr?.on("data", (chunk: string) => errors.push(chunk))
+      readInstaller(
+        child,
+        (line) => {
+          const read = setupLine(line)
+          if (read.kind === "check") setCheck(read.name, read.check)
+          else if (read.kind === "info") {
+            setupLog = [...setupLog, read.text].slice(-6)
+            shell.redraw()
+          }
+        },
+        (code, lastWords) => {
+          const problem = installerProblem(code, lastWords)
+          if (problem) tell(problem, "error")
+          // The installer made the Python the registration runs with; one that ended badly may have made it too.
+          if (what === "remove" || isStopped) finish()
+          else void register().then(finish, finish)
+        },
+      )
       child.on("error", (error) => {
         shell.say(`no pude correr el instalador: ${error.message}`, "error")
         finish()
-      })
-      child.on("exit", (code) => {
-        // Its last step, said with no line end after it, is a step too.
-        steps.end()
-        errors.end()
-        const problem = installerProblem(code, lastWords)
-        if (problem) tell(problem, "error")
-        // The installer made the Python the registration runs with; one that ended badly may have made it too.
-        if (what === "remove" || isStopped) finish()
-        else void register().then(finish, finish)
       })
     } catch (error) {
       shell.say(`no pude correr el instalador: ${error instanceof Error ? error.message : String(error)}`, "error")

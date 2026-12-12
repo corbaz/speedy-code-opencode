@@ -94,6 +94,10 @@ const NO_GIT = async () => ({ code: 1, stdout: "", stderr: "" })
 const press = (x: number, y: number): string => `\x1b[<0;${x + 1};${y + 1}M`
 
 describe("speedy's app in Pi, a session after another", () => {
+  test("the run's data folder is the tests' own: without it the app's test would be skipped, and say nothing", () => {
+    expect(isOwnHome).toBe(true)
+  })
+
   test.skipIf(!isOwnHome)("the bar is drawn, its menus take the keys that are theirs, and a session that comes takes the bar", async () => {
     const first = session()
     const app = startApp(first.pi, first.ctx, { python: join(home, "no-python"), git: NO_GIT })

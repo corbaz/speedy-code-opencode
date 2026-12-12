@@ -36,7 +36,7 @@ const fromCodes = (codes: string | undefined): string | undefined => {
     .split(":")
     .filter((one) => one !== "")
     .map(Number)
-  // One code that is no sign's makes the whole text none: the key's own code is read instead.
+  // One code that is no sign's makes the whole text none, and readKey takes such a key for nothing.
   return points.every((one) => one >= 0 && one <= LAST_CODE_POINT) ? points.map((one) => String.fromCodePoint(one)).join("") : undefined
 }
 
@@ -94,14 +94,24 @@ export function typedText(data: string): string | undefined {
 
 /** A paste that never ends is not waited for beyond this: what came is given as it is. */
 const PASTE_MOST = 1 << 20
+/** How long after its last piece a paste's end is still waited for. */
+export const PASTE_HOLD_MS = 1000
 
 /**
  * The keys of the chunks a terminal sends, one after another: as splitKeys, and a pasted text that comes in
  * pieces is held until its end, so it is one key and the line ends inside it confirm nothing.
  */
-export function createKeys(): (data: string) => string[] {
+export function createKeys(now: () => number = Date.now): (data: string) => string[] {
   let held = ""
+  let heldAt = 0
   return (data) => {
+    // Its end never came (the keys went elsewhere meanwhile): what came of it is given, and the keys go on.
+    const stale = held && now() - heldAt > PASTE_HOLD_MS ? splitKeys(held) : undefined
+    if (stale) {
+      held = ""
+      return [...stale, ...splitKeys(data)]
+    }
+    heldAt = now()
     const all = held + data
     held = ""
     const start = all.lastIndexOf(PASTE_START)

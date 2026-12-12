@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { createKeys, isEscape, readKey, splitKeys, typedText } from "../pi/keys"
+import { PASTE_HOLD_MS, createKeys, isEscape, readKey, splitKeys, typedText } from "../pi/keys"
 
 describe("a key read for a field of speedy's own", () => {
   test("the plain forms: Enter, Escape, the eraser, a text", () => {
@@ -82,5 +82,18 @@ describe("a chunk of the terminal's, key by key", () => {
     expect(readKey("\x1b[200~uno\rdos\x1b[201~")).toEqual({ kind: "text", text: "uno dos" })
     // Whole in one chunk, as before.
     expect(keys("\x1b[200~x\x1b[201~b")).toEqual(["\x1b[200~x\x1b[201~", "b"])
+  })
+
+  test("a paste whose end never comes is not waited for: the keys after it are heard", () => {
+    let now = 1000
+    const keys = createKeys(() => now)
+    expect(keys("\x1b[200~uno")).toEqual([])
+    // Still coming: held.
+    now += PASTE_HOLD_MS - 1
+    expect(keys("dos")).toEqual([])
+    // Nothing more of it for longer than a paste takes: what came is given, and the key pressed now.
+    now += PASTE_HOLD_MS + 1
+    expect(keys("a")).toEqual(["\x1b[200~", "unodos", "a"])
+    expect(keys("b")).toEqual(["b"])
   })
 })

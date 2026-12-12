@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test"
+import { EventEmitter } from "node:events"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { DEFAULT_SETTINGS, cloneSettings } from "../src/settings"
 import type { Git } from "../src/update"
-import { checkOf, createConfig, installPackages, installerProblem, modelCheck, reloader, setupCommand, setupLine, voicesCheck } from "../pi/config"
+import { checkOf, createConfig, installPackages, installerProblem, modelCheck, readInstaller, reloader, setupCommand, setupLine, voicesCheck } from "../pi/config"
 import type { Shell } from "../pi/shell"
 
 describe("the installer as ⚙ reads it", () => {
@@ -128,5 +129,29 @@ describe("the update as ⚙ keeps it", () => {
     } finally {
       config.stop()
     }
+  })
+})
+
+describe("the installer as it runs", () => {
+  const installer = () => {
+    const pipe = () => Object.assign(new EventEmitter(), { setEncoding() {} })
+    return Object.assign(new EventEmitter(), { stdout: pipe(), stderr: pipe() })
+  }
+
+  test("its end is read when all it said has come: what arrives after its exit is still its own", () => {
+    const child = installer()
+    const steps: string[] = []
+    const ends: Array<[number | null, string]> = []
+    readInstaller(child as never, (line) => steps.push(line), (code, lastWords) => ends.push([code, lastWords]))
+    child.stdout.emit("data", "paso uno\npaso d")
+    child.stderr.emit("data", "warning: lento\n")
+    // The process is gone; its pipes still hold what it said last.
+    child.emit("exit", 3)
+    expect(ends).toEqual([])
+    child.stdout.emit("data", "os")
+    child.stderr.emit("data", "error: sin espacio en disco")
+    child.emit("close", 3)
+    expect(steps).toEqual(["paso uno", "paso dos"])
+    expect(ends).toEqual([[3, "error: sin espacio en disco"]])
   })
 })

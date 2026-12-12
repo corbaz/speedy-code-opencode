@@ -73,4 +73,12 @@ describe("a menu of speedy's in Pi", () => {
       for (const line of view.lines()) expect(cells(plainOf(line))).toBeLessThanOrEqual(columns)
     }
   })
+
+  test("a menu's rows are never built for less room than its least width, however narrow the window", () => {
+    const rooms: number[] = []
+    const view = new MenuView({ key: "k", title: "Uno", color: "#51cf66", build: (room) => (rooms.push(room), rows([])) })
+    for (const columns of [1, 3, 8, 19, 20, 60]) view.layOut(columns, 10)
+    expect(Math.min(...rooms)).toBe(16)
+    expect(rooms.at(-1)).toBe(56)
+  })
 })
