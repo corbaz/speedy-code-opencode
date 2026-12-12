@@ -107,7 +107,10 @@ const folderKey = (path: string): string => path.replace(/\\/g, "/").replace(/\/
 export function gentleVersion(agentHome: string | undefined = process.env.GENTLE_PI_AGENT_HOME, read: (path: string) => string | undefined = readIfThere): string {
   if (!agentHome) return ""
   try {
-    const config = JSON.parse(read(join(dirname(agentHome.replace(/[\\/]+$/, "")), "config.json")) ?? "") as { provisioned?: Record<string, { gentlePi?: unknown }> }
+    // The folder over the home, cut by hand: the home is spelled with the slashes of the machine it was set
+    // up on, which a path cut the way of the machine that runs this may not take apart.
+    const beside = agentHome.replace(/[\\/]+$/, "").replace(/[^\\/]*$/, "")
+    const config = JSON.parse(read(`${beside}config.json`) ?? "") as { provisioned?: Record<string, { gentlePi?: unknown }> }
     const home = Object.entries(config.provisioned ?? {}).find(([folder]) => folderKey(folder) === folderKey(agentHome))
     const version = home?.[1]?.gentlePi
     return typeof version === "string" ? version : ""
