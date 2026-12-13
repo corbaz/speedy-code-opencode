@@ -1,6 +1,8 @@
 // The clipboard's history on macOS, run by osascript -l JavaScript:
 //
 //     clipboard.js keep DIR          keeps what the clipboard holds now: run after 📥 or 🖼️ pastes it
+//     clipboard.js keep-image DIR    keeps the image the clipboard holds now, whatever else it holds, and says
+//                                    its number in the history (`kept ID`), or `none`
 //     clipboard.js follow DIR        keeps it only when the clipboard changed since the last keep: run each
 //                                    second or so while a ▾ menu or the popup of images is open
 //     clipboard.js put FILE          puts an image file on the clipboard, marked as not for histories, so
@@ -162,6 +164,19 @@ function keep (folder) {
   return rep.isNil() ? 'none' : keepImage(folder, rep)
 }
 
+/**
+ * The image the clipboard holds, kept whatever else it holds and however it is marked: for a button pressed to
+ * paste that image. Says its number in the history, the one it had when it was kept before.
+ */
+function keepClipboardImage (folder) {
+  files.createDirectoryAtPathWithIntermediateDirectoriesAttributesError(folder, true, $(), null)
+  const image = $.NSImage.alloc.initWithPasteboard($.NSPasteboard.generalPasteboard)
+  if (image.isNil()) return 'none'
+  const rep = $.NSBitmapImageRep.imageRepWithData(image.TIFFRepresentation)
+  if (rep.isNil() || keepImage(folder, rep) !== 'image') return 'none'
+  return `kept ${load(folder).images[0].id}`
+}
+
 /** The clipboard's change count: it moves each time something is copied. */
 function changeCount () {
   return String(Number($.NSPasteboard.generalPasteboard.changeCount))
@@ -225,8 +240,9 @@ function run (argv) {
   const [command, folder, kind, id] = argv
   if (command === 'keep' && folder) return holding(folder, () => keepNoted(folder))
   if (command === 'follow' && folder) return holding(folder, () => follow(folder))
+  if (command === 'keep-image' && folder) return holding(folder, () => keepClipboardImage(folder))
   if (command === 'put' && folder) return put(folder) // put's argument is the image file, not a folder
   if (command === 'clear' && folder && (kind === 'texts' || kind === 'images')) return holding(folder, () => clear(folder, kind))
   if (command === 'forget' && folder && (kind === 'texts' || kind === 'images') && /^\d+$/.test(id || '')) return holding(folder, () => forget(folder, kind, Number(id)))
-  return 'usage: clipboard.js keep DIR | follow DIR | put FILE | clear DIR texts|images | forget DIR texts|images ID'
+  return 'usage: clipboard.js keep DIR | keep-image DIR | follow DIR | put FILE | clear DIR texts|images | forget DIR texts|images ID'
 }

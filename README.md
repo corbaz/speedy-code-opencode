@@ -363,7 +363,12 @@ Pi gives an extension less than OpenCode gives a plugin, and nothing is faked:
   two is drawn: ⚙ → Barra de Estado → **Ocultar la barra** brings Gentle's back. This goes through the state
   Gentle keeps on the terminal for its bars, which is its experiment and not an API: if a Gentle update
   changes it, nothing breaks and its bar simply stays.
-- A pasted image gets no chip over the prompt, and agy's ▣ Avisos is agy's alone.
+- A pasted image gets no chip over the prompt, and agy's ▣ Avisos is agy's alone. Pi's prompt holds an image
+  as the path of its file, and that file is the history's own (`…/speedy-code/clipboard/images/<n>.png`)
+  whichever control puts it there: 🖼️, 📸, a card of the popup of images or a row of its menu. So an image has
+  one path, the one its preview and its ⓘ show, and its box in the popup is checked; unchecked, the path
+  leaves the prompt. Only an image the history cannot keep (no Python yet, a kind of image the engine does not
+  read) gets a copy of Pi's own in `~/.pi/speedy-code/images`.
 
 ## Development
 

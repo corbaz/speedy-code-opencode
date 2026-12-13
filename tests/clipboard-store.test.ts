@@ -127,6 +127,29 @@ describe.skipIf(!python)("the clipboard's history", () => {
       rmSync(folder, { recursive: true, force: true })
     }
   }, 60000)
+  test("an image kept says its number in the history: the same one for the same image, none when there is no image", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "speedy-clipboard-"))
+    try {
+      // What keep-image says of the clipboard's image, by the pixels it would read there.
+      const code = [
+        "import sys",
+        "sys.path.insert(0, sys.argv[1])",
+        "import clipboard",
+        "folder = sys.argv[2]",
+        "said = [clipboard.kept_said(clipboard.add_image(folder, 2, 1, bytearray(pixels))) for pixels in ([1, 2, 3, 4, 5, 6], [9, 9, 9, 9, 9, 9], [1, 2, 3, 4, 5, 6])]",
+        "said.append(clipboard.kept_said(clipboard.add_image(folder, 0, 0, bytearray())))",
+        "print('|'.join(said))",
+      ].join("\n")
+      const child = Bun.spawn([python ?? "python", "-c", code, join(import.meta.dir, "..", "engine"), folder], { stdout: "pipe", stderr: "pipe" })
+      const out = (await new Response(child.stdout).text()).trim()
+      await child.exited
+      expect(out).toBe("kept 1|kept 2|kept 1|none")
+      // The one kept twice is one file, back at the top.
+      expect(history(folder).images.map((one) => one.file)).toEqual(["images/1.png", "images/2.png"])
+    } finally {
+      rmSync(folder, { recursive: true, force: true })
+    }
+  }, 60000)
   // A holder as another program's watcher: it takes the lock, writes watch.owner as told, and goes when
   // watch.quit names it, as every watcher does.
   const HOLDER = [

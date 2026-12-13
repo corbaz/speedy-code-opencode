@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { join } from "node:path"
 
-import { clipboardDir, copiedMeta, copiedNumber, copiesCommand, copiesOf, copiesSaid, lineCount, takeOutMark, textLine, thumbRows, virtualMarks, wakeText } from "../src/clipboard-history"
+import { clipboardDir, copiedMeta, copiedNumber, copiesCommand, copiesOf, copiesSaid, keptImage, lineCount, takeOutMark, textLine, thumbRows, virtualMarks, wakeText } from "../src/clipboard-history"
 import { cells } from "../src/footer"
 
 /** A history as clipboard.py writes it: two texts and two images, newest first. */
@@ -124,6 +124,19 @@ describe("the clipboard's history", () => {
     return shape
   }
 
+  test("the image the engine says it kept is the history's own: one image, one file, whoever shows it", () => {
+    const folder = join("C:", "datos", "clipboard")
+    const thumb = { width: 1, height: 2, pixels: ["000000", "ffffff"] }
+    const json = JSON.stringify({ next: 9, texts: [], images: [{ id: 8, file: "images/8.png", at: "", width: 2, height: 2, thumb }, { id: 5, file: "images/5.png", at: "", width: 2, height: 2, thumb }] })
+    const { images } = copiesOf(json, folder)
+    expect(keptImage("kept 5\r\n", images)?.path).toBe(join(folder, "images/5.png"))
+    expect(keptImage("kept 8", images)?.id).toBe(8)
+    // None on the clipboard, one the history no longer holds, or anything else said: no image.
+    expect(keptImage("none", images)).toBeUndefined()
+    expect(keptImage("kept 7", images)).toBeUndefined()
+    expect(keptImage("kept", images)).toBeUndefined()
+    expect(keptImage("", images)).toBeUndefined()
+  })
   test("takeOutMark takes one image out of the prompt and leaves the rest of it", () => {
     const prompt = field("Mirá [Image 1] y [Image 2] esto", [
       { id: 4, start: 5, end: 14, virtual: true },

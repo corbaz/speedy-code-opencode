@@ -180,6 +180,15 @@ export function copiesSaid(
 }
 
 /**
+ * The image of the history the engine says it kept (`kept <id>`, what `keep-image` prints of the clipboard's
+ * image): the one file every program with speedy shows and pastes it from. None when it kept none.
+ */
+export function keptImage(said: string, images: readonly CopiedImage[]): CopiedImage | undefined {
+  const told = /^kept (\d+)$/.exec(said.trim())
+  return told ? images.find((image) => image.id === Number(told[1])) : undefined
+}
+
+/**
  * What of the prompt's field taking an image out of it needs: its marks (an image pasted is a virtual one, its
  * `[Image N]` drawn by the field), the cursor and a backspace.
  */

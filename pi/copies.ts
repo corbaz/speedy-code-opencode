@@ -3,7 +3,9 @@
  * image, ▾ beside it shows the images copied in the engine's popup, and 📸 takes a capture. The engine and the
  * folder of copies are the ones OpenCode's port and Claude Code's plugin use (src/clipboard-history.ts).
  *
- * An image goes into Pi's prompt as Pi itself pastes one: as the path of its file, which the model reads.
+ * An image goes into Pi's prompt as Pi itself pastes one: as the path of its file, which the model reads. That
+ * file is the history's own, whichever control puts it there (🖼️, 📸, a card of the popup, a row of the menu):
+ * one image has one path, the one its preview and its ⓘ show, and its box in the popup is checked.
  */
 
 import { spawn, type ChildProcess } from "node:child_process"
@@ -12,7 +14,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
 
-import { clipboardDir, copiesCommand, copiesOf, copiesSaid, wakeText, type CopiedImage, type CopiedText } from "../src/clipboard-history"
+import { clipboardDir, copiesCommand, copiesOf, copiesSaid, keptImage, wakeText, type CopiedImage, type CopiedText } from "../src/clipboard-history"
 import { POWERSHELL } from "../src/powershell"
 import { shotCommand, shotName, shotSaid, shotTold } from "../src/shot"
 import { run } from "../src/system"
@@ -139,8 +141,11 @@ export function createCopies(shell: Shell, viewers: Viewers, info: (path: string
     return [...pasted].filter(([, path]) => draft.includes(path)).map(([id]) => id)
   }
 
-  /** Keeps the image on the clipboard, if it holds one, so it can be seen and pasted again. */
-  const keepClipboardImage = async (): Promise<string | undefined> => {
+  /**
+   * A copy of the clipboard's image in Pi's own folder, if it holds one: only for an image the history could
+   * not keep (no Python yet, or a kind of image the engine does not read).
+   */
+  const keepOwnCopy = async (): Promise<string | undefined> => {
     const now = new Date()
     const two = (value: number): string => String(value).padStart(2, "0")
     const stamp = `${String(now.getFullYear()).slice(2)}-${two(now.getMonth() + 1)}-${two(now.getDate())}_${two(now.getHours())}-${two(now.getMinutes())}-${two(now.getSeconds())}`
@@ -165,12 +170,21 @@ export function createCopies(shell: Shell, viewers: Viewers, info: (path: string
     return result.stdout.trim() === "kept" ? path : undefined
   }
 
-  /** The image on the clipboard, kept and put in the prompt: whether there was one. */
-  const attachClipboardImage = async (): Promise<boolean> => {
-    const path = await keepClipboardImage()
-    if (!path) return false
-    attach(path)
-    return true
+  /**
+   * The image on the clipboard, kept in the history and put in the prompt as the history's file: the path it
+   * went in as, none when the clipboard holds no image.
+   */
+  const attachClipboardImage = async (): Promise<string | undefined> => {
+    const said = (await run(engineCopies("keep-image", copiesDir))).stdout
+    await refresh()
+    const kept = keptImage(said, images)
+    if (kept) {
+      pasteCopy(kept)
+      return kept.path
+    }
+    const path = await keepOwnCopy()
+    if (path) attach(path)
+    return path
   }
 
   // ---- The popup of the images copied
@@ -261,7 +275,7 @@ export function createCopies(shell: Shell, viewers: Viewers, info: (path: string
     shared.standby = start()
   }
 
-  const imagesSpec = copiedMenu(() => ({ images, systemName: systemName(platform), paste: (one) => (shell.closeMenu(), attach(one.path)), clear: () => void clear("images") }))
+  const imagesSpec = copiedMenu(() => ({ images, systemName: systemName(platform), paste: (one) => (shell.closeMenu(), pasteCopy(one)), clear: () => void clear("images") }))
   const textsSpec = textsMenu(() => ({
     texts,
     systemName: systemName(platform),
@@ -361,11 +375,13 @@ export function createCopies(shell: Shell, viewers: Viewers, info: (path: string
       const taken = shotSaid(said)
       if (taken.kind === "none") return shell.say("no se tomó ninguna captura")
       if (taken.kind === "error") return shell.say(`no pude tomar la captura${taken.why ? `: ${taken.why}` : ""}`, "error")
-      shell.say(shotTold(taken.size, await attachClipboardImage()))
+      const attached = await attachClipboardImage()
+      shell.say(shotTold(taken.size, attached !== undefined))
       await keepPasted()
-      // Its preview, after the paste. With the popup of images copied up, none: the capture comes into it as
-      // the newest card, and a second window over it would hide it.
-      if (!popup) viewers.view(file, "view.ps1", "no pude mostrar la captura", { saveAs: name, onInfo: info })
+      // Its preview, after the paste: of the file the prompt names, so both show one path. With the popup of
+      // images copied up, none: the capture comes into it as the newest card, and a second window over it
+      // would hide it.
+      if (!popup) viewers.view(attached ?? file, "view.ps1", "no pude mostrar la captura", { saveAs: name, onInfo: info })
     },
     closePopup() {
       const open = popup

@@ -3,6 +3,8 @@
     clipboard.py watch DIR             watches Windows' clipboard while the program that started it lives
     clipboard.py add-text DIR          keeps the text on stdin, as a copy would
     clipboard.py add-image DIR W H     keeps the W x H pixels on stdin (RGB, a byte each), as a copy would
+    clipboard.py keep-image DIR        keeps the image the clipboard holds now, whatever else it holds, and says
+                                       its number in the history (`kept ID`), or `none`
     clipboard.py clear DIR KIND        forgets every copy of a kind: texts or images
     clipboard.py forget DIR KIND ID    forgets one copy of a kind, by its id (an image's file too)
 
@@ -137,9 +139,10 @@ def add_text(folder, text):
 
 
 def add_image(folder, width, height, rgb, png=None):
-    """Keeps an image copied, given as its pixels (RGB): at the top, once. `png`, its file already made."""
+    """Keeps an image copied, given as its pixels (RGB): at the top, once. `png`, its file already made.
+    Gives the image as the history holds it, the one kept before when it is the same; None when it is no image."""
     if width <= 0 or height <= 0 or len(rgb) < width * height * 3:
-        return False
+        return None
     digest = hashlib.sha1(struct.pack('>II', width, height) + bytes(rgb[:width * height * 3])).hexdigest()
     # The file and the thumb are made before the history is held: they take a while for a large image.
     made = png if png is not None else encode_png(width, height, rgb)
@@ -167,7 +170,12 @@ def add_image(folder, width, height, rgb, png=None):
             os.remove(os.path.join(folder, one['file']))
         except OSError:
             pass
-    return True
+    return kept
+
+
+def kept_said(kept):
+    """What keep-image says of the image add_image kept: its number in the history, or that there was none."""
+    return 'kept %d' % kept['id'] if kept else 'none'
 
 
 def clear(folder, kind):
@@ -367,6 +375,24 @@ class Windows:
         head = struct.unpack('<IiiHHI', dib[:20]) if len(dib) >= 20 else ()
         return ('skip', 'an image of a kind not read (header %s) [%s]' % (head, kinds))
 
+    def image(self):
+        """
+        The image the clipboard holds, whatever else it holds and however it is marked: (width, height, rgb), by
+        the same reading the watcher keeps it with, so it is the same copy in the history; None when it holds
+        none, or one of a kind not read here. For a button pressed to paste that image, not for watching.
+        """
+        for _ in range(10):
+            if self.user32.OpenClipboard(None):
+                break
+            time.sleep(0.05)
+        else:
+            return None
+        try:
+            dib = self._bytes(self.CF_DIB) if self.user32.IsClipboardFormatAvailable(self.CF_DIB) else None
+        finally:
+            self.user32.CloseClipboard()
+        return dib_pixels(dib) if dib else None
+
 
 def dib_pixels(dib):
     """A device-independent bitmap's pixels, top row first, as RGB; None for a kind not read here."""
@@ -564,6 +590,11 @@ def main():
     if command == 'add-image' and len(sys.argv) == 5:
         width, height = int(sys.argv[3]), int(sys.argv[4])
         print('kept' if add_image(folder, width, height, bytearray(sys.stdin.buffer.read())) else 'none')
+        return 0
+    if command == 'keep-image' and len(sys.argv) == 3:
+        # macOS has no clipboard to read here: clipboard.js keeps its image by the same command.
+        image = Windows().image() if sys.platform == 'win32' else None
+        print(kept_said(add_image(folder, *image) if image else None))
         return 0
     sys.stderr.write(__doc__)
     return 2
