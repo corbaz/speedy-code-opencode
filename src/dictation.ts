@@ -127,6 +127,8 @@ export class Dictation {
   #settled: Promise<void> | undefined
   /** Counts what the person or a caller did to the dictation (a start, a stop, a finish): a restart that waited sees it changed. */
   #intent = 0
+  /** The newest restart asked for: of several waiting at once, only it starts (the last pick wins). */
+  #restarts = 0
 
   constructor(options: DictationOptions) {
     this.#options = options
@@ -216,6 +218,7 @@ export class Dictation {
    */
   async restart(language: string, microphone?: string): Promise<void> {
     const asked = this.#intent
+    const mine = ++this.#restarts
     if (this.#control) {
       const settled = this.#settled
       await this.#finish()
@@ -227,6 +230,7 @@ export class Dictation {
       }
       if (this.#control) await this.#halt()
     }
+    if (mine !== this.#restarts) return
     // Turned off, or started or finished by someone else, during the wait: that is the person's last word.
     if (this.#intent !== asked) return
     // The new capture runs until the dictation ends: its failure goes to the error channel, not nowhere.

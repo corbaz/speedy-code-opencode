@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -79,6 +79,17 @@ describe("the record of conversations that moved", () => {
     expect(followMove(list, "/s/a", exists, () => false)).toBeUndefined()
     const loop = [entry("/s/a", "/s/b", "/w/b"), entry("/s/b", "/s/a", "/w/a")]
     expect(followMove(loop, "/s/a", exists, exists)).toBeUndefined()
+  })
+})
+
+describe("the record's file when writing fails", () => {
+  test("this process's own temporary file is not left behind", () => {
+    const dir = folder()
+    const file = join(dir, "moves.json")
+    // A folder where the file goes: the rename fails after the temporary file was written.
+    mkdirSync(file)
+    expect(() => saveMoves([{ from: "/s/a", file: "/s/b", folder: "/w" }], file)).toThrow()
+    expect(readdirSync(dir)).toEqual(["moves.json"])
   })
 })
 

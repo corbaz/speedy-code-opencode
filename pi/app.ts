@@ -909,13 +909,8 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext, deps: AppDeps = {}
         folder,
         kind: asked.kind,
         target: asked.target,
-        onCopied: (from, copy) => {
-          try {
-            saveMoves(recordMove(loadMoves(), { from, file: copy, folder }))
-          } catch (error) {
-            say(`no pude anotar que la conversación sigue en ${folder}: ${String(error)}`, "warning")
-          }
-        },
+        onCopied: (from, copy) => saveMoves(recordMove(loadMoves(), { from, file: copy, folder })),
+        warn: (message) => say(message, "warning"),
         current: command.sessionManager.getSessionFile?.(),
         isFolder: isDirectory,
         isFile,

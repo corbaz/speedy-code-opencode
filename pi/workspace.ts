@@ -36,6 +36,8 @@ export interface MoveInput extends MoveRequest {
   readonly sessions: Sessions
   /** The window went to the copy of the conversation: the one that keeps the record of moves is told. */
   onCopied?(from: string, copy: string): void
+  /** The record of a move could not be kept: said as a warning, the move itself stands. */
+  warn?(message: string): void
   switchTo(file: string): Promise<{ cancelled: boolean }>
   remove(file: string): void
 }
@@ -76,7 +78,14 @@ export async function moveSession(input: MoveInput): Promise<string> {
     const written = from ? await input.sessions.copy(from, folder) : await input.sessions.fresh(folder)
     if (!(await input.switchTo(written)).cancelled) {
       // The copy is where the window went: only now is it the conversation's place.
-      if (from) input.onCopied?.(from, written)
+      if (from) {
+        try {
+          input.onCopied?.(from, written)
+        } catch (error) {
+          // The move happened: that the record failed is said on its own.
+          input.warn?.(`no pude anotar que la conversación sigue en ${folder}: ${error instanceof Error ? error.message : String(error)}`)
+        }
+      }
       return ""
     }
     input.remove(written)

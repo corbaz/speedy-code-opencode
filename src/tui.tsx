@@ -1261,19 +1261,23 @@ export default Plugin.define({
       })
       isSelectionRead = true
       void narrate(text, true, "commit")
-        .then(() => {
-          if (mine === readRun) readingRow = ""
-          return refreshClips()
-        })
-        .catch((error: unknown) => {
-          // The reading failed: its row is no longer the one reading.
-          if (mine === readRun) {
-            readingRow = ""
-            isSelectionRead = false
-            onSpeech("idle")
-          }
-          toast(error instanceof Error ? error.message : String(error), "error")
-        })
+        .then(
+          () => {
+            if (mine === readRun) readingRow = ""
+          },
+          (error: unknown) => {
+            // The reading failed: its row is no longer the one reading.
+            if (mine === readRun) {
+              readingRow = ""
+              isSelectionRead = false
+              onSpeech("idle")
+            }
+            toast(error instanceof Error ? error.message : String(error), "error")
+          },
+        )
+        // The history listing is no part of the reading: its failure is not reported as one.
+        .then(() => refreshClips())
+        .catch(() => {})
     }
 
     const clearClips = async () => {

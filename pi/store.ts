@@ -3,7 +3,7 @@
  * is Pi with another home. OpenCode keeps the same value in its own store (src/settings.ts says what it holds).
  */
 
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
 
@@ -102,8 +102,14 @@ export function saveMoves(moves: readonly Move[], file = MOVES_FILE): void {
   mkdirSync(dirname(file), { recursive: true })
   // Two windows record at once: each writes through a file of its own.
   const temporary = `${file}.${process.pid}.tmp`
-  writeFileSync(temporary, `${JSON.stringify(moves, null, 2)}\n`, "utf8")
-  renameSync(temporary, file)
+  try {
+    writeFileSync(temporary, `${JSON.stringify(moves, null, 2)}\n`, "utf8")
+    renameSync(temporary, file)
+  } catch (error) {
+    // Not left behind: it is this process's own.
+    rmSync(temporary, { force: true })
+    throw error
+  }
 }
 
 /** The record with one more move: an original has one copy to go on in (the newest), and the oldest go past the limit. */

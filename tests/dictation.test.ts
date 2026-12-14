@@ -367,6 +367,21 @@ describe("restarting a capture", () => {
     expect(dictation.state).toBe("off")
   })
 
+  test("two quick picks while on: one capture runs, with the last pick", async () => {
+    const { dictation, requests, releases } = engine()
+    void dictation.start("es", "A")
+    await flush()
+    const first = changeMicrophone(dictation, "A", "B", "es")
+    await flush()
+    const second = changeMicrophone(dictation, "B", "C", "es")
+    await flush()
+    releases[0]?.()
+    await Promise.all([first, second])
+    await flush()
+    expect(requests).toEqual(["A", "C"])
+    await dictation.stop()
+  })
+
   test("a start that fails reaches the error channel instead of being lost", async () => {
     const errors: string[] = []
     let loadings = 0

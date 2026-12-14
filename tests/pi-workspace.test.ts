@@ -116,6 +116,20 @@ describe("a conversation that moved is followed to its copy", () => {
 })
 
 describe("the record of a copy", () => {
+  test("a record that cannot be written does not make a move that happened a failed one: it is warned on its own", async () => {
+    const warned: string[] = []
+    const { did, input } = move({
+      kind: "keep",
+      onCopied: () => {
+        throw new Error("disk full")
+      },
+      warn: (message) => void warned.push(message),
+    })
+    expect(await moveSession(input)).toBe("")
+    expect(did).toEqual(["copy C:/sessions/now.jsonl -> C:/www/alfajor", "switch C:/sessions/copy.jsonl"])
+    expect(warned).toEqual(["no pude anotar que la conversación sigue en C:/www/alfajor: disk full"])
+  })
+
   test("is written only once the switch happened: not when it is cancelled, nor when it fails", async () => {
     const order: string[] = []
     const ok = move({ kind: "keep", onCopied: () => void order.push("recorded"), switchTo: async () => (order.push("switched"), { cancelled: false }) })

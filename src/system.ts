@@ -48,7 +48,10 @@ export function run(
       // own left holding that pipe would keep it open for good, so the end is waited for half a second, no more.
       let ended: ReturnType<typeof setTimeout> | undefined
       child.on("exit", (code) => {
-        ended = setTimeout(() => done({ code: code ?? -1, stdout }), 500)
+        ended = setTimeout(() => {
+          clearTimeout(late)
+          done({ code: code ?? -1, stdout })
+        }, 500)
       })
       child.on("close", (code) => {
         clearTimeout(late)
