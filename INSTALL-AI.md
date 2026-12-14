@@ -101,6 +101,37 @@ Each must match `git ls-remote <repository> refs/heads/main` after a `git fetch`
 Run steps 1, 2 and 3 again (each pulls and repairs), then step 4. ⚙ → **Instalación** → **Instalar / reparar
 todo**, in any of the apps, runs the same setup from inside the app.
 
+On macOS one command does it: `sc`. It runs `setup/sc.sh` (the same file in both clones; in Claude Code's it is
+`plugins/speedy-code/setup/sc.sh`), which looks for each harness on the machine (Claude Code, OpenCode, agy, Pi,
+Gentle Shell), brings speedy-code up to date in the ones that are installed (it pulls their clone, or clones
+and installs it where it is missing), skips the ones that are not, and ends with the list: each harness, the
+command that opens it, and how its update went. `sc claude`, `sc opencode`, `sc agy`, `sc pi` and
+`sc gentle-shell` do only the ones named. The command is this function in `~/.zshrc`; add it once, keeping a
+copy of the file first:
+
+```sh
+# speedy-code's update: every harness installed here, or only the ones named (sc claude, sc pi, ...).
+sc() {
+  local script code
+  for script in ~/.claude/local-mods/plugins/speedy-code/setup/sc.sh ~/.config/opencode/plugins/speedy-code/setup/sc.sh; do
+    [ -f "$script" ] || continue
+    bash "$script" "$@"
+    code=$?
+    # agy's launcher, made by a first install, goes first on this shell's PATH too.
+    if [ -d ~/.claude/speedy-code/command ] && [[ ":$PATH:" != *":$HOME/.claude/speedy-code/command:"* ]]; then
+      export PATH="$HOME/.claude/speedy-code/command:$PATH"
+    fi
+    rehash
+    return $code
+  done
+  echo 'speedy-code no está en esta Mac: ver INSTALL-AI.md'
+  return 1
+}
+```
+
+A new harness is one line in `HARNESSES` of `setup/sc.sh`, with its `installed_` and its `update_`; the file is
+kept byte for byte the same in both repositories (`bash setup/test_sc.sh` tests it).
+
 ## Uninstalling
 
 ⚙ → **Instalación** → **Desinstalar** (pressed twice), or `plugins/speedy-code/setup/uninstall.ps1`
