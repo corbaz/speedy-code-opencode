@@ -64,6 +64,20 @@ Palette commands mirror the main ones: `speedy-code: configuración`, `voces`,
   `~/.config/opencode/speedy-code/audio` from the moment it starts, whole even when it is stopped halfway,
   and the same text read again is kept once. A short text whose language cannot be told is read as it is,
   never sent to be translated.
+- The audio menu has **≡ leer los últimos commits** after the rows that read: it shows the working folder's last 20
+  commits instead of the audios, newest first, each with ▶, its subject, its short hash and its date;
+  **‹ volver al historial** goes back. ▶ (or a press on the row) reads the whole message, subject then body, in
+  the narrator's language: a commit written in another is translated first, a short subject included, and the
+  reading is kept in the history.
+- In OpenCode, Pi and Gentle Shell alike, a microphone picked in 🎙's menu while the dictation is on is used at once: the capture ends, writing what
+  it heard, and starts again with the picked device.
+- Pi and Gentle Shell: a session moved to another folder with 📍's **Seguir esta** goes on in a copy there (a Pi
+  session keeps its folder for good). The extension records the copy (`moves.json` in its data folder), and the
+  original, when opened again (`pi -c` in the old folder), switches by itself to its copy, with the notice
+  **esta conversación sigue en \<folder\>**. In OpenCode `opencode -s <id>` opens a moved session in its new
+  folder from any terminal.
+- The narrator is on at a first start (OpenCode, Pi and Gentle Shell), as in Claude Code and agy; one saved off
+  stays off.
 - The audio menu has three rows that read. **leer selección** reads whole the text selected with the mouse
   when the menu opened, else the clipboard's; **leer portapapeles** reads whole what was last copied, by any
   means, as the clipboard holds it when pressed; **✦ resumir selección** tells what was selected (else the

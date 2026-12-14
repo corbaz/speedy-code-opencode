@@ -196,7 +196,7 @@ engine; nothing is copied.
   `gentle-pi` as a package (the Mac's), which does not set `GENTLE_PI_AGENT_HOME`.
 - **Pi's version** is read from the package above `process.argv[1]`, links followed: on macOS `pi` is a link
   in `~/.bun/bin`.
-- **Not there, on purpose:** a side panel, moving a session to another folder (📍 copies the command),
+- **Not there, on purpose:** a side panel,
   agents and, in plain Pi, permission modes, the plan's windows in the status line, image chips.
 - **Driving the real programs:** a pty with a screen copy (pywinpty and pyte on Windows, ptyprocess on
   macOS), SGR mouse reports written to it, `SPEEDY_PI_HOME` pointing at a scratch folder. The terminal's
