@@ -11,6 +11,7 @@ import { CLIPBOARD_READ, POWERSHELL } from "./powershell"
 export function run(
   argv: readonly string[],
   env: Record<string, string> = {},
+  timeoutMs?: number,
 ): Promise<{ code: number; stdout: string }> {
   return new Promise((done) => {
     let stdout = ""
@@ -20,11 +21,21 @@ export function run(
         stdio: ["ignore", "pipe", "ignore"],
         windowsHide: true,
       })
+      // A command that does not answer in time is ended and reported as one that could not run.
+      const late = timeoutMs
+        ? setTimeout(() => {
+            child.kill()
+            done({ code: -1, stdout })
+          }, timeoutMs)
+        : undefined
       child.stdout?.setEncoding("utf8")
       child.stdout?.on("data", (chunk: string) => {
         stdout += chunk
       })
-      child.on("error", () => done({ code: -1, stdout }))
+      child.on("error", () => {
+        clearTimeout(late)
+        done({ code: -1, stdout })
+      })
       // `close`, not `exit`: the process can end with its last line still unread in the pipe. A child of its
       // own left holding that pipe would keep it open for good, so the end is waited for half a second, no more.
       let ended: ReturnType<typeof setTimeout> | undefined
@@ -32,6 +43,7 @@ export function run(
         ended = setTimeout(() => done({ code: code ?? -1, stdout }), 500)
       })
       child.on("close", (code) => {
+        clearTimeout(late)
         if (ended) clearTimeout(ended)
         done({ code: code ?? -1, stdout })
       })

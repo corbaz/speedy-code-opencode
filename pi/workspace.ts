@@ -34,7 +34,7 @@ export interface MoveInput extends MoveRequest {
   isFolder(path: string): boolean
   isFile(path: string): boolean
   readonly sessions: Sessions
-  /** A copy of the conversation was written: the one that keeps the record of moves is told. */
+  /** The window went to the copy of the conversation: the one that keeps the record of moves is told. */
   onCopied?(from: string, copy: string): void
   switchTo(file: string): Promise<{ cancelled: boolean }>
   remove(file: string): void
@@ -74,8 +74,11 @@ export async function moveSession(input: MoveInput): Promise<string> {
       return (await input.switchTo(input.target)).cancelled ? `no pasé a ${folder}: se canceló` : ""
     }
     const written = from ? await input.sessions.copy(from, folder) : await input.sessions.fresh(folder)
-    if (from) input.onCopied?.(from, written)
-    if (!(await input.switchTo(written)).cancelled) return ""
+    if (!(await input.switchTo(written)).cancelled) {
+      // The copy is where the window went: only now is it the conversation's place.
+      if (from) input.onCopied?.(from, written)
+      return ""
+    }
     input.remove(written)
     return `no pasé a ${folder}: se canceló`
   } catch (error) {

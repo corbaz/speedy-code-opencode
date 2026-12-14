@@ -12,7 +12,7 @@ import { AGENT_COLOR, DISABLED_COLOR, LABEL_FILL, LABEL_TEXT, SESSIONS_COLOR, ce
 import { sessionStamp, type SessionRow } from "./sessions"
 import type { AgentRow } from "./agents"
 import { FOCUS_COLOR, FOCUS_MEDIUM_COLOR, FOCUS_OFF_COLOR, FOCUS_ON_COLOR, FOCUS_STATES, type Focus } from "./focus"
-import { commitKey, commitParts, NO_COMMITS, NOT_A_REPOSITORY, type Commit, type CommitList } from "./commits"
+import { commitKey, commitParts, NO_COMMITS, NOT_A_REPOSITORY, NOT_READ, type Commit, type CommitList } from "./commits"
 import { clipParts, type HistoryClip } from "./history"
 import { copiedMeta, copiedNumber, textLine, thumbRows, type CopiedImage, type CopiedText } from "./clipboard-history"
 import { iconText, type IconSet } from "./icons"
@@ -469,6 +469,9 @@ function HistoryMenu(props: { api: MenuApi }) {
         </Show>
         <Show when={list()?.kind === "empty"}>
           <Label text={NO_COMMITS} dim />
+        </Show>
+        <Show when={list()?.kind === "failed"}>
+          <Label text={NOT_READ} dim />
         </Show>
         <For each={(list() as Extract<CommitList, { kind: "commits" }> | undefined)?.commits ?? []}>
           {(commit) => (

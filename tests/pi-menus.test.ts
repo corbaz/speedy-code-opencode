@@ -204,6 +204,8 @@ describe("the audio history menu", () => {
     expect(texts(notRepo)[1]).toBe("  Esta carpeta no es un repositorio git.")
     const empty = historyMenu(() => ({ clips: [], source: "", speech: "idle", commitsOpen: true, commits: { kind: "empty" }, on: none })).build(80)
     expect(texts(empty)[1]).toBe("  Esta carpeta no tiene commits.")
+    const failed = historyMenu(() => ({ clips: [], source: "", speech: "idle", commitsOpen: true, commits: { kind: "failed" }, on: none })).build(80)
+    expect(texts(failed)[1]).toBe("  No se pudieron leer los commits de esta carpeta.")
   })
 })
 

@@ -100,7 +100,8 @@ export function loadMoves(file = MOVES_FILE): Move[] {
 /** Written whole beside it, then put in its place, as the settings are. */
 export function saveMoves(moves: readonly Move[], file = MOVES_FILE): void {
   mkdirSync(dirname(file), { recursive: true })
-  const temporary = `${file}.tmp`
+  // Two windows record at once: each writes through a file of its own.
+  const temporary = `${file}.${process.pid}.tmp`
   writeFileSync(temporary, `${JSON.stringify(moves, null, 2)}\n`, "utf8")
   renameSync(temporary, file)
 }
@@ -123,7 +124,9 @@ export function followMove(
   let at = current
   let found: { file: string; folder: string } | undefined
   const seen = new Set<string>()
-  while (at && !seen.has(at)) {
+  while (at) {
+    // A chain that comes back to a session it went through is broken: no follow is the safe answer.
+    if (seen.has(at)) return undefined
     seen.add(at)
     const next = moves.find((one) => one.from === at)
     if (!next || !fileExists(next.file) || !folderExists(next.folder)) break

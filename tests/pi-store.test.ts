@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -78,6 +78,19 @@ describe("the record of conversations that moved", () => {
     expect(followMove(list, "/s/a", () => false, exists)).toBeUndefined()
     expect(followMove(list, "/s/a", exists, () => false)).toBeUndefined()
     const loop = [entry("/s/a", "/s/b", "/w/b"), entry("/s/b", "/s/a", "/w/a")]
-    expect(followMove(loop, "/s/a", exists, exists)).toBeDefined()
+    expect(followMove(loop, "/s/a", exists, exists)).toBeUndefined()
+  })
+})
+
+describe("the record's file written by two windows", () => {
+  test("goes through a temporary file of this process's own, so another's is never overwritten", () => {
+    const dir = folder()
+    const file = join(dir, "moves.json")
+    // Another window's temporary file, of the name every window used before.
+    writeFileSync(`${file}.tmp`, "other window", "utf8")
+    saveMoves([{ from: "/s/a", file: "/s/b", folder: "/w" }], file)
+    expect(readFileSync(`${file}.tmp`, "utf8")).toBe("other window")
+    expect(loadMoves(file)).toHaveLength(1)
+    expect(readdirSync(dir).filter((name) => name.endsWith(".tmp"))).toEqual(["moves.json.tmp"])
   })
 })

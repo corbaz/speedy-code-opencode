@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import { COMMIT_COUNT, NO_COMMITS, NOT_A_REPOSITORY, commitMessage, commitParts, readCommits, shownFrom } from "../src/commits"
+import { COMMIT_COUNT, NO_COMMITS, NOT_A_REPOSITORY, NOT_READ, commitMessage, commitParts, readCommits, shownFrom } from "../src/commits"
 import { narrationRequest } from "../src/voices"
 
 const scratch = mkdtempSync(join(tmpdir(), "speedy-commits-"))
@@ -74,5 +74,56 @@ describe("the row marked while a row's narration plays in the popup", () => {
     expect(shownFrom(true, "/a/x.mp3", "clipboard")).toBe("/a/x.mp3")
     expect(shownFrom(true, "/a/x.mp3", "")).toBe("/a/x.mp3")
     expect(shownFrom(false, "/a/x.mp3", "commit:abc1234")).toBe("")
+  })
+})
+
+describe("when git cannot be read", () => {
+  const answers = (table: Record<string, { code: number; stdout?: string }>) => {
+    const asked: Array<{ argv: readonly string[]; timeout: number | undefined }> = []
+    const exec = async (argv: readonly string[], timeoutMs?: number) => {
+      asked.push({ argv, timeout: timeoutMs })
+      const line = argv.slice(3).join(" ")
+      const found = Object.entries(table).find(([key]) => line.startsWith(key))?.[1]
+      return { code: found?.code ?? 0, stdout: found?.stdout ?? "" }
+    }
+    return { exec, asked }
+  }
+
+  test("a git that fails or times out is not an empty repository: it says so", async () => {
+    const inside = { code: 0, stdout: "true\n" }
+    expect(NOT_READ).toBe("  No se pudieron leer los commits de esta carpeta.")
+    // The log fails and HEAD is there: a real failure.
+    const broken = answers({ "rev-parse --is-inside-work-tree": inside, "rev-parse --verify --quiet HEAD": { code: 0, stdout: "abc\n" }, log: { code: 128 } })
+    expect(await readCommits("/x", broken.exec)).toEqual({ kind: "failed" })
+    // A git that did not answer (timeout, cannot start): code -1, at either call.
+    const slow = answers({ "rev-parse --is-inside-work-tree": { code: -1 } })
+    expect(await readCommits("/x", slow.exec)).toEqual({ kind: "failed" })
+    // No HEAD yet (exit 1, nothing printed): an empty repository.
+    const fresh = answers({ "rev-parse --is-inside-work-tree": inside, "rev-parse --verify --quiet HEAD": { code: 1 } })
+    expect(await readCommits("/x", fresh.exec)).toEqual({ kind: "empty" })
+    // Not inside a work tree: git says so with 128.
+    const outside = answers({ "rev-parse --is-inside-work-tree": { code: 128 } })
+    expect(await readCommits("/x", outside.exec)).toEqual({ kind: "not-repo" })
+  })
+
+  test("each git call is given 3 seconds", async () => {
+    const inside = { code: 0, stdout: "true\n" }
+    const ok = answers({ "rev-parse --is-inside-work-tree": inside, "rev-parse --verify --quiet HEAD": { code: 0 }, log: { code: 0, stdout: `abc1234\u001f1\u001ffix\u001e` } })
+    await readCommits("/x", ok.exec)
+    expect(ok.asked.length).toBeGreaterThanOrEqual(2)
+    expect(ok.asked.every((one) => one.timeout === 3000)).toBe(true)
+  })
+
+  test("the stamp is the committer's date, not the author's", async () => {
+    const dir = repository("dates")
+    const author = new Date(2020, 0, 2, 3, 4, 5)
+    const committer = new Date(2026, 11, 14, 9, 4, 7)
+    execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "x"], {
+      cwd: dir,
+      env: { ...process.env, GIT_AUTHOR_DATE: author.toISOString(), GIT_COMMITTER_DATE: committer.toISOString() },
+    })
+    const list = await readCommits(dir)
+    if (list.kind !== "commits") throw new Error(list.kind)
+    expect(commitParts(list.commits[0]!).stamp).toBe("26-12-14_09-04-07")
   })
 })

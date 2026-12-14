@@ -114,3 +114,19 @@ describe("a conversation that moved is followed to its copy", () => {
     expect(cancelled.did).toEqual([])
   })
 })
+
+describe("the record of a copy", () => {
+  test("is written only once the switch happened: not when it is cancelled, nor when it fails", async () => {
+    const order: string[] = []
+    const ok = move({ kind: "keep", onCopied: () => void order.push("recorded"), switchTo: async () => (order.push("switched"), { cancelled: false }) })
+    await moveSession(ok.input)
+    expect(order).toEqual(["switched", "recorded"])
+
+    const told: string[] = []
+    const cancelled = move({ kind: "keep", onCopied: () => void told.push("cancelled"), switchTo: async () => ({ cancelled: true }) })
+    await moveSession(cancelled.input)
+    const failed = move({ kind: "keep", onCopied: () => void told.push("failed"), switchTo: async () => { throw new Error("no trust") } })
+    await moveSession(failed.input)
+    expect(told).toEqual([])
+  })
+})

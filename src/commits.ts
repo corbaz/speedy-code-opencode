@@ -12,6 +12,11 @@ export const COMMIT_COUNT = 20
 /** What the menu says when the folder is not a repository, and when it has no commits yet. */
 export const NOT_A_REPOSITORY = "  Esta carpeta no es un repositorio git."
 export const NO_COMMITS = "  Esta carpeta no tiene commits."
+/** What the menu says when git could not answer (it failed, or took too long): not an empty repository. */
+export const NOT_READ = "  No se pudieron leer los commits de esta carpeta."
+
+/** How long each git call is given. */
+const GIT_WAIT_MS = 3000
 
 /** One commit. */
 export interface Commit {
@@ -29,21 +34,29 @@ export type CommitList =
   | { readonly kind: "commits"; readonly commits: Commit[] }
   | { readonly kind: "not-repo" }
   | { readonly kind: "empty" }
+  | { readonly kind: "failed" }
 
 /** Runs one command and gives its exit code and what it printed; the default is the system's. */
-export type Exec = (argv: readonly string[]) => Promise<{ code: number; stdout: string }>
+export type Exec = (argv: readonly string[], timeoutMs?: number) => Promise<{ code: number; stdout: string }>
 
 const FIELD = "\u001f"
 const RECORD = "\u001e"
 
 /** The newest commits of the repository `dir` is in, or why there are none. */
-export async function readCommits(dir: string, exec: Exec = (argv) => run(argv, { GIT_OPTIONAL_LOCKS: "0" })): Promise<CommitList> {
-  const inside = await exec(["git", "-C", dir, "rev-parse", "--is-inside-work-tree"])
+export async function readCommits(dir: string, exec: Exec = (argv, timeoutMs) => run(argv, { GIT_OPTIONAL_LOCKS: "0" }, timeoutMs)): Promise<CommitList> {
+  const inside = await exec(["git", "-C", dir, "rev-parse", "--is-inside-work-tree"], GIT_WAIT_MS)
+  // -1: git did not run or did not answer in time. Anything else that is not "true": not a work tree.
+  if (inside.code === -1) return { kind: "failed" }
   if (inside.code !== 0 || inside.stdout.trim() !== "true") return { kind: "not-repo" }
-  const log = await exec([
-    "git", "-C", dir, "log", `-n${COMMIT_COUNT}`, "--abbrev=7", `--format=%h${FIELD}%ct${FIELD}%B${RECORD}`,
-  ])
-  if (log.code !== 0) return { kind: "empty" }
+  // A repository with no commits has no HEAD: rev-parse says so with 1 and prints nothing.
+  const head = await exec(["git", "-C", dir, "rev-parse", "--verify", "--quiet", "HEAD"], GIT_WAIT_MS)
+  if (head.code === 1) return { kind: "empty" }
+  if (head.code !== 0) return { kind: "failed" }
+  const log = await exec(
+    ["git", "-C", dir, "log", `-n${COMMIT_COUNT}`, "--abbrev=7", `--format=%h${FIELD}%ct${FIELD}%B${RECORD}`],
+    GIT_WAIT_MS,
+  )
+  if (log.code !== 0) return { kind: "failed" }
   const commits = log.stdout
     .split(RECORD)
     .map((record) => record.replace(/^\s+/, ""))
@@ -56,7 +69,7 @@ export async function readCommits(dir: string, exec: Exec = (argv) => run(argv, 
   return commits.length > 0 ? { kind: "commits", commits } : { kind: "empty" }
 }
 
-/** A commit as a row shows it, split for the aligned columns: the subject, and the date as the audios' rows stamp theirs. */
+/** A commit as a row shows it, split for the aligned columns: the subject, and the committer's date as the audios' rows stamp theirs. */
 export function commitParts(commit: Commit): { description: string; stamp: string } {
   const at = new Date(commit.at)
   const two = (value: number) => String(value).padStart(2, "0")

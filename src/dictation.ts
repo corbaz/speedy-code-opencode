@@ -125,6 +125,8 @@ export class Dictation {
   #token: object | undefined
   /** Settles when the capture under way has ended and its state is reported. */
   #settled: Promise<void> | undefined
+  /** Counts what the person or a caller did to the dictation (a start, a stop, a finish): a restart that waited sees it changed. */
+  #intent = 0
 
   constructor(options: DictationOptions) {
     this.#options = options
@@ -149,7 +151,8 @@ export class Dictation {
   }
 
   async start(language: string, microphone?: string): Promise<void> {
-    await this.stop()
+    this.#intent += 1
+    await this.#halt()
 
     let settle: () => void = () => {}
     this.#settled = new Promise<void>((resolve) => (settle = resolve))
@@ -212,22 +215,33 @@ export class Dictation {
    * Resolves once the new one is launched, not when it ends.
    */
   async restart(language: string, microphone?: string): Promise<void> {
+    const asked = this.#intent
     if (this.#control) {
       const settled = this.#settled
-      await this.finish()
+      await this.#finish()
       if (settled) {
         let timer: ReturnType<typeof setTimeout> | undefined
         const late = new Promise<void>((resolve) => (timer = setTimeout(resolve, RESTART_WAIT_MS)))
         await Promise.race([settled, late])
         clearTimeout(timer)
       }
-      if (this.#control) await this.stop()
+      if (this.#control) await this.#halt()
     }
-    void this.start(language, microphone)
+    // Turned off, or started or finished by someone else, during the wait: that is the person's last word.
+    if (this.#intent !== asked) return
+    // The new capture runs until the dictation ends: its failure goes to the error channel, not nowhere.
+    this.start(language, microphone).catch((error: unknown) => {
+      this.#options.onError?.(error instanceof Error ? error.message : String(error))
+    })
   }
 
   /** Ends the dictation: the phrase under way is still written out first. */
   async stop(): Promise<void> {
+    this.#intent += 1
+    await this.#halt()
+  }
+
+  async #halt(): Promise<void> {
     const control = this.#control
     if (!control) {
       this.#set("off")
@@ -243,6 +257,11 @@ export class Dictation {
 
   /** Asks the engine to finish, keeping the state until it does. */
   async finish(): Promise<void> {
+    this.#intent += 1
+    await this.#finish()
+  }
+
+  async #finish(): Promise<void> {
     if (!this.#control) {
       this.#set("off")
       return
@@ -252,7 +271,7 @@ export class Dictation {
       await this.#options.writeControl(this.#control, "stop")
     } catch (error) {
       this.#options.onError?.(error instanceof Error ? error.message : String(error))
-      await this.stop()
+      await this.#halt()
     }
   }
 }

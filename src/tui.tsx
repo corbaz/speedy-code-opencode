@@ -8,7 +8,7 @@ import { Plugin } from "@opencode/plugin/tui"
 import { Show, createEffect, createSignal, onCleanup } from "solid-js"
 
 import { COMMAND_HELP, routeCommand } from "./commands"
-import { commitKey, commitMessage, readCommits, shownFrom as rowSource, type Commit } from "./commits"
+import { commitKey, commitMessage, readCommits, shownFrom as rowSource, type Commit, type CommitList } from "./commits"
 import { changeMicrophone, Dictation } from "./dictation"
 import { createListener, createPlayer, createSpeaker } from "./engine"
 import {
@@ -1233,7 +1233,9 @@ export default Plugin.define({
         draft.commitsOpen = true
         draft.commits = undefined
       })
-      const list = await readCommits(sessionFolder())
+      const list = await readCommits(sessionFolder()).catch((): CommitList => ({ kind: "failed" }))
+      // Closed, or gone back to the audios, while git answered: the answer is not shown.
+      if (!menus.commitsOpen) return
       setMenus((draft) => {
         draft.commits = list
       })
@@ -1258,10 +1260,20 @@ export default Plugin.define({
         draft.text = text
       })
       isSelectionRead = true
-      void narrate(text, true, "commit").then(() => {
-        if (mine === readRun) readingRow = ""
-        return refreshClips()
-      })
+      void narrate(text, true, "commit")
+        .then(() => {
+          if (mine === readRun) readingRow = ""
+          return refreshClips()
+        })
+        .catch((error: unknown) => {
+          // The reading failed: its row is no longer the one reading.
+          if (mine === readRun) {
+            readingRow = ""
+            isSelectionRead = false
+            onSpeech("idle")
+          }
+          toast(error instanceof Error ? error.message : String(error), "error")
+        })
     }
 
     const clearClips = async () => {

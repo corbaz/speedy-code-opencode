@@ -6,7 +6,7 @@
 import { FOCUS_COLOR, FOCUS_OFF_COLOR, FOCUS_ON_COLOR } from "../src/focus"
 import { EFFORT_TONES, cells, labelCase, type SpeechState } from "../src/footer"
 import { copiedMeta, copiedNumber, textLine, thumbRows, type CopiedImage, type CopiedText } from "../src/clipboard-history"
-import { commitKey, commitParts, NO_COMMITS, NOT_A_REPOSITORY, type Commit, type CommitList } from "../src/commits"
+import { commitKey, commitParts, NO_COMMITS, NOT_A_REPOSITORY, NOT_READ, type Commit, type CommitList } from "../src/commits"
 import { clipParts, type HistoryClip } from "../src/history"
 import { LANGUAGES, type Picks } from "../src/settings"
 import { micName, voiceTitle, type Voice } from "../src/voices"
@@ -286,6 +286,7 @@ export function historyMenu(state: () => HistoryMenuInput): MenuSpec {
       rows.push({ spans: [{ text: " ‹ volver al historial", color: CLIPS_COLOR, bold: true }], action: () => input.on.closeCommits() })
       if (input.commits?.kind === "not-repo") rows.push({ spans: [{ text: NOT_A_REPOSITORY, color: MUTED }] })
       if (input.commits?.kind === "empty") rows.push({ spans: [{ text: NO_COMMITS, color: MUTED }] })
+      if (input.commits?.kind === "failed") rows.push({ spans: [{ text: NOT_READ, color: MUTED }] })
       for (const commit of input.commits?.kind === "commits" ? input.commits.commits : []) {
         const sign = signOf(commitKey(commit), "▶")
         const { description, stamp } = commitParts(commit)

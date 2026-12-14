@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { mkdirSync } from "node:fs"
+import { mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -8,7 +8,7 @@ import type { PiApi, PiCommandContext, PiComponent, PiContext, PiOverlayOptions,
 import { plainOf } from "../pi/paint"
 import { startApp } from "../pi/app"
 import { GENTLE_STATE } from "../pi/gentle"
-import { DATA_ROOT } from "../pi/store"
+import { DATA_ROOT, saveMoves } from "../pi/store"
 
 // The app's data is the test run's own folder (tests/setup.ts names it before anything loads). Run without
 // that setup, the app would keep its data in the person's folder: nothing is run against that.
@@ -278,6 +278,40 @@ describe("speedy's app in Pi, a session after another", () => {
     } finally {
       app.stop()
     }
+  })
+
+  test.skipIf(!isOwnHome)("a conversation that moved is followed to its last copy even when that copy's folder is the one worked in; the notice is kept only for a switch that happened", async () => {
+    const NOTICE = Symbol.for("speedy-code.pi.notice")
+    const slot = globalThis as unknown as Record<symbol, { text: string } | undefined>
+    const original = join(home, "original.jsonl")
+    const copy = join(home, "copy-back.jsonl")
+    writeFileSync(original, "{}\n")
+    writeFileSync(copy, "{}\n")
+    const run = async (cancelled: boolean) => {
+      slot[NOTICE] = undefined
+      saveMoves([{ from: original, file: copy, folder: home }])
+      const one = session()
+      ;(one.ctx.sessionManager as { getSessionFile?: () => string }).getSessionFile = () => original
+      const did: string[] = []
+      const app = startApp(one.pi, one.ctx, { python: join(home, "no-python"), git: NO_GIT })
+      const command = Object.assign(Object.create(one.ctx as object), { switchSession: async (file: string) => (did.push(file), { cancelled }) }) as PiCommandContext
+      try {
+        // The screen is up: the start asks for the move, as its command does.
+        bar(one)
+        await app.move("", command)
+        return { did, said: one.at.said, notice: (slot[NOTICE] as { text: string } | undefined)?.text }
+      } finally {
+        app.stop()
+        rmSync(join(home, "moves.json"), { force: true })
+      }
+    }
+    const moved = await run(false)
+    expect(moved.did).toEqual([copy])
+    expect(moved.said.some((line) => line.includes("ya trabaja en"))).toBe(false)
+    expect(moved.notice).toBe(`esta conversación sigue en ${home}`)
+    const refused = await run(true)
+    expect(refused.did).toEqual([copy])
+    expect(refused.notice).toBeUndefined()
   })
 
   test.skipIf(!isOwnHome)("where Gentle's own bar is loaded (Gentle Shell, or a Pi with its package) it is not drawn while speedy's status line is, and is its own again when the app stops", () => {

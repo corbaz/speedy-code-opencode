@@ -329,3 +329,57 @@ describe("changing the microphone while dictating", () => {
     await dictation.stop()
   })
 })
+
+describe("restarting a capture", () => {
+  /** An engine whose process ends when it is stopped, or when asked to stop; the test releases the asked stop. */
+  function engine(onState: (state: string) => void = () => {}, errors: string[] = []) {
+    const requests: Array<string | undefined> = []
+    const releases: Array<() => void> = []
+    const dictation = new Dictation({
+      listen: (request) => {
+        requests.push(request.microphone)
+        let release: () => void = () => {}
+        const gate = new Promise<void>((resolve) => (release = resolve))
+        releases.push(release)
+        return { stop: () => release(), output: (async function* () { yield "ready\n"; await gate })() }
+      },
+      controlPath: () => "listen.txt",
+      writeControl: async () => {},
+      onState,
+      onText: () => {},
+      onError: (message) => void errors.push(message),
+    })
+    return { dictation, requests, releases }
+  }
+
+  test("a dictation turned off while the old capture ends does not start again", async () => {
+    const { dictation, requests, releases } = engine()
+    void dictation.start("es", "A")
+    await flush()
+    const restarted = dictation.restart("es", "B")
+    await flush()
+    // The person turns it off during the wait.
+    await dictation.stop()
+    releases[0]?.()
+    await restarted
+    await flush()
+    expect(requests).toEqual(["A"])
+    expect(dictation.state).toBe("off")
+  })
+
+  test("a start that fails reaches the error channel instead of being lost", async () => {
+    const errors: string[] = []
+    let loadings = 0
+    const { dictation, releases } = engine((state) => {
+      if (state === "loading" && ++loadings === 3) throw new Error("state sink broke")
+    }, errors)
+    void dictation.start("es", "A")
+    await flush()
+    const restarted = dictation.restart("es", "B")
+    await flush()
+    releases[0]?.()
+    await restarted
+    await flush()
+    expect(errors).toEqual(["state sink broke"])
+  })
+})

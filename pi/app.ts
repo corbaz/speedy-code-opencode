@@ -570,11 +570,14 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext, deps: AppDeps = {}
    * A session whose conversation "Seguir esta" copied to another folder goes on in the copy: by the command 📍
    * runs (Pi lets only a command switch session), which says so in the session that comes.
    */
+  /** What a follow kept to say, until the move happened or failed. */
+  let followNotice = ""
   const followCopy = (): void => {
     const target = withPi(() => followMove(loadMoves(), ctx.sessionManager.getSessionFile?.(), isFile, isDirectory), undefined)
     if (!target) return
     waitingMove = { folder: target.folder, kind: "follow", target: target.file, at: Date.now() }
-    notices.keep(`esta conversación sigue en ${target.folder}`, "info")
+    followNotice = `esta conversación sigue en ${target.folder}`
+    notices.keep(followNotice, "info")
     hostCommand(`/${MOVE_COMMAND}`, true)
   }
   /** 📍 on a folder of the explorer: the window's work goes there, unless the session already works there. */
@@ -886,9 +889,22 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext, deps: AppDeps = {}
       const waiting = waitingMove && Date.now() - waitingMove.at <= MOVE_WAIT_MS ? waitingMove : undefined
       waitingMove = undefined
       const asked = moveRequest(waiting, typed)
-      if (!asked) return say(`decime la carpeta: /${MOVE_COMMAND} <carpeta>`, "warning")
+      // What the start of a followed conversation kept to say stays only if the window really goes to the copy.
+      const unsaid = (): void => {
+        if (!followNotice) return
+        followNotice = ""
+        notices.keep("")
+      }
+      if (!asked) {
+        unsaid()
+        return say(`decime la carpeta: /${MOVE_COMMAND} <carpeta>`, "warning")
+      }
       const folder = resolve(command.cwd, asked.folder)
-      if (sameFolder(folder, command.cwd, process.platform)) return say(`la sesión ya trabaja en ${folderName(folder)}.`)
+      // A copy that was moved back to the folder the original lives in is still another session: it is switched to.
+      if (asked.kind !== "follow" && sameFolder(folder, command.cwd, process.platform)) {
+        unsaid()
+        return say(`la sesión ya trabaja en ${folderName(folder)}.`)
+      }
       const problem = await moveSession({
         folder,
         kind: asked.kind,
@@ -908,7 +924,10 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext, deps: AppDeps = {}
         remove: (file) => rmSync(file, { force: true }),
       })
       // Moved, the session that comes says so itself (its folder is on the bar); what went wrong is said here.
-      if (problem) say(problem, "error")
+      if (problem) {
+        unsaid()
+        say(problem, "error")
+      } else followNotice = ""
     },
   }
 }

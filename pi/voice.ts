@@ -381,7 +381,7 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
     commitsOpen = true
     commits = undefined
     shell.redraw()
-    const list = await readCommits(shell.cwd())
+    const list = await readCommits(shell.cwd()).catch((): CommitList => ({ kind: "failed" }))
     if (!commitsOpen) return
     commits = list
     shell.redraw()
