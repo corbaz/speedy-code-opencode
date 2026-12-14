@@ -47,6 +47,7 @@ export const NERD_ICONS: Readonly<Record<string, string>> = {
   "♀": "\uf221", // fa-venus
   "♂": "\uf222", // fa-mars
   "✦": "\uf005", // fa-star
+  "≡": "\uf03a", // fa-list: the folder's commits
   "✎": "\uf044", // fa-edit
   "✚": "\uf067", // fa-plus
   "▤": "\uf1de", // fa-sliders

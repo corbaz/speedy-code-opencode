@@ -22,6 +22,9 @@ describe("the Nerd Fonts icons", () => {
   })
 
   test("a one-cell sign's glyph brings the cell it spills over", () => {
+    // The commits row's sign has its glyph too: with glyphs its name starts where the rows of ▶ and ✦ start theirs.
+    expect(nerdText(" ≡ ")).toBe(nerdText(" ▶ ").replace("\uf04b", "\uf03a"))
+    for (const sign of [" ▶ ", " ✦ "]) expect(cells(nerdText(" ≡ "))).toBe(cells(nerdText(sign)))
     expect(nerdText(" × ")).toBe(" \uea76 ")
     expect(nerdText(" ⏸\ufe0e ")).toBe(" \uf04c  ")
     expect(nerdText("✔ listo · ⚠  compactar")).toBe("\uf00c  listo · \uf071   compactar")
