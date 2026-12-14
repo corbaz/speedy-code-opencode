@@ -25,7 +25,7 @@ case "$*" in
   *"$SC_GIT_FAILS"*pull*) [ -n "$SC_GIT_FAILS" ] && exit 1 ;;
 esac
 case "$1" in
-  clone) mkdir -p "$3/.git" "$3/setup"; printf '#!/bin/bash\necho "installer $0" >> "$SC_CALLS"\n' > "$3/setup/install.sh" ;;
+  clone) mkdir -p "$3/.git" "$3/setup"; printf '#!/bin/bash\necho "installer $0" >> "$SC_CALLS"\n[ -z "$SC_INSTALL_FAILS" ]\n' > "$3/setup/install.sh" ;;
 esac
 # A pull that brings a newer sc.sh.
 case "$*" in *pull*) [ -n "$SC_NEWER" ] && [ -z "$SC_AGAIN" ] && echo '# newer' >> "$SC_NEWER" ;; esac
@@ -83,6 +83,13 @@ check 'a pull that fails: it ends badly' '[ "$code" = 1 ]'
 
 fresh; rm -rf "$HOME/.config/opencode/plugins/speedy-code"; run
 check 'no clone yet: cloned and installed' 'called "git clone https://github.com/corbaz/speedy-code-opencode .*plugins/speedy-code" && called "installer setup/install.sh" && says "✔ OpenCode"'
+
+fresh; rm -rf "$HOME/.config/opencode/plugins/speedy-code"; SC_INSTALL_FAILS=1 run
+check 'a first install that fails: it says so' 'says "✘ OpenCode .*falló la instalación" && [ "$code" = 1 ]'
+: > "$SC_CALLS"; run
+check 'a first install that failed is tried again, not passed for an update' 'called "installer setup/install.sh" && says "✔ OpenCode .*actualizado" && [ "$code" = 0 ]'
+: > "$SC_CALLS"; run
+check 'a first install that ended is not run again' '! called "installer setup/install.sh" && called "plugins/speedy-code pull"'
 
 fresh; rm "$root/bin/gentle-shell"; run opencode
 check 'one named, another missing: the missing one is not listed as installed' 'says "– Gentle Shell *no está instalado" && says "· Pi .*instalado, no pedido esta vez"'
