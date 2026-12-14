@@ -11,6 +11,7 @@ import { join } from "node:path"
 
 import { createPlayer, createSpeaker } from "../src/engine"
 import type { SpeechState } from "../src/footer"
+import { commitKey, commitMessage, readCommits, type Commit, type CommitList } from "../src/commits"
 import { ClipPlayer, listClips, withStarted, type HistoryClip } from "../src/history"
 import { Narration, historyName, plain } from "../src/narration"
 import { createPolisher } from "../src/polish"
@@ -49,9 +50,12 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
   /** What sounds or is being made: a 📎 row, a narration's file, or nothing. */
   let source = ""
   // The 📎 row reading now, from its press until its narration is in the history, and the press last made.
-  let readingRow: ReadRow | "" = ""
+  let readingRow: ReadRow | string = ""
   let readRun = 0
   let clips: HistoryClip[] = []
+  // Whether 📎 shows the working folder's commits instead of the audios, and what was read of them.
+  let commitsOpen = false
+  let commits: CommitList | undefined
 
   const onSpeech = (asked: SpeechState): void => {
     // A 📎 row reading keeps its ⏸ through the stops on the way to its narration.
@@ -85,7 +89,8 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
         rowNarration = 0
         readingRow = ""
         if (!isAgain) startedClips.add(file)
-        source = file
+        // A commit's row goes on showing the reading: its audio is in the history all the same.
+        if (!source.startsWith("commit:")) source = file
         clips = withStarted(clips, startedClips)
         shell.redraw()
       }
@@ -156,7 +161,7 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
     // The same answer in the same language keeps the file it was kept in: it is not kept again.
     if (!isSame) kept = { answer, lang, mode, file: "" }
     // A whole text a 📎 row reads is cut where the voice engine and a model can take it.
-    let text = mode === "whole" ? cutWhole(answer) : answer
+    let text = mode === "whole" || mode === "commit" ? cutWhole(answer) : answer
     const request = narrationRequest(text, lang, LANGUAGES.find(([code]) => code === lang)?.[2] ?? "Spanish", mode)
     if (request) {
       await stopClips()
@@ -370,6 +375,41 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
     await clipPlayer.play(clip)
   }
 
+  /** The row that reads the commits: the working folder's last ones take the menu's place. */
+  const openCommits = async (): Promise<void> => {
+    commitsOpen = true
+    commits = undefined
+    shell.redraw()
+    const list = await readCommits(shell.cwd())
+    if (!commitsOpen) return
+    commits = list
+    shell.redraw()
+  }
+
+  /** A commit's ▶: its whole message is read, translated to the narrator's language when it is in another. */
+  const pressCommit = async (commit: Commit): Promise<void> => {
+    const key = commitKey(commit)
+    if (source === key && state === "playing") return activeSpeech().pause()
+    if (source === key && state === "paused") return activeSpeech().resume()
+    if (source === key && state !== "idle") return endReading()
+    const mine = ++readRun
+    readingRow = key
+    await clipPlayer.stop()
+    await narration.stop()
+    source = key
+    onSpeech("thinking")
+    const text = commitMessage(commit)
+    reply = text
+    isRowRead = true
+    aside(
+      narrate(text, true, "commit").then(() => {
+        if (mine === readRun) readingRow = ""
+        return refreshClips()
+      }),
+      failed,
+    )
+  }
+
   const clearClips = async (): Promise<void> => {
     await activeSpeech().stop()
     const names = await readdir(audioDir).catch(() => [] as string[])
@@ -385,7 +425,19 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
     clips,
     source,
     speech: state,
-    on: { read: (row) => void readRow(row), press: (clip) => void pressClip(clip), clear: () => void clearClips() },
+    commitsOpen,
+    commits,
+    on: {
+      read: (row) => void readRow(row),
+      press: (clip) => void pressClip(clip),
+      openCommits: () => void openCommits(),
+      closeCommits: () => {
+        commitsOpen = false
+        shell.redraw()
+      },
+      pressCommit: (commit) => void pressCommit(commit),
+      clear: () => void clearClips(),
+    },
   }))
 
   return {
@@ -407,6 +459,7 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
     },
     openVoices,
     async openHistory() {
+      commitsOpen = false
       shell.openMenu(historySpec)
       await refreshClips()
     },

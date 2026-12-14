@@ -147,28 +147,63 @@ describe("the voices menu", () => {
 
 describe("the audio history menu", () => {
   const clip = { path: "/a/hola-11-12-26_10-00-00.mp3", name: "hola-11-12-26_10-00-00" }
+  const none = { read: () => {}, press: () => {}, clear: () => {}, openCommits: () => {}, closeCommits: () => {}, pressCommit: () => {} }
+  const view = { commitsOpen: false, commits: undefined }
   test("reads the clipboard whole or short, lists the narrations kept, and forgets them", () => {
     const said: string[] = []
-    const menu = historyMenu(() => ({ clips: [clip], source: "", speech: "idle", on: { read: (row) => said.push(row), press: (one) => said.push(one.name), clear: () => said.push("clear") } }))
+    const menu = historyMenu(() => ({ ...view, clips: [clip], source: "", speech: "idle", on: { ...none, read: (row) => said.push(row), press: (one) => said.push(one.name), clear: () => said.push("clear") } }))
     const rows = menu.build(80)
-    expect(texts(rows).slice(0, 2)).toEqual([" ▶  leer portapapeles", " ✦  resumir portapapeles"])
-    expect(texts(rows)[2]).toContain("hola")
-    expect(texts(rows)[2]).toContain("11-12-26_10-00-00")
+    expect(texts(rows).slice(0, 3)).toEqual([" ▶  leer portapapeles", " ✦  resumir portapapeles", " ≡  leer los últimos commits"])
+    expect(texts(rows)[3]).toContain("hola")
+    expect(texts(rows)[3]).toContain("11-12-26_10-00-00")
     rows[0]?.action?.()
     rows[1]?.action?.()
-    rows[2]?.action?.()
+    rows[3]?.action?.()
     rows.at(-1)?.spans[0]?.action?.()
     expect(said).toEqual(["clipboard", "summary", "hola-11-12-26_10-00-00", "clear"])
   })
 
   test("marks the row that sounds with ⏸ in yellow and ⏵ once paused, and says so when nothing is kept", () => {
-    const on = { read: () => {}, press: () => {}, clear: () => {} }
-    const playing = historyMenu(() => ({ clips: [clip], source: clip.path, speech: "playing", on })).build(80)
-    expect(playing[2]?.spans[0]).toMatchObject({ text: " ⏸︎ ", color: "#ffd43b" })
+    const playing = historyMenu(() => ({ ...view, clips: [clip], source: clip.path, speech: "playing", on: none })).build(80)
+    expect(playing[3]?.spans[0]).toMatchObject({ text: " ⏸︎ ", color: "#ffd43b" })
     expect(playing[0]?.spans[0]?.text).toBe(" ▶ ")
-    const paused = historyMenu(() => ({ clips: [clip], source: "summary", speech: "paused", on })).build(80)
+    const paused = historyMenu(() => ({ ...view, clips: [clip], source: "summary", speech: "paused", on: none })).build(80)
     expect(paused[1]?.spans[0]?.text).toBe(" ⏵ ")
-    expect(texts(historyMenu(() => ({ clips: [], source: "", speech: "idle", on })).build(120))[2]).toContain("Todavía no hay audios")
+    expect(texts(historyMenu(() => ({ ...view, clips: [], source: "", speech: "idle", on: none })).build(120))[3]).toContain("Todavía no hay audios")
+  })
+
+  test("the commits row opens the commits' view: back, a row each with ▶, subject, hash and date, newest first", () => {
+    const said: string[] = []
+    const commits = [
+      { hash: "abc1234", subject: "fix: second", message: "fix: second", at: new Date(2026, 11, 14, 9, 4, 7).getTime() },
+      { hash: "def5678", subject: "feat: first", message: "feat: first\n\nwhy", at: new Date(2026, 11, 13, 8, 0, 0).getTime() },
+    ]
+    const on = { ...none, openCommits: () => said.push("open"), closeCommits: () => said.push("back"), pressCommit: (one: { hash: string }) => said.push(one.hash) }
+    const closed = historyMenu(() => ({ ...view, clips: [], source: "", speech: "idle", on })).build(80)
+    closed[2]?.action?.()
+    expect(said).toEqual(["open"])
+
+    const open = historyMenu(() => ({ clips: [clip], source: "", speech: "idle", commitsOpen: true, commits: { kind: "commits", commits }, on })).build(80)
+    expect(texts(open)[0]).toBe(" ‹ volver al historial")
+    expect(texts(open)[1]).toContain("▶")
+    expect(texts(open)[1]).toContain("fix: second")
+    expect(texts(open)[1]).toContain("abc1234 26-12-14_09-04-07")
+    expect(texts(open)[2]).toContain("def5678 26-12-13_08-00-00")
+    expect(texts(open).join("")).not.toContain("hola")
+    open[0]?.action?.()
+    open[1]?.action?.()
+    open[2]?.action?.()
+    expect(said).toEqual(["open", "back", "abc1234", "def5678"])
+  })
+
+  test("the commit that sounds shows ⏸ in yellow, and the empty views say why", () => {
+    const commit = { hash: "abc1234", subject: "fix", message: "fix", at: 0 }
+    const playing = historyMenu(() => ({ clips: [], source: "commit:abc1234", speech: "playing", commitsOpen: true, commits: { kind: "commits", commits: [commit] }, on: none })).build(80)
+    expect(playing[1]?.spans[0]).toMatchObject({ text: " ⏸︎ ", color: "#ffd43b" })
+    const notRepo = historyMenu(() => ({ clips: [], source: "", speech: "idle", commitsOpen: true, commits: { kind: "not-repo" }, on: none })).build(80)
+    expect(texts(notRepo)[1]).toBe("  Esta carpeta no es un repositorio git.")
+    const empty = historyMenu(() => ({ clips: [], source: "", speech: "idle", commitsOpen: true, commits: { kind: "empty" }, on: none })).build(80)
+    expect(texts(empty)[1]).toBe("  Esta carpeta no tiene commits.")
   })
 })
 

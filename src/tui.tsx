@@ -8,7 +8,8 @@ import { Plugin } from "@opencode/plugin/tui"
 import { Show, createEffect, createSignal, onCleanup } from "solid-js"
 
 import { COMMAND_HELP, routeCommand } from "./commands"
-import { Dictation } from "./dictation"
+import { commitKey, commitMessage, readCommits, type Commit } from "./commits"
+import { changeMicrophone, Dictation } from "./dictation"
 import { createListener, createPlayer, createSpeaker } from "./engine"
 import {
   LABEL_FILL,
@@ -348,7 +349,7 @@ export default Plugin.define({
     // A sound that ends leaves no row of the history menu marked as playing.
     // The 📎 row reading now, from its press until its narration is in the history, and the press last made:
     // one ended or followed by another while the clipboard is read makes nothing.
-    let readingRow: ReadRow | "" = ""
+    let readingRow: ReadRow | string = ""
     let readRun = 0
     const onSpeech = (asked: SpeechState) => {
       // A 📎 row reading keeps its ⏸ through the stops on the way to its narration.
@@ -386,7 +387,8 @@ export default Plugin.define({
           readingRow = ""
           if (!isAgain) startedClips.add(file)
           setMenus((draft) => {
-            draft.clipNow = file
+            // A commit's row goes on showing the reading: its audio is in the history all the same.
+            if (!draft.clipNow.startsWith("commit:")) draft.clipNow = file
             draft.clips = withStarted(draft.clips, startedClips)
           })
         }
@@ -490,7 +492,7 @@ export default Plugin.define({
       // The same answer in the same language keeps the file it was kept in: it is not kept again.
       if (!isSame) kept = { answer, lang, mode, file: "" }
       // A whole text a 📎 row reads is cut where the voice engine and a model can take it.
-      let text = mode === "whole" ? cutWhole(answer) : answer
+      let text = mode === "whole" || mode === "commit" ? cutWhole(answer) : answer
       const request = narrationRequest(text, lang, LANGUAGES.find(([code]) => code === lang)?.[2] ?? "Spanish", mode)
       if (request) {
         await stopClips()
@@ -1062,6 +1064,7 @@ export default Plugin.define({
     const closeMenu = () =>
       setMenus((draft) => {
         draft.open = ""
+        draft.commitsOpen = false
       })
 
     /** Opens a menu above the prompt; its icon clicked again closes it. */
@@ -1087,6 +1090,9 @@ export default Plugin.define({
         }
       }
       if (which === "history") {
+        setMenus((draft) => {
+          draft.commitsOpen = false
+        })
         // Only a selection that holds words counts. The clipboard is read after the menu is open:
         // PowerShell takes seconds to start on a busy machine.
         const selected = selectedWords()
@@ -1220,6 +1226,43 @@ export default Plugin.define({
       await clipPlayer.play(clip)
     }
 
+    /** The row that reads the commits: the working folder's last ones take the menu's place. */
+    const openCommits = async () => {
+      setMenus((draft) => {
+        draft.commitsOpen = true
+        draft.commits = undefined
+      })
+      const list = await readCommits(sessionFolder())
+      setMenus((draft) => {
+        draft.commits = list
+      })
+    }
+
+    /** A commit's ▶: its whole message is read, translated to the narrator's language when it is in another. */
+    const pressCommit = async (commit: Commit) => {
+      const key = commitKey(commit)
+      if (menus.clipNow === key && speech.state === "playing") return activeSpeech().pause()
+      if (menus.clipNow === key && speech.state === "paused") return activeSpeech().resume()
+      if (menus.clipNow === key && speech.state !== "idle") return endReading()
+      const mine = ++readRun
+      readingRow = key
+      await clipPlayer.stop()
+      await narration.stop()
+      setMenus((draft) => {
+        draft.clipNow = key
+      })
+      onSpeech("thinking")
+      const text = commitMessage(commit)
+      setReply((draft) => {
+        draft.text = text
+      })
+      isSelectionRead = true
+      void narrate(text, true, "commit").then(() => {
+        if (mine === readRun) readingRow = ""
+        return refreshClips()
+      })
+    }
+
     const clearClips = async () => {
       await activeSpeech().stop()
       const dir = join(DATA_ROOT, "audio")
@@ -1238,10 +1281,17 @@ export default Plugin.define({
     }
 
     const pickMic = async (name: string) => {
+      const previous = settings.mic
       await update((draft) => {
         draft.mic = name
       })
       closeMenu()
+      // On, the capture goes on with the picked device; the end of the old one is not the dictation's end.
+      const wasDelivering = deliverOnEnd
+      deliverOnEnd = false
+      const restarted = changeMicrophone(dictation, previous, name, settings.picks.active ?? "es")
+      if (restarted) await restarted
+      deliverOnEnd = wasDelivering
     }
 
     const imagesDir = join(DATA_ROOT, "images")
@@ -2421,6 +2471,12 @@ export default Plugin.define({
       readSelection: (row) => void readSelection(row),
       takeSelection: takePressedSelection,
       pressClip: (clip) => void pressClip(clip),
+      openCommits: () => void openCommits(),
+      closeCommits: () =>
+        setMenus((draft) => {
+          draft.commitsOpen = false
+        }),
+      pressCommit: (commit) => void pressCommit(commit),
       clearClips: () => void clearClips(),
       pickMic: (name) => void pickMic(name),
       viewImage,

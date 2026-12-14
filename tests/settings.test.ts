@@ -34,8 +34,10 @@ describe("settings defaults", () => {
     expect(SPEEDY_STORE_KEY).toBe("speedy-code.settings")
   })
 
-  test("starts with the narrator off and the Spanish voice picked", () => {
-    expect(DEFAULT_SETTINGS.narrator).toBe(false)
+  test("starts with the narrator on and the Spanish voice picked; a saved off stays off", () => {
+    expect(DEFAULT_SETTINGS.narrator).toBe(true)
+    expect(settingsFromSaved(undefined).narrator).toBe(true)
+    expect(settingsFromSaved({ narrator: false }).narrator).toBe(false)
     expect(DEFAULT_SETTINGS.picks.active).toBe("es")
     expect(DEFAULT_SETTINGS.picks.es).toBe("es-PR-VictorNeural")
     expect(DEFAULT_SETTINGS.mic).toBe("")
@@ -149,7 +151,7 @@ describe("settingsFromSaved", () => {
   })
 
   test("ignores a wrong narrator type", () => {
-    expect(settingsFromSaved({ narrator: "yes" }).narrator).toBe(false)
+    expect(settingsFromSaved({ narrator: "yes" }).narrator).toBe(true)
   })
 })
 

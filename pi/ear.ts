@@ -6,7 +6,7 @@
 
 import { join } from "node:path"
 
-import { Dictation } from "../src/dictation"
+import { changeMicrophone, Dictation } from "../src/dictation"
 import { createListener } from "../src/engine"
 import type { ListeningState } from "../src/footer"
 import { createPolisher } from "../src/polish"
@@ -112,10 +112,14 @@ export function createEar(shell: Shell, voice: { quiet(): Promise<void> }): Ear 
     mic: shell.settings().mic,
     systemName: systemName(),
     pick: (name) => {
+      const previous = shell.settings().mic
       shell.update((draft) => {
         draft.mic = name
       })
       shell.closeMenu()
+      // On, the capture goes on with the picked device; off, it is only saved.
+      const restarted = changeMicrophone(dictation, previous, name, shell.settings().picks.active ?? "es")
+      if (restarted) aside(restarted, failed)
     },
   }))
 

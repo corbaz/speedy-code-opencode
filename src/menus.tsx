@@ -12,6 +12,7 @@ import { AGENT_COLOR, DISABLED_COLOR, LABEL_FILL, LABEL_TEXT, SESSIONS_COLOR, ce
 import { sessionStamp, type SessionRow } from "./sessions"
 import type { AgentRow } from "./agents"
 import { FOCUS_COLOR, FOCUS_MEDIUM_COLOR, FOCUS_OFF_COLOR, FOCUS_ON_COLOR, FOCUS_STATES, type Focus } from "./focus"
+import { commitKey, commitParts, NO_COMMITS, NOT_A_REPOSITORY, type Commit, type CommitList } from "./commits"
 import { clipParts, type HistoryClip } from "./history"
 import { copiedMeta, copiedNumber, textLine, thumbRows, type CopiedImage, type CopiedText } from "./clipboard-history"
 import { iconText, type IconSet } from "./icons"
@@ -58,6 +59,9 @@ export interface MenuState {
   voices: Voice[]
   mics: string[]
   clips: HistoryClip[]
+  /** Whether the 📎 menu shows the working folder's commits instead of the audios, and what was read of them. */
+  commitsOpen: boolean
+  commits: CommitList | undefined
   /** The sessions the host keeps, newest first, read as their menu opens. */
   sessions: SessionRow[]
   /** The agents a person picks, read as their menu opens. */
@@ -92,6 +96,8 @@ export const INITIAL_MENU: MenuState = {
   voices: [],
   mics: [],
   clips: [],
+  commitsOpen: false,
+  commits: undefined,
   sessions: [],
   agents: [],
   clipNow: "",
@@ -164,6 +170,10 @@ export interface MenuApi {
   /** Takes the text selected as a row is pressed down: the renderer clears it on that press. */
   readonly takeSelection: () => void
   readonly pressClip: (clip: HistoryClip) => void
+  /** The 📎 row that lists the working folder's commits, the way back to the audios, and a commit's ▶. */
+  readonly openCommits: () => void
+  readonly closeCommits: () => void
+  readonly pressCommit: (commit: Commit) => void
   readonly clearClips: () => void
   readonly pickMic: (name: string) => void
   readonly viewImage: (image: KeptImage) => void
@@ -431,15 +441,15 @@ function HistoryMenu(props: { api: MenuApi }) {
   // A row that reads: ▶ (✦ to tell it short); from the press a yellow ⏸ that ends it, then ⏸ and ⏵ as it plays. With ⚙ → Ver labels on,
   // the pointer on it shows what it does after its name.
   const [tipped, setTipped] = createSignal("")
-  const readRow = (row: ReadRow, idle: string, name: string, tip: string) => (
+  const readRow = (row: string, idle: string, name: string, tip: string, press: () => void = () => api.readSelection(row as ReadRow)) => (
     <box
       flexDirection="row"
       onMouseDown={() => api.takeSelection()}
       onMouseOver={() => setTipped(row)}
       onMouseOut={() => setTipped((now) => (now === row ? "" : now))}
     >
-      <Btn label={` ${glyphOf(row, idle).glyph} `} color={glyphOf(row, idle).color} bold onPress={() => api.readSelection(row)} />
-      <Btn label={` ${name}`} color="#ffd43b" bold onPress={() => api.readSelection(row)} />
+      <Btn label={` ${glyphOf(row, idle).glyph} `} color={glyphOf(row, idle).color} bold onPress={press} />
+      <Btn label={` ${name}`} color="#ffd43b" bold onPress={press} />
       <Show when={api.labels() && tipped() === row}>
         <box flexShrink={0} marginLeft={2}>
           <Label text={` ${labelCase(tip)} `} color={LABEL_TEXT} bg={LABEL_FILL} bold />
@@ -447,11 +457,37 @@ function HistoryMenu(props: { api: MenuApi }) {
       </Show>
     </box>
   )
+  // The commits' view: the way back, then a row each (▶, the subject fitted, the short hash and the date).
+  const commitsView = () => {
+    const list = (): CommitList | undefined => api.state.commits
+    const subjectWidth = () => Math.max(10, api.width() - 12 - 18 - 8)
+    return (
+      <box flexDirection="column">
+        <Btn label=" ‹ volver al historial" color="#ffd43b" bold onPress={() => api.closeCommits()} />
+        <Show when={list()?.kind === "not-repo"}>
+          <Label text={NOT_A_REPOSITORY} dim />
+        </Show>
+        <Show when={list()?.kind === "empty"}>
+          <Label text={NO_COMMITS} dim />
+        </Show>
+        <For each={(list() as Extract<CommitList, { kind: "commits" }> | undefined)?.commits ?? []}>
+          {(commit) => (
+            <box flexDirection="row">
+              <Btn label={` ${glyphOf(commitKey(commit)).glyph} `} color={glyphOf(commitKey(commit)).color} bold onPress={() => api.pressCommit(commit)} />
+              <Btn label={` ${fit(commitParts(commit).description, subjectWidth())} ${commit.hash} ${commitParts(commit).stamp}`} onPress={() => api.pressCommit(commit)} />
+            </box>
+          )}
+        </For>
+      </box>
+    )
+  }
   return (
+    <Show when={!api.state.commitsOpen} fallback={commitsView()}>
     <box flexDirection="column">
       {readRow("selection", "▶", "leer selección", "lee todo lo marcado")}
       {readRow("clipboard", "▶", "leer portapapeles", "lee todo lo último copiado")}
       {readRow("summary", "✦", "resumir selección", "lo resume en pocas oraciones")}
+      {readRow("commits", "≡", "leer los últimos commits", "muestra los commits de esta carpeta, del último al primero", () => api.openCommits())}
       <Show
         when={api.state.clips.length > 0}
         fallback={
@@ -476,6 +512,7 @@ function HistoryMenu(props: { api: MenuApi }) {
         <Btn label=" 🗑️ Borrar Historial " color="#ff6b6b" bold onPress={() => api.clearClips()} />
       </box>
     </box>
+    </Show>
   )
 }
 

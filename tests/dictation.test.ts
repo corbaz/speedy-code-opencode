@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { Dictation, listenCommand, parseListenLine, type ListeningProcess } from "../src/dictation"
+import { Dictation, changeMicrophone, listenCommand, parseListenLine, type ListeningProcess } from "../src/dictation"
 
 async function flush() {
   for (let index = 0; index < 10; index += 1) await new Promise((resolve) => setTimeout(resolve, 0))
@@ -254,5 +254,78 @@ describe("Dictation", () => {
     expect(errors).toEqual(["EACCES: permission denied"])
     expect(states).toEqual(["off", "loading", "off"])
     expect(dictation.state).toBe("off")
+  })
+})
+
+describe("changing the microphone while dictating", () => {
+  /** A listener whose process ends once the engine is asked to stop, as the real one does after its last phrase. */
+  function engineThatEndsOnStop() {
+    const requests: Array<{ language: string; microphone?: string }> = []
+    const written: Array<"listen" | "stop"> = []
+    const releases: Array<() => void> = []
+    const dictation = new Dictation({
+      listen: (request) => {
+        requests.push({ language: request.language, microphone: request.microphone })
+        let release: () => void = () => {}
+        const gate = new Promise<void>((resolve) => (release = resolve))
+        releases.push(release)
+        return {
+          stop: () => release(),
+          output: (async function* () {
+            yield "ready\n"
+            await gate
+            yield "text 1 last words\n"
+          })(),
+        }
+      },
+      controlPath: () => "listen.txt",
+      writeControl: async (_path, asked) => {
+        written.push(asked)
+        if (asked === "stop") releases[releases.length - 1]?.()
+      },
+      onState: () => {},
+      onText: () => {},
+    })
+    return { dictation, requests, written }
+  }
+
+  test("a different one picked while on ends the capture (what it heard is kept) and starts again with it", async () => {
+    const { dictation, requests, written } = engineThatEndsOnStop()
+    void dictation.start("es", "Mic A")
+    await flush()
+    expect(dictation.state).toBe("on")
+
+    const restarted = changeMicrophone(dictation, "Mic A", "Mic B", "es")
+    expect(restarted).toBeDefined()
+    await restarted
+    await flush()
+
+    expect(written).toEqual(["listen", "stop", "listen"])
+    expect(requests).toEqual([
+      { language: "es", microphone: "Mic A" },
+      { language: "es", microphone: "Mic B" },
+    ])
+    expect(dictation.state).not.toBe("off")
+    await dictation.stop()
+  })
+
+  test("picked while off, or the one already in use, starts nothing", async () => {
+    const { dictation, requests } = engineThatEndsOnStop()
+    expect(changeMicrophone(dictation, "Mic A", "Mic B", "es")).toBeUndefined()
+    void dictation.start("es", "Mic A")
+    await flush()
+    expect(changeMicrophone(dictation, "Mic A", "Mic A", "es")).toBeUndefined()
+    expect(requests).toEqual([{ language: "es", microphone: "Mic A" }])
+    await dictation.stop()
+  })
+
+  test("the system's default (empty name) is a device too: picking it restarts without a microphone name", async () => {
+    const { dictation, requests } = engineThatEndsOnStop()
+    void dictation.start("es", "Mic A")
+    await flush()
+    await changeMicrophone(dictation, "Mic A", "", "es")
+    await flush()
+    expect(requests[1]).toEqual({ language: "es", microphone: undefined })
+    await dictation.stop()
   })
 })

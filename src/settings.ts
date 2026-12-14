@@ -154,7 +154,7 @@ export interface SpeedySettings {
 }
 
 export const DEFAULT_SETTINGS: SpeedySettings = {
-  narrator: false,
+  narrator: true,
   picks: { ...DEFAULT_PICKS },
   mic: "",
   socials: { ...DEFAULT_SOCIALS },

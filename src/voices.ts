@@ -165,8 +165,10 @@ export const NARRATION_SYSTEM =
 /**
  * How a text is narrated: an answer as it always was (read as it is when short, told in a few sentences when
  * long); a text a 📎 row reads, whole (`whole`); or told in a few sentences, whatever its length (`summary`).
+ * A commit's message (`commit`) is read whole like a `whole` text, but one whose language cannot be told (a
+ * subject of a few words) is translated too: commits are mostly written in English.
  */
-export type NarrationMode = "answer" | "whole" | "summary"
+export type NarrationMode = "answer" | "whole" | "summary" | "commit"
 
 /**
  * The most a 📎 row reads whole, in characters: the voice engine is handed the text in one environment
@@ -196,9 +198,9 @@ export function narrationRequest(
 ): { system: string; text: string } | undefined {
   if (!text.trim()) return undefined
   const guessed = guessLanguage(text)
-  const isOwn = guessed === lang || guessed === ""
+  const isOwn = guessed === lang || (guessed === "" && mode !== "commit")
   const isShort = text.length <= SHORT_ANSWER
-  if (mode === "whole" && isOwn) return undefined
+  if ((mode === "whole" || mode === "commit") && isOwn) return undefined
   if (mode === "answer" && isShort && isOwn) return undefined
   const ask =
     mode === "summary" || (mode === "answer" && !isShort)

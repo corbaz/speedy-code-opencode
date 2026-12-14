@@ -80,6 +80,23 @@ export function listenCommand(input: {
   return { argv, env: { PYTHONIOENCODING: "utf-8" } }
 }
 
+/** How long a capture asked to finish gets before it is stopped for a restart. */
+const RESTART_WAIT_MS = 4000
+
+/**
+ * What picking a microphone does to the dictation: while it is on (or loading) and the device differs, the
+ * capture restarts with the picked one (the promise); off, or the same device, nothing starts (undefined).
+ */
+export function changeMicrophone(
+  dictation: Dictation,
+  current: string,
+  picked: string,
+  language: string,
+): Promise<void> | undefined {
+  if (dictation.state === "off" || picked === current) return undefined
+  return dictation.restart(language, picked || undefined)
+}
+
 /** How dictation appends the words it hears. */
 export interface DictationOptions {
   readonly listen: Listen
@@ -106,6 +123,8 @@ export class Dictation {
   #process: ListeningProcess | undefined
   #control: string | undefined
   #token: object | undefined
+  /** Settles when the capture under way has ended and its state is reported. */
+  #settled: Promise<void> | undefined
 
   constructor(options: DictationOptions) {
     this.#options = options
@@ -132,6 +151,8 @@ export class Dictation {
   async start(language: string, microphone?: string): Promise<void> {
     await this.stop()
 
+    let settle: () => void = () => {}
+    this.#settled = new Promise<void>((resolve) => (settle = resolve))
     const control = this.#options.controlPath()
     const token = {}
     this.#token = token
@@ -163,6 +184,7 @@ export class Dictation {
         await this.#removeControl(control)
         this.#set("off")
       }
+      settle()
     }
   }
 
@@ -182,6 +204,26 @@ export class Dictation {
       return
     }
     if (event.kind === "error") this.#options.onError?.(event.message)
+  }
+
+  /**
+   * Ends the capture under way the way `finish` does (the phrase being heard is still written) and, once its
+   * process has ended, starts again with another microphone. A capture that does not end in time is stopped.
+   * Resolves once the new one is launched, not when it ends.
+   */
+  async restart(language: string, microphone?: string): Promise<void> {
+    if (this.#control) {
+      const settled = this.#settled
+      await this.finish()
+      if (settled) {
+        let timer: ReturnType<typeof setTimeout> | undefined
+        const late = new Promise<void>((resolve) => (timer = setTimeout(resolve, RESTART_WAIT_MS)))
+        await Promise.race([settled, late])
+        clearTimeout(timer)
+      }
+      if (this.#control) await this.stop()
+    }
+    void this.start(language, microphone)
   }
 
   /** Ends the dictation: the phrase under way is still written out first. */

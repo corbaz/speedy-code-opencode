@@ -6,6 +6,7 @@
 import { FOCUS_COLOR, FOCUS_OFF_COLOR, FOCUS_ON_COLOR } from "../src/focus"
 import { EFFORT_TONES, cells, labelCase, type SpeechState } from "../src/footer"
 import { copiedMeta, copiedNumber, textLine, thumbRows, type CopiedImage, type CopiedText } from "../src/clipboard-history"
+import { commitKey, commitParts, NO_COMMITS, NOT_A_REPOSITORY, type Commit, type CommitList } from "../src/commits"
 import { clipParts, type HistoryClip } from "../src/history"
 import { LANGUAGES, type Picks } from "../src/settings"
 import { micName, voiceTitle, type Voice } from "../src/voices"
@@ -254,9 +255,15 @@ export interface HistoryMenuInput {
   /** What sounds or is being made now: a read row, a narration's file, or nothing. */
   readonly source: string
   readonly speech: SpeechState
+  /** Whether the menu shows the working folder's commits instead of the audios, and what was read of them. */
+  readonly commitsOpen: boolean
+  readonly commits: CommitList | undefined
   readonly on: {
     read(row: ReadRow): void
     press(clip: HistoryClip): void
+    openCommits(): void
+    closeCommits(): void
+    pressCommit(commit: Commit): void
     clear(): void
   }
 }
@@ -274,10 +281,26 @@ export function historyMenu(state: () => HistoryMenuInput): MenuSpec {
       return { text: "⏸︎", color: CLIPS_COLOR }
     }
     const rows: Row[] = []
+    if (input.commitsOpen) {
+      // The commits' view: the way back, then a row each (▶, the subject fitted, the short hash and the date).
+      rows.push({ spans: [{ text: " ‹ volver al historial", color: CLIPS_COLOR, bold: true }], action: () => input.on.closeCommits() })
+      if (input.commits?.kind === "not-repo") rows.push({ spans: [{ text: NOT_A_REPOSITORY, color: MUTED }] })
+      if (input.commits?.kind === "empty") rows.push({ spans: [{ text: NO_COMMITS, color: MUTED }] })
+      for (const commit of input.commits?.kind === "commits" ? input.commits.commits : []) {
+        const sign = signOf(commitKey(commit), "▶")
+        const { description, stamp } = commitParts(commit)
+        rows.push({
+          spans: [{ text: ` ${sign.text} `, color: sign.color, bold: true }, { text: ` ${pad(description, Math.max(10, width - 5 - STAMP_WIDTH - 8))} ${commit.hash} ${stamp}`, color: TEXT }],
+          action: () => input.on.pressCommit(commit),
+        })
+      }
+      return rows
+    }
     for (const [row, idle, name] of [["clipboard", "▶", "leer portapapeles"], ["summary", "✦", "resumir portapapeles"]] as const) {
       const sign = signOf(row, idle)
       rows.push({ spans: [{ text: ` ${sign.text} `, color: sign.color, bold: true }, { text: ` ${name}`, color: CLIPS_COLOR, bold: true }], action: () => input.on.read(row) })
     }
+    rows.push({ spans: [{ text: " ≡ ", color: CLIP_IDLE, bold: true }, { text: " leer los últimos commits", color: CLIPS_COLOR, bold: true }], action: () => input.on.openCommits() })
     if (input.clips.length === 0) {
       rows.push({ spans: [{ text: "  Todavía no hay audios. Se guardan cada vez que se lee una respuesta o el portapapeles.", color: MUTED }] })
     }
