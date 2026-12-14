@@ -68,3 +68,67 @@ export const FOCUS_HOLD_MS = 3000
 export function isFocusHeld(startedAt: number, now: number, kept: "on" | "off", shown: "on" | "off"): boolean {
   return startedAt > 0 && now - startedAt < FOCUS_HOLD_MS && kept !== shown
 }
+
+/**
+ * The conversations "Seguir esta" copied: the original session's file, the copy's file and the copy's folder.
+ * Pi keeps a session in the folder it was made in for good, so the original stays where it was; this record
+ * lets a start in the original go on in the copy.
+ */
+export const MOVES_FILE = join(DATA_ROOT, "moves.json")
+
+/** How many moves are kept: the newest. */
+export const MOVES_KEPT = 200
+
+export interface Move {
+  readonly from: string
+  readonly file: string
+  readonly folder: string
+}
+
+/** The record as the file holds it; empty where there is none or it cannot be read. */
+export function loadMoves(file = MOVES_FILE): Move[] {
+  try {
+    const saved: unknown = JSON.parse(readFileSync(file, "utf8"))
+    return Array.isArray(saved)
+      ? saved.filter((one): one is Move => typeof one?.from === "string" && typeof one?.file === "string" && typeof one?.folder === "string")
+      : []
+  } catch {
+    return []
+  }
+}
+
+/** Written whole beside it, then put in its place, as the settings are. */
+export function saveMoves(moves: readonly Move[], file = MOVES_FILE): void {
+  mkdirSync(dirname(file), { recursive: true })
+  const temporary = `${file}.tmp`
+  writeFileSync(temporary, `${JSON.stringify(moves, null, 2)}\n`, "utf8")
+  renameSync(temporary, file)
+}
+
+/** The record with one more move: an original has one copy to go on in (the newest), and the oldest go past the limit. */
+export function recordMove(moves: readonly Move[], move: Move): Move[] {
+  return [...moves.filter((one) => one.from !== move.from), move].slice(-MOVES_KEPT)
+}
+
+/**
+ * Where the session `current` goes on: its copy, and that one's copy, down to the last. A link whose copy or
+ * folder is gone ends the chain there; with no link to follow, nowhere.
+ */
+export function followMove(
+  moves: readonly Move[],
+  current: string | undefined,
+  fileExists: (path: string) => boolean,
+  folderExists: (path: string) => boolean,
+): { file: string; folder: string } | undefined {
+  let at = current
+  let found: { file: string; folder: string } | undefined
+  const seen = new Set<string>()
+  while (at && !seen.has(at)) {
+    seen.add(at)
+    const next = moves.find((one) => one.from === at)
+    if (!next || !fileExists(next.file) || !folderExists(next.folder)) break
+    found = { file: next.file, folder: next.folder }
+    at = next.file
+  }
+  return found
+}

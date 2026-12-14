@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { DEFAULT_SETTINGS } from "../src/settings"
-import { loadSettings, saveSettings } from "../pi/store"
+import { followMove, loadMoves, loadSettings, recordMove, saveMoves, saveSettings } from "../pi/store"
 
 const folders: string[] = []
 const folder = () => {
@@ -39,5 +39,45 @@ describe("speedy's settings in Pi", () => {
     const file = join(folder(), "settings.json")
     writeFileSync(file, JSON.stringify({ labels: false }), "utf8")
     expect(loadSettings(file)).toEqual({ ...DEFAULT_SETTINGS, labels: false })
+  })
+})
+
+describe("the record of conversations that moved", () => {
+  const entry = (from: string, file: string, folder: string) => ({ from, file, folder })
+  const exists = () => true
+
+  test("is empty where no file is or it is broken, and is kept whole, read back as saved", () => {
+    const file = join(folder(), "deep", "moves.json")
+    expect(loadMoves(file)).toEqual([])
+    writeFileSync(join(folder(), "x"), "")
+    saveMoves([entry("/s/a.jsonl", "/s/b.jsonl", "/w/b")], file)
+    expect(loadMoves(file)).toEqual([entry("/s/a.jsonl", "/s/b.jsonl", "/w/b")])
+    writeFileSync(file, "{ roto", "utf8")
+    expect(loadMoves(file)).toEqual([])
+  })
+
+  test("keeps the newest 200, one per original", () => {
+    let list: ReturnType<typeof loadMoves> = []
+    for (let index = 0; index < 205; index += 1) list = recordMove(list, entry(`/s/${index}`, `/c/${index}`, "/w"))
+    expect(list).toHaveLength(200)
+    expect(list[0]?.from).toBe("/s/5")
+    list = recordMove(list, entry("/s/204", "/c/again", "/w"))
+    expect(list.filter((one) => one.from === "/s/204")).toEqual([entry("/s/204", "/c/again", "/w")])
+  })
+
+  test("a session with a record goes to its copy; a chain ends in the last copy; one with none stays", () => {
+    const list = [entry("/s/a", "/s/b", "/w/b"), entry("/s/b", "/s/c", "/w/c")]
+    expect(followMove(list, "/s/a", exists, exists)).toEqual({ file: "/s/c", folder: "/w/c" })
+    expect(followMove(list, "/s/b", exists, exists)).toEqual({ file: "/s/c", folder: "/w/c" })
+    expect(followMove(list, "/s/c", exists, exists)).toBeUndefined()
+    expect(followMove(list, undefined, exists, exists)).toBeUndefined()
+  })
+
+  test("a copy or a folder that is gone is ignored; a loop does not hang", () => {
+    const list = [entry("/s/a", "/s/b", "/w/b")]
+    expect(followMove(list, "/s/a", () => false, exists)).toBeUndefined()
+    expect(followMove(list, "/s/a", exists, () => false)).toBeUndefined()
+    const loop = [entry("/s/a", "/s/b", "/w/b"), entry("/s/b", "/s/a", "/w/a")]
+    expect(followMove(loop, "/s/a", exists, exists)).toBeDefined()
   })
 })

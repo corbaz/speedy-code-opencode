@@ -69,6 +69,16 @@ export function commitMessage(commit: Commit): string {
   return commit.message
 }
 
+/**
+ * The row marked as sounding when a 📎 row's narration plays in the viewer's popup: the audio's own row, but a
+ * commit's row stays the one marked (its audio is in the history all the same). None when the narration is
+ * no row's.
+ */
+export function shownFrom(isRow: boolean, file: string, now: string): string {
+  if (!isRow) return ""
+  return now.startsWith("commit:") ? now : file
+}
+
 /** What marks a commit's row as the one sounding, where an audio's row has its path. */
 export function commitKey(commit: Commit): string {
   return `commit:${commit.hash}`

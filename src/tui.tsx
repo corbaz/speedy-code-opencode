@@ -8,7 +8,7 @@ import { Plugin } from "@opencode/plugin/tui"
 import { Show, createEffect, createSignal, onCleanup } from "solid-js"
 
 import { COMMAND_HELP, routeCommand } from "./commands"
-import { commitKey, commitMessage, readCommits, type Commit } from "./commits"
+import { commitKey, commitMessage, readCommits, shownFrom as rowSource, type Commit } from "./commits"
 import { changeMicrophone, Dictation } from "./dictation"
 import { createListener, createPlayer, createSpeaker } from "./engine"
 import {
@@ -481,7 +481,8 @@ export default Plugin.define({
         readRun += 1
         readingRow = ""
       }
-      const shownFrom = (file: string) => (isSelection ? file : "")
+      const sounding = menus.clipNow
+      const shownFrom = (file: string) => rowSource(isSelection, file, sounding)
       // Said again where there is the popup: the file it was kept in plays there.
       const isSame = kept.answer === answer && kept.lang === lang && kept.mode === mode
       if (wantsPopup && isSame && (await playInViewer(kept.file, shownFrom(kept.file)))) {

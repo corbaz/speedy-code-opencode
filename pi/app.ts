@@ -28,7 +28,7 @@ import { isOutside, pointersOf } from "./pointer"
 import { PLUGIN_ROOT, appName, pythonPath } from "./env"
 import type { Shell } from "./shell"
 import { quietGentleBar } from "./gentle"
-import { isFocusHeld, loadFocus, loadSettings, saveFocus, saveSettings } from "./store"
+import { followMove, isFocusHeld, loadFocus, loadMoves, loadSettings, recordMove, saveFocus, saveMoves, saveSettings } from "./store"
 import { promptInsertion } from "../src/viewer"
 import { createViewers } from "./viewer"
 import { createVoice } from "./voice"
@@ -46,6 +46,15 @@ const FLASH_MS = 1000
 const TIP_MS = 3000
 /** How long a folder picked with 📍 waits for the command that moves the window there. */
 const MOVE_WAIT_MS = 10000
+const isKind = (path: string, kind: "isDirectory" | "isFile"): boolean => {
+  try {
+    return statSync(path)[kind]()
+  } catch {
+    return false
+  }
+}
+const isDirectory = (path: string): boolean => isKind(path, "isDirectory")
+const isFile = (path: string): boolean => isKind(path, "isFile")
 /** The widget's name among Pi's. */
 const WIDGET = "speedy-code"
 /** The rows Pi keeps under the bar (its own footer) when the bar's row was never told by the pointer. */
@@ -557,6 +566,17 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext, deps: AppDeps = {}
   const ear = createEar(shell, voice)
   /** The folder 📍 was pressed on and what was picked for it, until the command that moves the window takes it. */
   let waitingMove: (MoveRequest & { at: number }) | undefined
+  /**
+   * A session whose conversation "Seguir esta" copied to another folder goes on in the copy: by the command 📍
+   * runs (Pi lets only a command switch session), which says so in the session that comes.
+   */
+  const followCopy = (): void => {
+    const target = withPi(() => followMove(loadMoves(), ctx.sessionManager.getSessionFile?.(), isFile, isDirectory), undefined)
+    if (!target) return
+    waitingMove = { folder: target.folder, kind: "follow", target: target.file, at: Date.now() }
+    notices.keep(`esta conversación sigue en ${target.folder}`, "info")
+    hostCommand(`/${MOVE_COMMAND}`, true)
+  }
   /** 📍 on a folder of the explorer: the window's work goes there, unless the session already works there. */
   const workIn = (path: string): void => {
     const folder = process.platform === "win32" ? path.replace(/\//g, "\\") : path
@@ -709,6 +729,10 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext, deps: AppDeps = {}
         isExplorerDue = false
         explorer.bind()
       }
+      if (isFollowDue) {
+        isFollowDue = false
+        followCopy()
+      }
       debug(`widget up, pointer watched: ${unwatch !== undefined}`)
       return {
         render(width) {
@@ -784,16 +808,19 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext, deps: AppDeps = {}
     slot: { get: () => keptNotice[NOTICE], set: (notice) => void (keptNotice[NOTICE] = notice) },
     isLive: () => !isStopped && isBound,
     later: (work, ms) => void setTimeout(work, ms),
-    say: (notice) => {
+    say: (notice, kind) => {
       debug(`said again after the reload: ${notice}`)
-      say(notice, "error")
+      say(notice, kind)
     },
     now: Date.now,
   })
   /** A session started and its explorer is not up yet: it opens with the session's screen. */
   let isExplorerDue = false
+  /** A session started and has not yet been looked at for a copy it moved to. */
+  let isFollowDue = false
   const start = (): void => {
     isExplorerDue = true
+    isFollowDue = true
     // The conversation is drawn as Foco was last chosen: Pi itself starts every session with the tools folded.
     modes = undefined
     modesFrom = Date.now()
@@ -862,19 +889,20 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext, deps: AppDeps = {}
       if (!asked) return say(`decime la carpeta: /${MOVE_COMMAND} <carpeta>`, "warning")
       const folder = resolve(command.cwd, asked.folder)
       if (sameFolder(folder, command.cwd, process.platform)) return say(`la sesión ya trabaja en ${folderName(folder)}.`)
-      const isKind = (path: string, kind: "isDirectory" | "isFile"): boolean => {
-        try {
-          return statSync(path)[kind]()
-        } catch {
-          return false
-        }
-      }
       const problem = await moveSession({
         folder,
         kind: asked.kind,
+        target: asked.target,
+        onCopied: (from, copy) => {
+          try {
+            saveMoves(recordMove(loadMoves(), { from, file: copy, folder }))
+          } catch (error) {
+            say(`no pude anotar que la conversación sigue en ${folder}: ${String(error)}`, "warning")
+          }
+        },
         current: command.sessionManager.getSessionFile?.(),
-        isFolder: (path) => isKind(path, "isDirectory"),
-        isFile: (path) => isKind(path, "isFile"),
+        isFolder: isDirectory,
+        isFile,
         sessions: deps.sessions ?? piSessions({ cwd: command.cwd, sessionDir: command.sessionManager.getSessionDir?.() }),
         switchTo: (file) => command.switchSession(file),
         remove: (file) => rmSync(file, { force: true }),

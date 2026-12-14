@@ -54,7 +54,7 @@ export function createDrafts(input: {
 }
 
 /** What is left to say, and when it was kept. */
-export type Notice = { readonly text: string; readonly at: number }
+export type Notice = { readonly text: string; readonly at: number; readonly kind?: "info" | "error" }
 
 /** Said this long after the bar is back: Pi clears its notices as it loads its extensions again. */
 export const NOTICE_AFTER_MS = 1500
@@ -63,7 +63,7 @@ export const NOTICE_FRESH_MS = 60000
 
 export type KeptNotice = {
   /** What went wrong, kept for the app that starts after the reload; nothing wrong, nothing kept. */
-  keep(problem: string): void
+  keep(problem: string, kind?: "info" | "error"): void
   /** An app started: what was kept for it is said, once. */
   sayKept(): void
 }
@@ -86,12 +86,12 @@ export function createKeptNotice(input: {
   readonly slot: { get(): Notice | undefined; set(notice: Notice | undefined): void }
   readonly isLive: () => boolean
   readonly later: (work: () => void, ms: number) => void
-  readonly say: (notice: string) => void
+  readonly say: (notice: string, kind: "info" | "error") => void
   readonly now: () => number
 }): KeptNotice {
   return {
-    keep(problem) {
-      input.slot.set(problem ? { text: problem, at: input.now() } : undefined)
+    keep(problem, kind = "error") {
+      input.slot.set(problem ? { text: problem, at: input.now(), kind } : undefined)
     },
     sayKept() {
       const kept = whole(input.slot.get(), input.now())
@@ -102,7 +102,7 @@ export function createKeptNotice(input: {
         // Stopped before it was said (a second reload): it stays kept, for the app that starts next.
         if (!notice || !input.isLive()) return
         input.slot.set(undefined)
-        input.say(notice.text)
+        input.say(notice.text, notice.kind ?? "error")
       }, NOTICE_AFTER_MS)
     },
   }

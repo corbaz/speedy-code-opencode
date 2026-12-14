@@ -100,7 +100,7 @@ describe("what an update left to say, across the reload that clears Pi's notices
     const waits: Array<() => void> = []
     const said: string[] = []
     const state = { isLive: true, now: 1000 }
-    const make = () => createKeptNotice({ slot, isLive: () => state.isLive, later: (work) => void waits.push(work), say: (notice) => void said.push(notice), now: () => state.now })
+    const make = () => createKeptNotice({ slot, isLive: () => state.isLive, later: (work) => void waits.push(work), say: (notice, kind) => void said.push(kind === "info" ? `info ${notice}` : notice), now: () => state.now })
     return { slot, waits, said, state, make }
   }
 
@@ -115,6 +115,14 @@ describe("what an update left to say, across the reload that clears Pi's notices
     expect(at.slot.kept).toBeUndefined()
     next.sayKept()
     expect(at.waits.length).toBe(0)
+  })
+
+  test("a notice kept as information is said as information; one with no kind is an error as before", () => {
+    const at = world()
+    at.make().keep("esta conversación sigue en C:/www/b", "info")
+    at.make().sayKept()
+    at.waits.shift()?.()
+    expect(at.said).toEqual(["info esta conversación sigue en C:/www/b"])
   })
 
   test("an app stopped before it was said leaves it kept: the one that starts next says it", () => {

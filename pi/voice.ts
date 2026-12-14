@@ -11,7 +11,7 @@ import { join } from "node:path"
 
 import { createPlayer, createSpeaker } from "../src/engine"
 import type { SpeechState } from "../src/footer"
-import { commitKey, commitMessage, readCommits, type Commit, type CommitList } from "../src/commits"
+import { commitKey, commitMessage, readCommits, shownFrom as rowSource, type Commit, type CommitList } from "../src/commits"
 import { ClipPlayer, listClips, withStarted, type HistoryClip } from "../src/history"
 import { Narration, historyName, plain } from "../src/narration"
 import { createPolisher } from "../src/polish"
@@ -152,7 +152,8 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
       readRun += 1
       readingRow = ""
     }
-    const shownFrom = (file: string): string => (isRow ? file : "")
+    const sounding = source
+    const shownFrom = (file: string): string => rowSource(isRow, file, sounding)
     // Said again where there is the popup: the file it was kept in plays there.
     const isSame = kept.answer === answer && kept.lang === lang && kept.mode === mode
     if (wantsPopup && isSame && (await playInViewer(kept.file, shownFrom(kept.file)))) return

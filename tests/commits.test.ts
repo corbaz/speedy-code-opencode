@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import { COMMIT_COUNT, NO_COMMITS, NOT_A_REPOSITORY, commitMessage, commitParts, readCommits } from "../src/commits"
+import { COMMIT_COUNT, NO_COMMITS, NOT_A_REPOSITORY, commitMessage, commitParts, readCommits, shownFrom } from "../src/commits"
 import { narrationRequest } from "../src/voices"
 
 const scratch = mkdtempSync(join(tmpdir(), "speedy-commits-"))
@@ -65,5 +65,14 @@ describe("the commits of a folder", () => {
     expect(narrationRequest("Arregla el inicio de sesión para que no se pierda en la recarga de la página", "es", "Spanish", "commit")).toBeUndefined()
     // Another text of the same kind as before is read as it was: a short unknown phrase stays as it is.
     expect(narrationRequest("fix: retry the upload", "es", "Spanish", "whole")).toBeUndefined()
+  })
+})
+
+describe("the row marked while a row's narration plays in the popup", () => {
+  test("a commit's row stays the one marked; another row's narration is marked by its file; a narration of no row by none", () => {
+    expect(shownFrom(true, "/a/x.mp3", "commit:abc1234")).toBe("commit:abc1234")
+    expect(shownFrom(true, "/a/x.mp3", "clipboard")).toBe("/a/x.mp3")
+    expect(shownFrom(true, "/a/x.mp3", "")).toBe("/a/x.mp3")
+    expect(shownFrom(false, "/a/x.mp3", "commit:abc1234")).toBe("")
   })
 })

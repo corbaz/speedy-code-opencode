@@ -92,3 +92,25 @@ describe("the folder a move is asked for", () => {
     expect(sameFolder("C:/www/alfajor", "C:/www/alfajor2", "win32")).toBe(false)
   })
 })
+
+describe("a conversation that moved is followed to its copy", () => {
+  test("a copy made for a folder is told to the one keeping the record, once the copy is written", async () => {
+    const told: string[] = []
+    const { input } = move({ kind: "keep", onCopied: (from, copy) => void told.push(`${from} => ${copy}`) })
+    expect(await moveSession(input)).toBe("")
+    expect(told).toEqual(["C:/sessions/now.jsonl => C:/sessions/copy.jsonl"])
+    // A new chat is no copy of anything: nothing is told.
+    const fresh = move({ onCopied: () => void told.push("never") })
+    await moveSession(fresh.input)
+    expect(told).toHaveLength(1)
+  })
+
+  test("going to the copy that exists writes no new one and removes nothing, cancelled or not", async () => {
+    const { did, input } = move({ kind: "follow", target: "C:/sessions/copy.jsonl" })
+    expect(await moveSession(input)).toBe("")
+    expect(did).toEqual(["switch C:/sessions/copy.jsonl"])
+    const cancelled = move({ kind: "follow", target: "C:/sessions/copy.jsonl", switchTo: async () => ({ cancelled: true }) })
+    await moveSession(cancelled.input)
+    expect(cancelled.did).toEqual([])
+  })
+})
