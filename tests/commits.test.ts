@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test"
 import { execFileSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -79,9 +79,9 @@ describe("the row marked while a row's narration plays in the popup", () => {
 
 describe("when git cannot be read", () => {
   const answers = (table: Record<string, { code: number; stdout?: string }>) => {
-    const asked: Array<{ argv: readonly string[]; timeout: number | undefined }> = []
-    const exec = async (argv: readonly string[], timeoutMs?: number) => {
-      asked.push({ argv, timeout: timeoutMs })
+    const asked: Array<{ argv: readonly string[]; timeout: number | undefined; errors: boolean }> = []
+    const exec = async (argv: readonly string[], timeoutMs?: number, withStderr = false) => {
+      asked.push({ argv, timeout: timeoutMs, errors: withStderr })
       const line = argv.slice(3).join(" ")
       const found = Object.entries(table).find(([key]) => line.startsWith(key))?.[1]
       return { code: found?.code ?? 0, stdout: found?.stdout ?? "" }
@@ -93,13 +93,13 @@ describe("when git cannot be read", () => {
     const inside = { code: 0, stdout: "true\n" }
     expect(NOT_READ).toBe("  No se pudieron leer los commits de esta carpeta.")
     // The log fails and HEAD is there: a real failure.
-    const broken = answers({ "rev-parse --is-inside-work-tree": inside, "rev-parse --verify --quiet HEAD": { code: 0, stdout: "abc\n" }, log: { code: 128 } })
+    const broken = answers({ "rev-parse --is-inside-work-tree": inside, log: { code: 128, stdout: "fatal: your current branch 'main' appears to be broken\n" } })
     expect(await readCommits("/x", broken.exec)).toEqual({ kind: "failed" })
     // A git that did not answer (timeout, cannot start): code -1, at either call.
     const slow = answers({ "rev-parse --is-inside-work-tree": { code: -1 } })
     expect(await readCommits("/x", slow.exec)).toEqual({ kind: "failed" })
-    // No HEAD yet (exit 1, nothing printed): an empty repository.
-    const fresh = answers({ "rev-parse --is-inside-work-tree": inside, "rev-parse --verify --quiet HEAD": { code: 1 } })
+    // The log itself says there are none: an empty repository.
+    const fresh = answers({ "rev-parse --is-inside-work-tree": inside, log: { code: 128, stdout: "fatal: your current branch 'main' does not have any commits yet\n" } })
     expect(await readCommits("/x", fresh.exec)).toEqual({ kind: "empty" })
     // Not inside a work tree: git says so with 128.
     const outside = answers({ "rev-parse --is-inside-work-tree": { code: 128 } })
@@ -108,10 +108,36 @@ describe("when git cannot be read", () => {
 
   test("each git call is given 3 seconds", async () => {
     const inside = { code: 0, stdout: "true\n" }
-    const ok = answers({ "rev-parse --is-inside-work-tree": inside, "rev-parse --verify --quiet HEAD": { code: 0 }, log: { code: 0, stdout: `abc1234\u001f1\u001ffix\u001e` } })
+    const ok = answers({ "rev-parse --is-inside-work-tree": inside, log: { code: 0, stdout: `abc1234\u001f1\u001ffix\u001e` } })
     await readCommits("/x", ok.exec)
-    expect(ok.asked.length).toBeGreaterThanOrEqual(2)
+    expect(ok.asked).toHaveLength(2)
     expect(ok.asked.every((one) => one.timeout === 3000)).toBe(true)
+  })
+
+  test("the commits are read without git's error output: a warning never mixes into them", async () => {
+    const inside = { code: 0, stdout: "true\n" }
+    const ok = answers({ "rev-parse --is-inside-work-tree": inside, log: { code: 0, stdout: `abc1234\u001f1\u001ffix\u001e` } })
+    await readCommits("/x", ok.exec)
+    expect(ok.asked.map((one) => one.errors)).toEqual([false, false])
+    const fresh = answers({ "rev-parse --is-inside-work-tree": inside, log: { code: 128, stdout: "fatal: your current branch 'main' does not have any commits yet\n" } })
+    await readCommits("/x", fresh.exec)
+    expect(fresh.asked.map((one) => one.errors)).toEqual([false, false, true])
+  })
+
+  test("a repository whose branch cannot be read is a failure, not an empty one; a fresh one is empty", async () => {
+    const garbage = repository("garbage-ref")
+    git(garbage, ["commit", "-q", "--allow-empty", "-m", "x"])
+    const ref = join(garbage, ".git", "refs", "heads", git(garbage, ["symbolic-ref", "--short", "HEAD"]).trim())
+    writeFileSync(ref, "not a hash\n")
+    expect(await readCommits(garbage)).toEqual({ kind: "failed" })
+
+    const missing = repository("missing-object")
+    git(missing, ["commit", "-q", "--allow-empty", "-m", "x"])
+    const refMissing = join(missing, ".git", "refs", "heads", git(missing, ["symbolic-ref", "--short", "HEAD"]).trim())
+    writeFileSync(refMissing, "0123456789abcdef0123456789abcdef01234567\n")
+    expect(await readCommits(missing)).toEqual({ kind: "failed" })
+
+    expect(await readCommits(repository("fresh"))).toEqual({ kind: "empty" })
   })
 
   test("the stamp is the committer's date, not the author's", async () => {

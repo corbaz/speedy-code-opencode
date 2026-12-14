@@ -37,26 +37,26 @@ export type CommitList =
   | { readonly kind: "failed" }
 
 /** Runs one command and gives its exit code and what it printed; the default is the system's. */
-export type Exec = (argv: readonly string[], timeoutMs?: number) => Promise<{ code: number; stdout: string }>
+export type Exec = (argv: readonly string[], timeoutMs?: number, withStderr?: boolean) => Promise<{ code: number; stdout: string }>
 
 const FIELD = "\u001f"
 const RECORD = "\u001e"
 
 /** The newest commits of the repository `dir` is in, or why there are none. */
-export async function readCommits(dir: string, exec: Exec = (argv, timeoutMs) => run(argv, { GIT_OPTIONAL_LOCKS: "0" }, timeoutMs)): Promise<CommitList> {
+export async function readCommits(dir: string, exec: Exec = (argv, timeoutMs, withStderr) => run(argv, { GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C" }, timeoutMs, withStderr)): Promise<CommitList> {
   const inside = await exec(["git", "-C", dir, "rev-parse", "--is-inside-work-tree"], GIT_WAIT_MS)
   // -1: git did not run or did not answer in time. Anything else that is not "true": not a work tree.
   if (inside.code === -1) return { kind: "failed" }
   if (inside.code !== 0 || inside.stdout.trim() !== "true") return { kind: "not-repo" }
-  // A repository with no commits has no HEAD: rev-parse says so with 1 and prints nothing.
-  const head = await exec(["git", "-C", dir, "rev-parse", "--verify", "--quiet", "HEAD"], GIT_WAIT_MS)
-  if (head.code === 1) return { kind: "empty" }
-  if (head.code !== 0) return { kind: "failed" }
   const log = await exec(
     ["git", "-C", dir, "log", `-n${COMMIT_COUNT}`, "--abbrev=7", `--format=%h${FIELD}%ct${FIELD}%B${RECORD}`],
     GIT_WAIT_MS,
   )
-  if (log.code !== 0) return { kind: "failed" }
+  if (log.code !== 0) {
+    // Only git's own words (in English: LC_ALL=C) tell an empty repository from an unreadable one; asked apart, they never mix into the commits.
+    const why = await exec(["git", "-C", dir, "log", "-n1"], GIT_WAIT_MS, true)
+    return /does not have any commits/.test(why.stdout) ? { kind: "empty" } : { kind: "failed" }
+  }
   const commits = log.stdout
     .split(RECORD)
     .map((record) => record.replace(/^\s+/, ""))

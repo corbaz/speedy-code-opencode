@@ -12,13 +12,14 @@ export function run(
   argv: readonly string[],
   env: Record<string, string> = {},
   timeoutMs?: number,
+  withStderr = false,
 ): Promise<{ code: number; stdout: string }> {
   return new Promise((done) => {
     let stdout = ""
     try {
       const child = spawn(argv[0] as string, argv.slice(1), {
         env: { ...process.env, PYTHONIOENCODING: "utf-8", ...env },
-        stdio: ["ignore", "pipe", "ignore"],
+        stdio: ["ignore", "pipe", withStderr ? "pipe" : "ignore"],
         windowsHide: true,
       })
       // A command that does not answer in time is ended and reported as one that could not run.
@@ -32,6 +33,13 @@ export function run(
       child.stdout?.on("data", (chunk: string) => {
         stdout += chunk
       })
+      // What the command says on its error output is read with what it prints, where it is asked for.
+      if (withStderr) {
+        child.stderr?.setEncoding("utf8")
+        child.stderr?.on("data", (chunk: string) => {
+          stdout += chunk
+        })
+      }
       child.on("error", () => {
         clearTimeout(late)
         done({ code: -1, stdout })
