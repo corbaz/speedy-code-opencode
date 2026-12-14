@@ -127,10 +127,10 @@ main() {
   # First the clones of the harnesses that are installed and asked for.
   while IFS='|' read -r key name open clone <&3; do
     id="$(echo "$key" | tr - _)"
-    if [ -n "$wanted" ] && [ "${wanted#* $key }" = "$wanted" ]; then
-      eval "said_$id='no pedido'"
-    elif ! "installed_$id"; then
+    if ! "installed_$id"; then
       eval "said_$id='no está instalado'"
+    elif [ -n "$wanted" ] && [ "${wanted#* $key }" = "$wanted" ]; then
+      eval "said_$id='no pedido'"
     else
       eval "said_$id=pending"
       eval "state=\$brought_$clone"

@@ -84,6 +84,9 @@ check 'a pull that fails: it ends badly' '[ "$code" = 1 ]'
 fresh; rm -rf "$HOME/.config/opencode/plugins/speedy-code"; run
 check 'no clone yet: cloned and installed' 'called "git clone https://github.com/corbaz/speedy-code-opencode .*plugins/speedy-code" && called "installer setup/install.sh" && says "✔ OpenCode"'
 
+fresh; rm "$root/bin/gentle-shell"; run opencode
+check 'one named, another missing: the missing one is not listed as installed' 'says "– Gentle Shell *no está instalado" && says "· Pi .*instalado, no pedido esta vez"'
+
 fresh; run nothing
 check 'an unknown name: the usage, and nothing runs' 'says "^uso: sc" && [ "$code" = 2 ] && [ ! -s "$SC_CALLS" ]'
 
