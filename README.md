@@ -69,6 +69,11 @@ Palette commands mirror the main ones: `speedy-code: configuración`, `voces`,
   **‹ volver al historial** goes back. ▶ (or a press on the row) reads the whole message, subject then body, in
   the narrator's language: a commit written in another is translated first, a short subject included, and the
   reading is kept in the history.
+  The reading is the message alone, with no remark about the language it was written in. ⚙ → Barra de
+  Estado has **≡ Commits**, the language commits are read in: **Narrador** (the narrator's own, the default) or
+  one of its languages, changed with **‹** and **›**. While a commit plays, the player shows its hash and
+  subject as the title, and its arrows (or the keys ← →) read the commit after or before it in the list, going
+  round past the ends; the title says **⏳ Preparando el audio…** while that one is made.
 - In OpenCode, Pi and Gentle Shell alike, a microphone picked in 🎙's menu while the dictation is on is used at once: the capture ends, writing what
   it heard, and starts again with the picked device.
 - Pi and Gentle Shell: a session moved to another folder with 📍's **Seguir esta** goes on in a copy there (a Pi
