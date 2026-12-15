@@ -74,6 +74,8 @@ Palette commands mirror the main ones: `speedy-code: configuración`, `voces`,
   one of its languages, changed with **‹** and **›**. While a commit plays, the player shows its hash and
   subject as the title, and its arrows (or the keys ← →) read the commit after or before it in the list, going
   round past the ends; the title says **⏳ Preparando el audio…** while that one is made.
+  Closing the popup while it waits cancels that reading (nothing more is made, the mark clears), and a commit
+  already read in the session, in the same language, plays its kept audio again at once.
 - In OpenCode, Pi and Gentle Shell alike, a microphone picked in 🎙's menu while the dictation is on is used at once: the capture ends, writing what
   it heard, and starts again with the picked device.
 - Pi and Gentle Shell: a session moved to another folder with 📍's **Seguir esta** goes on in a copy there (a Pi

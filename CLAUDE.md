@@ -48,6 +48,8 @@ other test framework in the project.
 | `src/voices.ts` | Pure voice list: names, countries, the edge-tts listing, microphones |
 | `src/commands.ts` | Pure router for `/speedy <word>` |
 | `src/settings.ts` | Durable settings, languages, voices, socials, status-line levels |
+| `src/settings-text.ts` | What ⚙ says and offers that no host draws differently: the setup's steps, the fonts, the status line's levels |
+| `src/system.ts` | A short command run for what it prints, and the clipboard's text, outside any host |
 | `src/footer.ts` | Pure footer layout: controls, cell widths, adaptive fit |
 | `src/speech.ts` | The one-sound-at-a-time contract narration and playback share |
 | `src/narration.ts` | Reading a reply aloud, saving it, pausing it |
@@ -68,6 +70,7 @@ other test framework in the project.
 | `src/file-tools.ts` | The commands behind a file's tools: copy, rename, trash, new folder, paste |
 | `src/remote.ts` | Another machine's disk in the explorer, reached by ssh (`engine/remote.py`) |
 | `src/viewer.ts` | The popups that show a file or an image, and what they say back |
+| `src/commits.ts` | The working folder's commits for 📎: the list, the language they are read in, the audios kept per commit, the relay between a commit's popup and the next one's |
 | `src/shot.ts` | 📸: the capture's command on each system, and what it answers |
 | `src/explorer-io.ts` | The explorer's file system and ssh side, shared by the TUI part and by Pi's extension |
 | `pi/index.ts`, `pi/app.ts` | Pi's and Gentle Shell's extension: its entry, and the app that wires the bar, the menus and each part |
@@ -76,6 +79,7 @@ other test framework in the project.
 | `pi/menu.ts`, `pi/menus.ts`, `pi/settings-menu.ts`, `pi/config.ts` | The framed menus as overlays, each menu's rows, ⚙ and what it checks and runs |
 | `pi/voice.ts`, `pi/answer.ts`, `pi/control.ts`, `pi/ear.ts`, `pi/copies.ts`, `pi/viewer.ts` | The narrator, the dictation and the pen, the histories and 📸, the popups |
 | `pi/explorer.ts`, `pi/explorer-view.ts`, `pi/canvas.ts`, `pi/keys.ts` | The explorer as an overlay at the screen's right: its place, its drawing, a grid of cells, a key read for its field |
+| `pi/workspace.ts`, `pi/draft.ts`, `pi/gentle.ts`, `pi/aside.ts`, `pi/lines.ts` | The window's work moved to another folder, the prompt's draft kept across Pi's own commands, Gentle Shell's own status row hidden while speedy's is drawn, work a control does not wait for, a process's output line by whole line |
 | `pi/store.ts`, `pi/env.ts` | What survives a restart in Pi (`~/.pi/speedy-code`), and where speedy's files are |
 | `setup/pi_extension.py` | Registers `pi/index.ts` in `extensions` of both homes' settings.json; `--check`, `--remove` |
 | `engine/` | The original scripts. `listen.py` differs only in where it finds its model |
