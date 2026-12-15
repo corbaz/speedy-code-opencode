@@ -112,6 +112,44 @@ export function takeStep<W>(
   else deps.end(waiting)
 }
 
+/** The audios made for commits in this session, by the commit's hash and the language it was read in. */
+export class CommitAudios {
+  readonly #files = new Map<string, string>()
+
+  /** The file kept for a commit in a language, if it is still there; one that is gone is forgotten. */
+  find(hash: string, lang: string, exists: (path: string) => boolean): string | undefined {
+    const key = `${hash}\u0000${lang}`
+    const file = this.#files.get(key)
+    if (file && exists(file)) return file
+    this.#files.delete(key)
+    return undefined
+  }
+
+  keep(hash: string, lang: string, file: string): void {
+    this.#files.set(`${hash}\u0000${lang}`, file)
+  }
+}
+
+/**
+ * Reads a commit: its kept audio plays again at once when there is one (nothing is asked of the model, nothing
+ * is made, no second file is kept); otherwise it is made (`make` gives its file) and kept for the next time.
+ */
+export async function readCommitKept(
+  audios: CommitAudios,
+  commit: Commit,
+  lang: string,
+  io: {
+    exists(path: string): boolean
+    play(path: string): Promise<boolean>
+    make(commit: Commit, lang: string): Promise<string | undefined>
+  },
+): Promise<void> {
+  const file = audios.find(commit.hash, lang, io.exists)
+  if (file && (await io.play(file))) return
+  const made = await io.make(commit, lang)
+  if (made) audios.keep(commit.hash, lang, made)
+}
+
 /** The popup that asked for the next commit and waits for it: when it ends, and how it is ended. */
 export interface Waiting {
   onEnd(listener: () => void): void

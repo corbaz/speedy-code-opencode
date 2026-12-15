@@ -8,11 +8,11 @@ import type { ChildProcess } from "node:child_process"
 import { existsSync } from "node:fs"
 import { appendFile, mkdir, readdir, rm } from "node:fs/promises"
 import { homedir } from "node:os"
-import { join } from "node:path"
+import { basename, join } from "node:path"
 
 import { createPlayer, createSpeaker } from "../src/engine"
 import type { SpeechState } from "../src/footer"
-import { commitKey, commitMessage, commitReading, commitTitle, readCommits, readRelayed, takeStep, waitingFrom, type Relay, shownFrom as rowSource, type Commit, type CommitList } from "../src/commits"
+import { CommitAudios, commitKey, readCommitKept, commitMessage, commitReading, commitTitle, readCommits, readRelayed, takeStep, waitingFrom, type Relay, shownFrom as rowSource, type Commit, type CommitList } from "../src/commits"
 import { ClipPlayer, listClips, withStarted, type HistoryClip } from "../src/history"
 import { Narration, historyName, plain } from "../src/narration"
 import { createPolisher } from "../src/polish"
@@ -424,6 +424,7 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
    * popup that waits is watched: closed by the person before the next is up, the reading is cancelled; a reading
    * that fails or comes to no popup closes it.
    */
+  const commitAudios = new CommitAudios()
   const readCommit = async (commit: Commit, waiting?: ChildProcess): Promise<void> => {
     const key = commitKey(commit)
     const mine = ++readRun
@@ -450,9 +451,23 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
         source = key
         onSpeech("thinking")
         const text = commitMessage(commit)
-        reply = text
-        isRowRead = true
-        await narrate(text, true, "commit", view)
+        // One read in this session, in this language, plays its kept audio again: nothing is made.
+        await readCommitKept(commitAudios, commit, commitReading(settings()).lang, {
+          exists: existsSync,
+          play: async (file) => {
+            if (await playInViewer(file, key, view)) return true
+            // No popup here: the player plays it.
+            source = key
+            await clipPlayer.play({ path: file, name: basename(file, ".mp3") })
+            return true
+          },
+          make: async (_commit, lang) => {
+            reply = text
+            isRowRead = true
+            await narrate(text, true, "commit", view)
+            return kept.answer === text && kept.lang === lang && kept.file ? kept.file : undefined
+          },
+        })
         if (mine === readRun) readingRow = ""
         await refreshClips()
       },

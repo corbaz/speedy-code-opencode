@@ -2,13 +2,13 @@ import { execFile, spawn, spawnSync } from "node:child_process"
 import { appendFile, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises"
 import { existsSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
-import { dirname, join, resolve, sep } from "node:path"
+import { basename, dirname, join, resolve, sep } from "node:path"
 
 import { Plugin } from "@opencode/plugin/tui"
 import { Show, createEffect, createSignal, onCleanup } from "solid-js"
 
 import { COMMAND_HELP, routeCommand } from "./commands"
-import { commitKey, commitMessage, commitReading, commitTitle, readCommits, readRelayed, takeStep, waitingFrom, type Relay, shownFrom as rowSource, type Commit, type CommitList } from "./commits"
+import { CommitAudios, commitKey, readCommitKept, commitMessage, commitReading, commitTitle, readCommits, readRelayed, takeStep, waitingFrom, type Relay, shownFrom as rowSource, type Commit, type CommitList } from "./commits"
 import { changeMicrophone, Dictation } from "./dictation"
 import { createListener, createPlayer, createSpeaker } from "./engine"
 import {
@@ -1270,6 +1270,7 @@ export default Plugin.define({
      * popup that waits is watched: closed by the person before the next is up, the reading is cancelled; a
      * reading that fails or comes to no popup closes it.
      */
+    const commitAudios = new CommitAudios()
     const readCommit = async (commit: Commit, waiting?: ReturnType<typeof spawn>) => {
       const key = commitKey(commit)
       const mine = ++readRun
@@ -1300,11 +1301,24 @@ export default Plugin.define({
           })
           onSpeech("thinking")
           const text = commitMessage(commit)
-          setReply((draft) => {
-            draft.text = text
+          // One read in this session, in this language, plays its kept audio again: nothing is made.
+          await readCommitKept(commitAudios, commit, commitReading(settings).lang, {
+            exists: existsSync,
+            play: async (file) => {
+              if (await playInViewer(file, key, view)) return true
+              // No popup here: the player plays it.
+              await clipPlayer.play({ path: file, name: basename(file, ".mp3") })
+              return true
+            },
+            make: async (_commit, lang) => {
+              setReply((draft) => {
+                draft.text = text
+              })
+              isSelectionRead = true
+              await narrate(text, true, "commit", view)
+              return kept.answer === text && kept.lang === lang && kept.file ? kept.file : undefined
+            },
           })
-          isSelectionRead = true
-          await narrate(text, true, "commit", view)
           if (mine === readRun) readingRow = ""
           // The history listing is no part of the reading: its failure is not reported as one.
           await refreshClips().catch(() => {})

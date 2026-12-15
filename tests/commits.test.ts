@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import { createRelay, waitingFrom, commitReading, readRelayed, takeStep, stepCommit, COMMIT_COUNT, NO_COMMITS, NOT_A_REPOSITORY, NOT_READ, commitMessage, commitParts, readCommits, shownFrom } from "../src/commits"
+import { CommitAudios, readCommitKept, createRelay, waitingFrom, commitReading, readRelayed, takeStep, stepCommit, COMMIT_COUNT, NO_COMMITS, NOT_A_REPOSITORY, NOT_READ, commitMessage, commitParts, readCommits, shownFrom } from "../src/commits"
 import { DEFAULT_SETTINGS, cloneSettings } from "../src/settings"
 import { narrationRequest } from "../src/voices"
 
@@ -354,5 +354,80 @@ describe("the language and the voice a commit is read with (T11)", () => {
     expect(commitReading(settings)).toEqual({ lang: "es", voice: "es-AR-ElenaNeural", target: "Spanish" })
     settings.commits = "en"
     expect(commitReading(settings)).toEqual({ lang: "en", voice: "en-GB-RyanNeural", target: "English" })
+  })
+})
+
+describe("a commit already read in this session (T12)", () => {
+  const commit = { hash: "abc1234", subject: "fix", message: "fix", at: 0 }
+  const other = { hash: "def5678", subject: "feat", message: "feat", at: 0 }
+
+  /** What a program gives the reading: the files that exist, what plays, and what making the audio does. */
+  function world() {
+    const files = new Set<string>()
+    const did: string[] = []
+    let made = 0
+    const audios = new CommitAudios()
+    const io = {
+      exists: (path: string) => files.has(path),
+      play: async (path: string) => (did.push(`play ${path}`), true),
+      make: async (c: { hash: string }, lang: string) => {
+        made += 1
+        const file = `/audio/${c.hash}-${lang}-${made}.mp3`
+        files.add(file)
+        did.push(`make ${file}`)
+        return file
+      },
+    }
+    return { files, did, audios, io, made: () => made }
+  }
+
+  test("the second press plays the kept file: nothing is made, no second audio is kept", async () => {
+    const at = world()
+    await readCommitKept(at.audios, commit, "es", at.io)
+    await readCommitKept(at.audios, commit, "es", at.io)
+    expect(at.made()).toBe(1)
+    expect(at.did).toEqual(["make /audio/abc1234-es-1.mp3", "play /audio/abc1234-es-1.mp3"])
+  })
+
+  test("an arrow back to a commit already read does the same, whatever was read between", async () => {
+    const at = world()
+    await readCommitKept(at.audios, commit, "es", at.io)
+    await readCommitKept(at.audios, other, "es", at.io)
+    await readCommitKept(at.audios, commit, "es", at.io)
+    expect(at.made()).toBe(2)
+    expect(at.did.at(-1)).toBe("play /audio/abc1234-es-1.mp3")
+  })
+
+  test("a file that is gone (the history rolled it out) is made again, and the new one is the kept one", async () => {
+    const at = world()
+    await readCommitKept(at.audios, commit, "es", at.io)
+    at.files.clear()
+    await readCommitKept(at.audios, commit, "es", at.io)
+    expect(at.made()).toBe(2)
+    at.files.add("/audio/abc1234-es-2.mp3")
+    await readCommitKept(at.audios, commit, "es", at.io)
+    expect(at.made()).toBe(2)
+    expect(at.did.at(-1)).toBe("play /audio/abc1234-es-2.mp3")
+  })
+
+  test("is kept per language: another language is made on its own, and both are then kept", async () => {
+    const at = world()
+    await readCommitKept(at.audios, commit, "es", at.io)
+    await readCommitKept(at.audios, commit, "en", at.io)
+    await readCommitKept(at.audios, commit, "es", at.io)
+    await readCommitKept(at.audios, commit, "en", at.io)
+    expect(at.made()).toBe(2)
+  })
+
+  test("a kept file that cannot be played is made again; a reading that made no file keeps none", async () => {
+    const at = world()
+    await readCommitKept(at.audios, commit, "es", at.io)
+    await readCommitKept({ ...at.audios, find: at.audios.find.bind(at.audios), keep: at.audios.keep.bind(at.audios) } as CommitAudios, commit, "es", { ...at.io, play: async () => false })
+    expect(at.made()).toBe(2)
+    const none = world()
+    const silent = { ...none.io, make: async () => undefined }
+    await readCommitKept(none.audios, commit, "es", silent)
+    await readCommitKept(none.audios, commit, "es", none.io)
+    expect(none.made()).toBe(1)
   })
 })
