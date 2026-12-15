@@ -93,7 +93,7 @@ describe("the popup a narration plays in", () => {
 
 describe("a commit's popup (S8)", () => {
   /** Popups started as the test asks: each one's process and the environment it was given. */
-  async function popups(work: (at: { path: string; started: Array<{ child: ReturnType<typeof process_>; env: Record<string, string | undefined> }>; viewers: ReturnType<typeof createViewers> }) => Promise<void>) {
+  async function popups(work: (at: { path: string; started: Array<{ child: ReturnType<typeof process_>; env: Record<string, string | undefined> }>; viewers: ReturnType<typeof createViewers>; fail: { next: boolean } }) => Promise<void>) {
     const folder = await mkdtemp(join(tmpdir(), "speedy-pi-commit-popup-"))
     const kept = { app: process.env.SPEEDY_APP, place: process.env.SPEEDY_PLACE, branch: process.env.SPEEDY_BRANCH }
     try {
@@ -107,12 +107,14 @@ describe("a commit's popup (S8)", () => {
         branch: () => "",
         say: () => {},
       } as unknown as Shell
+      const fail = { next: false }
       const start = ((_command: string, _args: string[], options: { env: Record<string, string | undefined> }) => {
+        if (fail.next) throw new Error("spawn failed")
         const child = process_()
         started.push({ child, env: options.env })
         return child
       }) as never
-      await work({ path, started, viewers: createViewers(shell, () => {}, { start, controlRoot: folder }) })
+      await work({ path, started, fail, viewers: createViewers(shell, () => {}, { start, controlRoot: folder }) })
     } finally {
       for (const [name, value] of [["SPEEDY_APP", kept.app], ["SPEEDY_PLACE", kept.place], ["SPEEDY_BRANCH", kept.branch]] as const) {
         if (value === undefined) delete process.env[name]
@@ -154,8 +156,8 @@ describe("a commit's popup (S8)", () => {
     })
   })
 
-  test("a next popup that errors, ends before it is shown, or cannot be started closes the one that waited", async () => {
-    await popups(async ({ path, started, viewers }) => {
+  test("a next popup that errors, ends before it is shown, or cannot be started closes the one that waited, and says it never was", async () => {
+    await popups(async ({ path, started, viewers, fail }) => {
       const waiting = (): { child: ReturnType<typeof process_>; isKilled: () => boolean } => {
         const child = process_()
         let killed = false
@@ -163,7 +165,8 @@ describe("a commit's popup (S8)", () => {
         child.kill = () => ((killed = true), true)
         return { child, isKilled: () => killed }
       }
-      const options = (one: ReturnType<typeof waiting>) => ({ commit: { title: "b  two", onStep: () => {} }, replacing: one.child as never })
+      const shownTold: boolean[] = []
+      const options = (one: ReturnType<typeof waiting>) => ({ commit: { title: "b  two", onStep: () => {} }, replacing: one.child as never, onShown: (isShown: boolean) => void shownTold.push(isShown) })
       // It errors (the process cannot run).
       const first = waiting()
       await viewers.play(path, options(first))
@@ -174,6 +177,23 @@ describe("a commit's popup (S8)", () => {
       await viewers.play(path, options(second))
       started.at(-1)!.child.emit("exit", 1)
       expect(second.isKilled()).toBe(true)
+      // It cannot be started at all.
+      const third = waiting()
+      fail.next = true
+      await viewers.play(path, options(third))
+      expect(third.isKilled()).toBe(true)
+      expect(shownTold).toEqual([false, false, false])
+    })
+  })
+
+  test("the popup that is shown says so to its opener: the relay depends on it", async () => {
+    await popups(async ({ path, started, viewers }) => {
+      const told: boolean[] = []
+      await viewers.play(path, { commit: { title: "a  one", onStep: () => {} }, onShown: (isShown) => void told.push(isShown) })
+      started[0]!.child.stdout.emit("data", "shown\n")
+      expect(told).toEqual([true])
+      started[0]!.child.emit("exit", 0)
+      expect(told).toEqual([true])
     })
   })
 

@@ -240,7 +240,8 @@ export function createViewers(shell: Shell, onPopupState: (state: SpeechState) =
       if (saveAs) previews.add(child)
       else open[kind] = child
     } catch {
-      if (replacing) endProcess(replacing)
+      // Never up: the popup it was to replace closes, and its opener is told.
+      tell(false)
       onClosed?.()
       if (control && popupControl === control) endPopup()
       shell.say(failure, "error")

@@ -141,7 +141,7 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
       title: commitTitle(view.commit),
       onStep: (by: 1 | -1, waiting: ChildProcess) => stepCommitPopup(view.commit, by, waiting),
     }
-    if (!(await viewers.play(path, { commit: own, replacing: view?.waiting, onShown: (isShown) => void (isShown && view?.relay?.up()) }))) return false
+    if (!(await viewers.play(path, { commit: own, replacing: view?.waiting, onShown: (isShown) => void (isShown ? view?.relay?.up() : view?.relay?.never()) }))) return false
     // Started: the viewer closes the popup that waited once this one is up, or if it never is.
     view?.relay?.opened()
     source = from
@@ -432,6 +432,7 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
     const view: CommitView = { commit, waiting }
     await readRelayed({
       waiting: waiting && waitingFrom(waiting, () => endProcess(waiting)),
+      isCurrent: () => mine === readRun,
       cancel: (wasOpened) => {
         void endReading()
         // The next popup was started: nothing opens, so it goes too.
@@ -453,6 +454,7 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
         const text = commitMessage(commit)
         // One read in this session, in this language, plays its kept audio again: nothing is made.
         await readCommitKept(commitAudios, commit, commitReading(settings()).lang, {
+          begin: () => void (reply = text),
           exists: existsSync,
           play: async (file) => {
             if (await playInViewer(file, key, view)) return true
@@ -462,7 +464,6 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
             return true
           },
           make: async (_commit, lang) => {
-            reply = text
             isRowRead = true
             await narrate(text, true, "commit", view)
             return kept.answer === text && kept.lang === lang && kept.file ? kept.file : undefined

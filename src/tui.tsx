@@ -1278,6 +1278,7 @@ export default Plugin.define({
       const view: CommitView = { commit, waiting }
       await readRelayed({
         waiting: waiting && waitingFrom(waiting, () => endViewer(waiting)),
+        isCurrent: () => mine === readRun,
         cancel: (wasOpened) => {
           void endReading()
           // The next popup was started: nothing opens, so it goes too.
@@ -1303,6 +1304,10 @@ export default Plugin.define({
           const text = commitMessage(commit)
           // One read in this session, in this language, plays its kept audio again: nothing is made.
           await readCommitKept(commitAudios, commit, commitReading(settings).lang, {
+            begin: () =>
+              setReply((draft) => {
+                draft.text = text
+              }),
             exists: existsSync,
             play: async (file) => {
               if (await playInViewer(file, key, view)) return true
@@ -1311,9 +1316,6 @@ export default Plugin.define({
               return true
             },
             make: async (_commit, lang) => {
-              setReply((draft) => {
-                draft.text = text
-              })
               isSelectionRead = true
               await narrate(text, true, "commit", view)
               return kept.answer === text && kept.lang === lang && kept.file ? kept.file : undefined
@@ -1820,7 +1822,8 @@ export default Plugin.define({
         if (saveAs) capturePreviews.add(child)
         else viewers[kind] = child
       } catch {
-        if (replacing) endViewer(replacing)
+        // Never up: the popup it was to replace closes, and its opener is told.
+        tell(false)
         onClosed?.()
         toast(failure, "error")
       }
@@ -1931,7 +1934,7 @@ export default Plugin.define({
         title: commitTitle(view.commit),
         onStep: (by: 1 | -1, child: ReturnType<typeof spawn>) => stepCommitPopup(view.commit, by, child),
       }
-      viewFile(path, "view_file.ps1", "no pude abrir el audio", control, (isShown) => void (isShown && view?.relay?.up()), "", undefined, undefined, view?.waiting, undefined, undefined, own)
+      viewFile(path, "view_file.ps1", "no pude abrir el audio", control, (isShown) => void (isShown ? view?.relay?.up() : view?.relay?.never()), "", undefined, undefined, view?.waiting, undefined, undefined, own)
       // Started: the viewer closes the popup that waited once this one is up, or if it never is.
       view?.relay?.opened()
       return true

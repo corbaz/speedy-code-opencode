@@ -431,3 +431,60 @@ describe("a commit already read in this session (T12)", () => {
     expect(none.made()).toBe(1)
   })
 })
+
+describe("the notes of the review (T13)", () => {
+  test("a reading that a newer one superseded takes the waiting popup's end as no cancel", () => {
+    const at = waitingPopup()
+    const cancelled: boolean[] = []
+    let isCurrent = true
+    createRelay(at.popup, (wasOpened) => void cancelled.push(wasOpened), () => isCurrent)
+    isCurrent = false
+    at.userCloses()
+    expect(cancelled).toEqual([])
+    // The current one still hears it.
+    const second = waitingPopup()
+    createRelay(second.popup, (wasOpened) => void cancelled.push(wasOpened), () => true)
+    second.userCloses()
+    expect(cancelled).toEqual([false])
+  })
+
+  test("the viewer's own end of the waiting popup, when the next never came up, is no cancel", () => {
+    const at = waitingPopup()
+    const cancelled: boolean[] = []
+    const relay = createRelay(at.popup, (wasOpened) => void cancelled.push(wasOpened))
+    relay.opened()
+    relay.never()
+    at.userCloses()
+    expect(cancelled).toEqual([])
+    expect(at.log).toEqual([])
+  })
+
+  test("a popup ended by a signal counts as ended: it has no exit code, only a signal", async () => {
+    const { EventEmitter } = await import("node:events")
+    const killed = Object.assign(new EventEmitter(), { exitCode: null as number | null, signalCode: "SIGTERM" as string | null })
+    let heard = 0
+    waitingFrom(killed, () => {}).onEnd(() => void (heard += 1))
+    await Promise.resolve()
+    expect(heard).toBe(1)
+    const live = Object.assign(new EventEmitter(), { exitCode: null as number | null, signalCode: null as string | null })
+    let none = 0
+    waitingFrom(live, () => {}).onEnd(() => void (none += 1))
+    await Promise.resolve()
+    expect(none).toBe(0)
+  })
+
+  test("a commit's text is the reply for a replay as for a made reading, before anything plays", async () => {
+    const commit = { hash: "abc1234", subject: "fix", message: "fix: the thing", at: 0 }
+    const did: string[] = []
+    const audios = new CommitAudios()
+    const io = {
+      exists: () => true,
+      begin: (message: string) => void did.push(`begin ${message}`),
+      play: async (file: string) => (did.push(`play ${file}`), true),
+      make: async () => (did.push("make"), "/a/x.mp3"),
+    }
+    await readCommitKept(audios, commit, "es", io)
+    await readCommitKept(audios, commit, "es", io)
+    expect(did).toEqual(["begin fix: the thing", "make", "begin fix: the thing", "play /a/x.mp3"])
+  })
+})

@@ -139,11 +139,14 @@ export async function readCommitKept(
   commit: Commit,
   lang: string,
   io: {
+    /** The reading begins: its text is the reply, for a replay as for a made reading. */
+    begin?(message: string): void
     exists(path: string): boolean
     play(path: string): Promise<boolean>
     make(commit: Commit, lang: string): Promise<string | undefined>
   },
 ): Promise<void> {
+  io.begin?.(commit.message)
   const file = audios.find(commit.hash, lang, io.exists)
   if (file && (await io.play(file))) return
   const made = await io.make(commit, lang)
@@ -158,12 +161,14 @@ export interface Waiting {
 
 /** A popup's process as the one that waits: `end` is how it is ended. */
 export function waitingFrom(
-  child: { exitCode?: number | null; once(event: "exit", listener: () => void): unknown },
+  child: { exitCode?: number | null; signalCode?: string | null; once(event: "exit", listener: () => void): unknown },
   end: () => void,
 ): Waiting {
   return {
     onEnd: (listener) => {
-      if (child.exitCode !== null && child.exitCode !== undefined) queueMicrotask(listener)
+      // Ended by a signal, a process has no exit code but a signal code: its `exit` was already said.
+      const hasEnded = (child.exitCode !== null && child.exitCode !== undefined) || (child.signalCode !== null && child.signalCode !== undefined)
+      if (hasEnded) queueMicrotask(listener)
       else child.once("exit", listener)
     },
     end,
@@ -176,6 +181,8 @@ export interface Relay {
   opened(): void
   /** The next popup said it is up. */
   up(): void
+  /** The next popup never came up: the viewer ended the waiting one itself, which is no cancel. */
+  never(): void
   /** The reading ended; with no popup started, the waiting one closes (once). */
   abandon(): void
 }
@@ -185,13 +192,18 @@ export interface Relay {
  * (`cancel` is told whether the next popup had been started, for it to close too). Ended by us, or once the
  * next is up, its end is no cancel.
  */
-export function createRelay(waiting: Waiting | undefined, cancel: (wasOpened: boolean) => void): Relay {
+export function createRelay(
+  waiting: Waiting | undefined,
+  cancel: (wasOpened: boolean) => void,
+  isCurrent: () => boolean = () => true,
+): Relay {
   let phase: "waiting" | "opened" | "up" | "done" = "waiting"
   waiting?.onEnd(() => {
     if (phase !== "waiting" && phase !== "opened") return
     const wasOpened = phase === "opened"
     phase = "done"
-    cancel(wasOpened)
+    // A reading a newer one superseded is no one's to cancel.
+    if (isCurrent()) cancel(wasOpened)
   })
   return {
     opened() {
@@ -199,6 +211,9 @@ export function createRelay(waiting: Waiting | undefined, cancel: (wasOpened: bo
     },
     up() {
       if (phase === "opened" || phase === "waiting") phase = "up"
+    },
+    never() {
+      if (phase === "opened" || phase === "waiting") phase = "done"
     },
     abandon() {
       if (phase !== "waiting") return
@@ -215,10 +230,12 @@ export function createRelay(waiting: Waiting | undefined, cancel: (wasOpened: bo
 export async function readRelayed(input: {
   waiting?: Waiting
   cancel(wasOpened: boolean): void
+  /** Whether this reading is still the current one; a superseded one's cancel does nothing. */
+  isCurrent?(): boolean
   fail(message: string): void
   work(relay: Relay): Promise<void>
 }): Promise<void> {
-  const relay = createRelay(input.waiting, input.cancel)
+  const relay = createRelay(input.waiting, input.cancel, input.isCurrent)
   try {
     await input.work(relay)
   } catch (error) {
