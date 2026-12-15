@@ -57,7 +57,7 @@ export interface Viewers {
    * Plays a narration kept in the popup, where its bar seeks; false where there is no popup or no file. A
    * commit's, with its title and arrows, takes the place of the popup `replacing` that waited for it.
    */
-  play(path: string, options?: { commit?: ViewOptions["commit"]; replacing?: ChildProcess }): Promise<boolean>
+  play(path: string, options?: { commit?: ViewOptions["commit"]; replacing?: ChildProcess; onShown?: (isShown: boolean) => void }): Promise<boolean>
   /** Whether this system has the popups. */
   hasPopup(): Promise<boolean>
   /** Closes the popup of a kind; with none named, both. */
@@ -261,13 +261,13 @@ export function createViewers(shell: Shell, onPopupState: (state: SpeechState) =
     return has
   }
 
-  const play = async (path: string, options: { commit?: ViewOptions["commit"]; replacing?: ChildProcess } = {}): Promise<boolean> => {
+  const play = async (path: string, options: { commit?: ViewOptions["commit"]; replacing?: ChildProcess; onShown?: (isShown: boolean) => void } = {}): Promise<boolean> => {
     if (!path || !existsSync(path) || !(await hasPopup())) return false
     const control = controlFile("popup", deps.controlRoot)
     await writeControl(control, "play")
     popupControl = control
     setPopup("playing")
-    view(path, "view_file.ps1", "no pude abrir el audio", { control, commit: options.commit, replacing: options.replacing })
+    view(path, "view_file.ps1", "no pude abrir el audio", { control, commit: options.commit, replacing: options.replacing, onShown: options.onShown })
     return true
   }
 

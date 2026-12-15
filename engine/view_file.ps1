@@ -3379,8 +3379,9 @@ function Open-Sound([string]$file) {
 function Show-Sibling([int]$step) {
   if ($isSteps) {
     if ($isHanding) { return }
+    # A line that could not be said leaves the popup as it was: the title, the sound and the arrows still taken.
+    try { Say ("step $step") } catch { return }
     $script:isHanding = $true
-    try { Say ("step $step") } catch { }
     try { Set-Playing $false } catch { }
     $title.Text = ' ' + (T '\u23F3 Preparando el audio\u2026') + ' '
     Set-TopLine

@@ -4,7 +4,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import { stepCommit, COMMIT_COUNT, NO_COMMITS, NOT_A_REPOSITORY, NOT_READ, commitMessage, commitParts, readCommits, shownFrom } from "../src/commits"
+import { createRelay, waitingFrom, commitReading, readRelayed, takeStep, stepCommit, COMMIT_COUNT, NO_COMMITS, NOT_A_REPOSITORY, NOT_READ, commitMessage, commitParts, readCommits, shownFrom } from "../src/commits"
+import { DEFAULT_SETTINGS, cloneSettings } from "../src/settings"
 import { narrationRequest } from "../src/voices"
 
 const scratch = mkdtempSync(join(tmpdir(), "speedy-commits-"))
@@ -195,5 +196,163 @@ describe("the arrows of a commit's popup (S8)", () => {
 
   test("a single commit steps to itself", () => {
     expect(stepCommit([commits[0]!], "a", 1)?.hash).toBe("a")
+  })
+})
+
+/** A popup that waits, as the player's process: it ends when the test says, or when it is ended. */
+function waitingPopup() {
+  const listeners: Array<() => void> = []
+  const log: string[] = []
+  return {
+    log,
+    popup: { onEnd: (listener: () => void) => void listeners.push(listener), end: () => void log.push("ended") },
+    userCloses: () => listeners.forEach((listener) => listener()),
+  }
+}
+
+describe("the popup that waits for the next commit's (T11)", () => {
+  test("closed by the person before the next is opened: the reading is cancelled, with no next popup to close", () => {
+    const at = waitingPopup()
+    const cancelled: boolean[] = []
+    createRelay(at.popup, (wasOpened) => void cancelled.push(wasOpened))
+    at.userCloses()
+    expect(cancelled).toEqual([false])
+  })
+
+  test("closed after the next was opened but before it is up: cancelled, and the next one is to close", () => {
+    const at = waitingPopup()
+    const cancelled: boolean[] = []
+    const relay = createRelay(at.popup, (wasOpened) => void cancelled.push(wasOpened))
+    relay.opened()
+    at.userCloses()
+    expect(cancelled).toEqual([true])
+  })
+
+  test("the next is up: the waiting one's own end is no cancel", () => {
+    const at = waitingPopup()
+    const cancelled: boolean[] = []
+    const relay = createRelay(at.popup, () => void cancelled.push(true))
+    relay.opened()
+    relay.up()
+    at.userCloses()
+    expect(cancelled).toEqual([])
+  })
+
+  test("a reading that came to no popup closes the waiting one once, and its end is then no cancel", () => {
+    const at = waitingPopup()
+    const cancelled: boolean[] = []
+    const relay = createRelay(at.popup, () => void cancelled.push(true))
+    relay.abandon()
+    relay.abandon()
+    at.userCloses()
+    expect(at.log).toEqual(["ended"])
+    expect(cancelled).toEqual([])
+  })
+
+  test("a popup already opened is left to the viewer: abandoning closes nothing, and a cancelled reading closes nothing more", () => {
+    const opened = waitingPopup()
+    const relay = createRelay(opened.popup, () => {})
+    relay.opened()
+    relay.abandon()
+    expect(opened.log).toEqual([])
+    const gone = waitingPopup()
+    const second = createRelay(gone.popup, () => {})
+    gone.userCloses()
+    second.abandon()
+    expect(gone.log).toEqual([])
+  })
+
+  test("no waiting popup: nothing to watch or close", () => {
+    const relay = createRelay(undefined, () => {
+      throw new Error("never")
+    })
+    relay.opened()
+    relay.up()
+    relay.abandon()
+  })
+})
+
+describe("a process as the popup that waits (T11)", () => {
+  test("its exit is heard, once; one that already ended is heard at once", async () => {
+    const { EventEmitter } = await import("node:events")
+    const live = Object.assign(new EventEmitter(), { exitCode: null as number | null })
+    let heard = 0
+    waitingFrom(live, () => {}).onEnd(() => void (heard += 1))
+    live.emit("exit", 0)
+    live.emit("exit", 0)
+    expect(heard).toBe(1)
+    const gone = Object.assign(new EventEmitter(), { exitCode: 0 as number | null })
+    let late = 0
+    waitingFrom(gone, () => {}).onEnd(() => void (late += 1))
+    await Promise.resolve()
+    expect(late).toBe(1)
+  })
+})
+
+describe("a reading with a popup waiting (T11)", () => {
+  test("a failure before the reading starts closes the waiting popup, is told, and is not thrown", async () => {
+    const at = waitingPopup()
+    const told: string[] = []
+    await readRelayed({
+      waiting: at.popup,
+      cancel: () => {},
+      fail: (message) => void told.push(message),
+      work: async () => {
+        throw new Error("player would not stop")
+      },
+    })
+    expect(at.log).toEqual(["ended"])
+    expect(told).toEqual(["player would not stop"])
+  })
+
+  test("a reading that ends with no popup closes the waiting one; one that opened its popup leaves it to the viewer", async () => {
+    const none = waitingPopup()
+    await readRelayed({ waiting: none.popup, cancel: () => {}, fail: () => {}, work: async () => {} })
+    expect(none.log).toEqual(["ended"])
+    const opened = waitingPopup()
+    await readRelayed({ waiting: opened.popup, cancel: () => {}, fail: () => {}, work: async (relay) => relay.opened() })
+    expect(opened.log).toEqual([])
+  })
+
+  test("a reading with nothing waiting that fails is told, not thrown", async () => {
+    const told: string[] = []
+    await readRelayed({ cancel: () => {}, fail: (message) => void told.push(message), work: async () => Promise.reject("boom") })
+    expect(told).toEqual(["boom"])
+  })
+})
+
+describe("an arrow of a commit's popup (T11)", () => {
+  const commits = ["a", "b", "c"].map((hash) => ({ hash, subject: hash, message: hash, at: 0 }))
+  const waiting = { name: "the popup that asked" }
+
+  test("reads the adjacent commit and hands the popup that asked on as the one to replace", () => {
+    const read: Array<[string, unknown]> = []
+    const ended: unknown[] = []
+    const deps = { read: (next: { hash: string }, popup: unknown) => void read.push([next.hash, popup]), end: (popup: unknown) => void ended.push(popup) }
+    takeStep({ kind: "commits", commits }, commits[2]!, 1, waiting, deps)
+    takeStep({ kind: "commits", commits }, commits[0]!, -1, waiting, deps)
+    expect(read).toEqual([["a", waiting], ["c", waiting]])
+    expect(ended).toEqual([])
+  })
+
+  test("with no list to go through (not shown, or the commit is not in it) the popup that asked closes", () => {
+    const ended: unknown[] = []
+    const deps = { read: () => {}, end: (popup: unknown) => void ended.push(popup) }
+    takeStep(undefined, commits[0]!, 1, waiting, deps)
+    takeStep({ kind: "failed" }, commits[0]!, 1, waiting, deps)
+    takeStep({ kind: "commits", commits: commits.slice(1) }, commits[0]!, 1, waiting, deps)
+    expect(ended).toEqual([waiting, waiting, waiting])
+  })
+})
+
+describe("the language and the voice a commit is read with (T11)", () => {
+  test("the narrator's language and voice by default; the language set in ⚙ → Commits, with that language's voice", () => {
+    const settings = cloneSettings(DEFAULT_SETTINGS)
+    settings.picks.active = "es"
+    settings.picks.es = "es-AR-ElenaNeural"
+    settings.picks.en = "en-GB-RyanNeural"
+    expect(commitReading(settings)).toEqual({ lang: "es", voice: "es-AR-ElenaNeural", target: "Spanish" })
+    settings.commits = "en"
+    expect(commitReading(settings)).toEqual({ lang: "en", voice: "en-GB-RyanNeural", target: "English" })
   })
 })

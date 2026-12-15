@@ -4,6 +4,7 @@
  * extension both use it.
  */
 
+import { LANGUAGES, commitLanguage, voiceFor, type SpeedySettings } from "./settings"
 import { run } from "./system"
 
 /** How many of the newest commits the history lists. */
@@ -87,6 +88,107 @@ export function stepCommit(commits: readonly Commit[], hash: string, by: 1 | -1)
   const at = commits.findIndex((one) => one.hash === hash)
   if (at < 0) return undefined
   return commits[(at + by + commits.length) % commits.length]
+}
+
+/** The language a commit is read in, the voice the narrator would have in it, and the language's English name for the model. */
+export function commitReading(settings: Pick<SpeedySettings, "commits" | "picks">): { lang: string; voice: string; target: string } {
+  const lang = commitLanguage(settings)
+  return { lang, voice: voiceFor(settings.picks, lang), target: LANGUAGES.find(([code]) => code === lang)?.[2] ?? "Spanish" }
+}
+
+/**
+ * What an arrow of a commit's popup does: the commit after or before `from` in the list shown is read, with the
+ * popup that asked (`waiting`, left up) handed on as the one its popup replaces; with no such commit, that popup closes.
+ */
+export function takeStep<W>(
+  list: CommitList | undefined,
+  from: Commit,
+  by: 1 | -1,
+  waiting: W,
+  deps: { read(next: Commit, waiting: W): void; end(waiting: W): void },
+): void {
+  const next = list?.kind === "commits" ? stepCommit(list.commits, from.hash, by) : undefined
+  if (next) deps.read(next, waiting)
+  else deps.end(waiting)
+}
+
+/** The popup that asked for the next commit and waits for it: when it ends, and how it is ended. */
+export interface Waiting {
+  onEnd(listener: () => void): void
+  end(): void
+}
+
+/** A popup's process as the one that waits: `end` is how it is ended. */
+export function waitingFrom(
+  child: { exitCode?: number | null; once(event: "exit", listener: () => void): unknown },
+  end: () => void,
+): Waiting {
+  return {
+    onEnd: (listener) => {
+      if (child.exitCode !== null && child.exitCode !== undefined) queueMicrotask(listener)
+      else child.once("exit", listener)
+    },
+    end,
+  }
+}
+
+/** The way the waiting popup and the reading that replaces it watch each other. */
+export interface Relay {
+  /** The next popup was started: the viewer closes the waiting one when it is up, or when it never is. */
+  opened(): void
+  /** The next popup said it is up. */
+  up(): void
+  /** The reading ended; with no popup started, the waiting one closes (once). */
+  abandon(): void
+}
+
+/**
+ * Watches the popup that waits: ended by the person before the next one is up, the reading is cancelled
+ * (`cancel` is told whether the next popup had been started, for it to close too). Ended by us, or once the
+ * next is up, its end is no cancel.
+ */
+export function createRelay(waiting: Waiting | undefined, cancel: (wasOpened: boolean) => void): Relay {
+  let phase: "waiting" | "opened" | "up" | "done" = "waiting"
+  waiting?.onEnd(() => {
+    if (phase !== "waiting" && phase !== "opened") return
+    const wasOpened = phase === "opened"
+    phase = "done"
+    cancel(wasOpened)
+  })
+  return {
+    opened() {
+      if (phase === "waiting") phase = "opened"
+    },
+    up() {
+      if (phase === "opened" || phase === "waiting") phase = "up"
+    },
+    abandon() {
+      if (phase !== "waiting") return
+      phase = "done"
+      waiting?.end()
+    },
+  }
+}
+
+/**
+ * Runs a commit's reading with the popup that waits for it watched: a failure anywhere in `work` closes that
+ * popup and is told, never thrown; a reading that ends with no popup started closes it too.
+ */
+export async function readRelayed(input: {
+  waiting?: Waiting
+  cancel(wasOpened: boolean): void
+  fail(message: string): void
+  work(relay: Relay): Promise<void>
+}): Promise<void> {
+  const relay = createRelay(input.waiting, input.cancel)
+  try {
+    await input.work(relay)
+  } catch (error) {
+    relay.abandon()
+    input.fail(error instanceof Error ? error.message : String(error))
+    return
+  }
+  relay.abandon()
 }
 
 /** A commit's popup title: its short hash, two spaces, its subject. */

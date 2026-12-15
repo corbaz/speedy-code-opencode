@@ -154,6 +154,29 @@ describe("a commit's popup (S8)", () => {
     })
   })
 
+  test("a next popup that errors, ends before it is shown, or cannot be started closes the one that waited", async () => {
+    await popups(async ({ path, started, viewers }) => {
+      const waiting = (): { child: ReturnType<typeof process_>; isKilled: () => boolean } => {
+        const child = process_()
+        let killed = false
+        ;(child as { pid?: number }).pid = undefined
+        child.kill = () => ((killed = true), true)
+        return { child, isKilled: () => killed }
+      }
+      const options = (one: ReturnType<typeof waiting>) => ({ commit: { title: "b  two", onStep: () => {} }, replacing: one.child as never })
+      // It errors (the process cannot run).
+      const first = waiting()
+      await viewers.play(path, options(first))
+      started.at(-1)!.child.emit("error", new Error("spawn ENOENT"))
+      expect(first.isKilled()).toBe(true)
+      // It ends before it said `shown`.
+      const second = waiting()
+      await viewers.play(path, options(second))
+      started.at(-1)!.child.emit("exit", 1)
+      expect(second.isKilled()).toBe(true)
+    })
+  })
+
   test("a popup that is not a commit's hears no step, has no title, and the explorer's arrows keep SPEEDY_SIBLINGS", async () => {
     await popups(async ({ path, started, viewers }) => {
       const seen: string[] = []

@@ -171,6 +171,7 @@ class Popup:
         # and nothing else: the opener opens a popup for that one, which takes this one's place once it is up.
         # SPEEDY_TITLE, the Base64 (UTF-8) of a title, is shown in place of the file's name.
         self._steps = os.environ.get('SPEEDY_STEPS') == '1'
+        self._step_lock = threading.Lock()
         title = os.environ.get('SPEEDY_TITLE', '')
         if title:
             try:
@@ -742,10 +743,13 @@ class Popup:
         the arrows here do nothing more, and the page is answered nothing. With SPEEDY_STEPS the press is only told
         (`step` and the direction, once): the page pauses its sound and says the audio is being prepared."""
         if self._steps:
-            if self._handing:
-                return None
-            self._handing = True
-            popup.say('step ' + str(int(step)))
+            # The latch is set once the line was said: with no one to hear it, popup.say ends the popup, and a
+            # second press meanwhile waits for the first.
+            with self._step_lock:
+                if self._handing:
+                    return None
+                popup.say('step ' + str(int(step)))
+                self._handing = True
             return {'steps': True}
         if len(self._siblings) < 2 or self._handing:
             return None

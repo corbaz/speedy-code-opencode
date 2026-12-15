@@ -8,7 +8,7 @@ import { Plugin } from "@opencode/plugin/tui"
 import { Show, createEffect, createSignal, onCleanup } from "solid-js"
 
 import { COMMAND_HELP, routeCommand } from "./commands"
-import { commitKey, commitMessage, commitTitle, readCommits, stepCommit, shownFrom as rowSource, type Commit, type CommitList } from "./commits"
+import { commitKey, commitMessage, commitReading, commitTitle, readCommits, readRelayed, takeStep, waitingFrom, type Relay, shownFrom as rowSource, type Commit, type CommitList } from "./commits"
 import { changeMicrophone, Dictation } from "./dictation"
 import { createListener, createPlayer, createSpeaker } from "./engine"
 import {
@@ -76,7 +76,6 @@ import {
   LANGUAGES,
   adjustLevel,
   cloneSettings,
-  commitLanguage,
   importClaude,
   languageName,
   movePart,
@@ -126,7 +125,7 @@ interface LimitsShape {
 interface CommitView {
   readonly commit: Commit
   readonly waiting?: ReturnType<typeof spawn>
-  isOpened: boolean
+  relay?: Relay
 }
 
 interface EditorShape {
@@ -482,8 +481,9 @@ export default Plugin.define({
      */
     const narrate = async (answer: string, inPopup = false, mode: NarrationMode = "answer", view?: CommitView) => {
       // A commit is read in the language ⚙ → Commits says, with the voice the narrator would have in it.
-      const lang = mode === "commit" ? commitLanguage(settings) : settings.picks.active || "es"
-      const voice = voiceForCode(mode === "commit" ? lang : settings.picks.active)
+      const reading = mode === "commit" ? commitReading(settings) : undefined
+      const lang = reading?.lang ?? (settings.picks.active || "es")
+      const voice = reading?.voice ?? voiceForCode(settings.picks.active)
       const wantsPopup = inPopup && (await hasPopup())
       // A selection's row in the history is the one marked playing in the popup, as anywhere else.
       const isSelection = isSelectionRead
@@ -505,7 +505,7 @@ export default Plugin.define({
       if (!isSame) kept = { answer, lang, mode, file: "" }
       // A whole text a 📎 row reads is cut where the voice engine and a model can take it.
       let text = mode === "whole" || mode === "commit" ? cutWhole(answer) : answer
-      const request = narrationRequest(text, lang, LANGUAGES.find(([code]) => code === lang)?.[2] ?? "Spanish", mode)
+      const request = narrationRequest(text, lang, reading?.target ?? LANGUAGES.find(([code]) => code === lang)?.[2] ?? "Spanish", mode)
       if (request) {
         await stopClips(view?.waiting)
         await narration.stop()
@@ -1262,54 +1262,54 @@ export default Plugin.define({
     }
 
     /** An arrow of a commit's popup: the commit after or before it in the list shown; none to go to closes the popup that waits. */
-    const stepCommitPopup = (from: Commit, by: 1 | -1, waiting: ReturnType<typeof spawn>) => {
-      const list = menus.commits?.kind === "commits" ? menus.commits.commits : []
-      const next = stepCommit(list, from.hash, by)
-      if (!next) return endViewer(waiting)
-      void readCommit(next, waiting)
-    }
+    const stepCommitPopup = (from: Commit, by: 1 | -1, waiting: ReturnType<typeof spawn>) =>
+      takeStep(menus.commits, from, by, waiting, { read: (next, popup) => void readCommit(next, popup), end: endViewer })
 
-    /** Reads a commit; `waiting` is the popup of the commit before, kept up until this one's takes its place. */
+    /**
+     * Reads a commit; `waiting` is the popup of the commit before, kept up until this one's takes its place. The
+     * popup that waits is watched: closed by the person before the next is up, the reading is cancelled; a
+     * reading that fails or comes to no popup closes it.
+     */
     const readCommit = async (commit: Commit, waiting?: ReturnType<typeof spawn>) => {
       const key = commitKey(commit)
       const mine = ++readRun
       readingRow = key
-      await clipPlayer.stop()
-      await narration.stop()
-      setMenus((draft) => {
-        draft.clipNow = key
+      const view: CommitView = { commit, waiting }
+      await readRelayed({
+        waiting: waiting && waitingFrom(waiting, () => endViewer(waiting)),
+        cancel: (wasOpened) => {
+          void endReading()
+          // The next popup was started: nothing opens, so it goes too.
+          if (wasOpened) closeViewer("sound")
+        },
+        fail: (message) => {
+          // The reading failed: its row is no longer the one reading.
+          if (mine === readRun) {
+            readingRow = ""
+            isSelectionRead = false
+            onSpeech("idle")
+          }
+          toast(message, "error")
+        },
+        work: async (relay) => {
+          view.relay = relay
+          await clipPlayer.stop()
+          await narration.stop()
+          setMenus((draft) => {
+            draft.clipNow = key
+          })
+          onSpeech("thinking")
+          const text = commitMessage(commit)
+          setReply((draft) => {
+            draft.text = text
+          })
+          isSelectionRead = true
+          await narrate(text, true, "commit", view)
+          if (mine === readRun) readingRow = ""
+          // The history listing is no part of the reading: its failure is not reported as one.
+          await refreshClips().catch(() => {})
+        },
       })
-      onSpeech("thinking")
-      const text = commitMessage(commit)
-      setReply((draft) => {
-        draft.text = text
-      })
-      isSelectionRead = true
-      const view: CommitView = { commit, waiting, isOpened: false }
-      // A reading that came to no popup (it failed, was ended or was replaced) closes the one that waited.
-      const closeWaiting = () => {
-        if (waiting && !view.isOpened) endViewer(waiting)
-      }
-      void narrate(text, true, "commit", view)
-        .then(
-          () => {
-            closeWaiting()
-            if (mine === readRun) readingRow = ""
-          },
-          (error: unknown) => {
-            closeWaiting()
-            // The reading failed: its row is no longer the one reading.
-            if (mine === readRun) {
-              readingRow = ""
-              isSelectionRead = false
-              onSpeech("idle")
-            }
-            toast(error instanceof Error ? error.message : String(error), "error")
-          },
-        )
-        // The history listing is no part of the reading: its failure is not reported as one.
-        .then(() => refreshClips())
-        .catch(() => {})
     }
 
     const clearClips = async () => {
@@ -1917,8 +1917,9 @@ export default Plugin.define({
         title: commitTitle(view.commit),
         onStep: (by: 1 | -1, child: ReturnType<typeof spawn>) => stepCommitPopup(view.commit, by, child),
       }
-      if (view) view.isOpened = true
-      viewFile(path, "view_file.ps1", "no pude abrir el audio", control, undefined, "", undefined, undefined, view?.waiting, undefined, undefined, own)
+      viewFile(path, "view_file.ps1", "no pude abrir el audio", control, (isShown) => void (isShown && view?.relay?.up()), "", undefined, undefined, view?.waiting, undefined, undefined, own)
+      // Started: the viewer closes the popup that waited once this one is up, or if it never is.
+      view?.relay?.opened()
       return true
     }
 
