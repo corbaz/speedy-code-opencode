@@ -52,10 +52,13 @@ export function viewerCommand(
   python: string,
   narrator?: { voice: string; speed: number },
   saveAs = "",
+  commit?: { title: string },
 ): { argv: string[]; env: Record<string, string> } {
   const voice: Record<string, string> = {
     ...(narrator?.voice ? { SPEEDY_VOICE: narrator.voice, SPEEDY_SPEED: String(narrator.speed) } : {}),
     ...(saveAs ? { SPEEDY_SAVE: saveAs } : {}),
+    // A commit's popup: its title in place of the audio's name (Base64 of UTF-8), and arrows of its own list.
+    ...(commit ? { SPEEDY_TITLE: Buffer.from(commit.title, "utf8").toString("base64"), SPEEDY_STEPS: "1" } : {}),
   }
   if (platform === "win32") {
     const native = path.replace(/\//g, "\\")
@@ -132,6 +135,7 @@ export type ViewerSaid =
   | { kind: "save-failed" }
   | { kind: "viewing"; path: string; was?: string }
   | { kind: "next"; path: string }
+  | { kind: "step"; by: 1 | -1 }
   | { kind: "info"; path: string }
 
 /**
@@ -146,6 +150,8 @@ export function viewerSaid(line: string): ViewerSaid | undefined {
     const path = fromBase64Utf8(line.slice("next ".length))
     return path ? { kind: "next", path } : undefined
   }
+  // `step`: an arrow of a commit's popup, whose list is the opener's.
+  if (line === "step 1" || line === "step -1") return { kind: "step", by: line === "step 1" ? 1 : -1 }
   if (line.startsWith("replaced ")) {
     const [was, path] = line.slice("replaced ".length).trim().split(" ").map(fromBase64Utf8)
     return was && path ? { kind: "viewing", path, was } : undefined

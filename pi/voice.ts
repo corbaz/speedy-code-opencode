@@ -4,6 +4,7 @@
  * this file is what tui.tsx does with it there, for Pi.
  */
 
+import type { ChildProcess } from "node:child_process"
 import { existsSync } from "node:fs"
 import { appendFile, mkdir, readdir, rm } from "node:fs/promises"
 import { homedir } from "node:os"
@@ -11,11 +12,11 @@ import { join } from "node:path"
 
 import { createPlayer, createSpeaker } from "../src/engine"
 import type { SpeechState } from "../src/footer"
-import { commitKey, commitMessage, readCommits, shownFrom as rowSource, type Commit, type CommitList } from "../src/commits"
+import { commitKey, commitMessage, commitTitle, readCommits, stepCommit, shownFrom as rowSource, type Commit, type CommitList } from "../src/commits"
 import { ClipPlayer, listClips, withStarted, type HistoryClip } from "../src/history"
 import { Narration, historyName, plain } from "../src/narration"
 import { createPolisher } from "../src/polish"
-import { LANGUAGES, languageName, voiceFor } from "../src/settings"
+import { LANGUAGES, commitLanguage, languageName, voiceFor } from "../src/settings"
 import { readClipboard, run } from "../src/system"
 import { cutWhole, narrationRequest, parseVoices, voiceSample, voicesDir, type NarrationMode, type Voice as EngineVoice } from "../src/voices"
 import { aside } from "./aside"
@@ -23,7 +24,14 @@ import { controlFile, removeControl, writeControl } from "./control"
 import { historyMenu, voiceMenu, type Gender, type ReadRow } from "./menus"
 import type { Shell } from "./shell"
 import { DATA_ROOT } from "./store"
-import type { Viewers } from "./viewer"
+import { endProcess, type Viewers } from "./viewer"
+
+/** A commit being read in the player popup: it, the popup of the commit before that waits for this one's, and whether this one's opened. */
+interface CommitView {
+  readonly commit: Commit
+  readonly waiting?: ChildProcess
+  isOpened: boolean
+}
 
 export interface Voice {
   /** What the bar's ⏵ shows: idle, thinking (a narration being made), playing or paused. */
@@ -117,17 +125,27 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
   const activeSpeech = () => (viewers.popup.state !== "idle" ? viewers.popup : clipPlayer.state === "idle" ? narration : clipPlayer)
 
   /** Ends a kept narration sounding, in the popup or by the player. */
-  const stopClips = async (): Promise<void> => {
-    await viewers.popup.stop()
+  const stopClips = async (except?: ChildProcess): Promise<void> => {
+    await viewers.popup.stop(except)
     await clipPlayer.stop()
   }
 
   /** A narration kept, played in the popup, its row `from` the one marked; false where it cannot open. */
-  const playInViewer = async (path: string, from = ""): Promise<boolean> => {
+  const playInViewer = async (path: string, from = "", view?: CommitView): Promise<boolean> => {
     if (!path || !existsSync(path) || !(await viewers.hasPopup())) return false
     await narration.stop()
-    await stopClips()
-    if (!(await viewers.play(path))) return false
+    await stopClips(view?.waiting)
+    // A commit's popup is titled with it and has the arrows to the commits around it; it takes the place of
+    // the popup that waited for it, when an arrow asked for it.
+    const own = view && {
+      title: commitTitle(view.commit),
+      onStep: (by: 1 | -1, waiting: ChildProcess) => stepCommitPopup(view.commit, by, waiting),
+    }
+    if (view) view.isOpened = true
+    if (!(await viewers.play(path, { commit: own, replacing: view?.waiting }))) {
+      if (view) view.isOpened = false
+      return false
+    }
     source = from
     shell.redraw()
     return true
@@ -138,14 +156,15 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
    * model when it is in another language or long. `inPopup`: where there is the viewer's popup the narration is
    * made first, whole, and then played there, with its bar to seek and its speeds.
    */
-  const narrate = async (answer: string, inPopup = false, mode: NarrationMode = "answer"): Promise<void> => {
+  const narrate = async (answer: string, inPopup = false, mode: NarrationMode = "answer", view?: CommitView): Promise<void> => {
     // A row's narration in the history is the one marked playing in the popup, as anywhere else. Taken as the
     // narration is asked for, before anything is waited for: it is this narration's, not the next one's.
     const isRow = isRowRead
     isRowRead = false
     const picks = settings().picks
-    const voice = voiceFor(picks, picks.active)
-    const lang = picks.active || "es"
+    // A commit is read in the language ⚙ → Commits says, with the voice the narrator would have in it.
+    const lang = mode === "commit" ? commitLanguage(settings()) : picks.active || "es"
+    const voice = voiceFor(picks, mode === "commit" ? lang : picks.active)
     const wantsPopup = inPopup && (await viewers.hasPopup())
     // Any other narration ends a 📎 row still reading.
     if (!isRow) {
@@ -156,7 +175,7 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
     const shownFrom = (file: string): string => rowSource(isRow, file, sounding)
     // Said again where there is the popup: the file it was kept in plays there.
     const isSame = kept.answer === answer && kept.lang === lang && kept.mode === mode
-    if (wantsPopup && isSame && (await playInViewer(kept.file, shownFrom(kept.file)))) return
+    if (wantsPopup && isSame && (await playInViewer(kept.file, shownFrom(kept.file), view))) return
     const mine = ++narrating
     rowNarration = isRow ? mine : 0
     // The same answer in the same language keeps the file it was kept in: it is not kept again.
@@ -165,7 +184,7 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
     let text = mode === "whole" || mode === "commit" ? cutWhole(answer) : answer
     const request = narrationRequest(text, lang, LANGUAGES.find(([code]) => code === lang)?.[2] ?? "Spanish", mode)
     if (request) {
-      await stopClips()
+      await stopClips(view?.waiting)
       await narration.stop()
       onSpeech("thinking")
       const result = await polish(request)
@@ -176,10 +195,10 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
     void mkdir(DATA_ROOT, { recursive: true })
       .then(() => appendFile(join(DATA_ROOT, "narrations.log"), `${new Date().toISOString()} voice=${voice} active=${picks.active} chars=${text.length}\n`))
       .catch(() => {})
-    await stopClips()
+    await stopClips(view?.waiting)
     const isOnlyMade = await narration.narrate({ text, voice, isOnlyMade: wantsPopup })
     // Made: it plays in the popup at once, unless another narration was asked meanwhile.
-    if (isOnlyMade && mine === narrating) await playInViewer(kept.file, shownFrom(kept.file))
+    if (isOnlyMade && mine === narrating) await playInViewer(kept.file, shownFrom(kept.file), view)
   }
 
   // ---- The answer
@@ -393,6 +412,19 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
     if (source === key && state === "playing") return activeSpeech().pause()
     if (source === key && state === "paused") return activeSpeech().resume()
     if (source === key && state !== "idle") return endReading()
+    return readCommit(commit)
+  }
+
+  /** An arrow of a commit's popup: the commit after or before it in the list shown; none to go to closes the popup that waits. */
+  const stepCommitPopup = (from: Commit, by: 1 | -1, waiting: ChildProcess): void => {
+    const next = stepCommit(commits?.kind === "commits" ? commits.commits : [], from.hash, by)
+    if (!next) return endProcess(waiting)
+    void readCommit(next, waiting)
+  }
+
+  /** Reads a commit; `waiting` is the popup of the commit before, kept up until this one's takes its place. */
+  const readCommit = async (commit: Commit, waiting?: ChildProcess): Promise<void> => {
+    const key = commitKey(commit)
     const mine = ++readRun
     readingRow = key
     await clipPlayer.stop()
@@ -402,11 +434,23 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
     const text = commitMessage(commit)
     reply = text
     isRowRead = true
+    const view: CommitView = { commit, waiting, isOpened: false }
+    // A reading that came to no popup (it failed, was ended or was replaced) closes the one that waited.
+    const closeWaiting = (): void => {
+      if (waiting && !view.isOpened) endProcess(waiting)
+    }
     aside(
-      narrate(text, true, "commit").then(() => {
-        if (mine === readRun) readingRow = ""
-        return refreshClips()
-      }),
+      narrate(text, true, "commit", view).then(
+        () => {
+          closeWaiting()
+          if (mine === readRun) readingRow = ""
+          return refreshClips()
+        },
+        (error: unknown) => {
+          closeWaiting()
+          throw error
+        },
+      ),
       failed,
     )
   }

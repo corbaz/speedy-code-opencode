@@ -145,3 +145,31 @@ describe("the kind of popup a file opens in", () => {
     expect([popupKind("C:/a/index.d.mts"), popupKind("C:/a/boda.MTS")]).toEqual(["page", "sound"])
   })
 })
+
+describe("a commit's popup (S8)", () => {
+  const title = "abc1234  fix: acentos ñ"
+  const asked = viewerCommand("win32", "view_file.ps1", "C:/a/x.mp3", "C:/plugin", "python", undefined, "", { title })
+
+  test("is given its title in Base64 UTF-8 and the arrows of its own list", () => {
+    expect(asked.env.SPEEDY_TITLE).toBe(Buffer.from(title, "utf8").toString("base64"))
+    expect(asked.env.SPEEDY_STEPS).toBe("1")
+    expect(viewerCommand("darwin", "view_file.ps1", "/a/x.mp3", "/plugin", "python", undefined, "", { title }).env).toMatchObject({ SPEEDY_STEPS: "1" })
+  })
+
+  test("another popup is given neither, and its other settings are as they were", () => {
+    const plain = viewerCommand("win32", "view_file.ps1", "C:/a/x.mp3", "C:/plugin", "python", { voice: "v", speed: 1 })
+    expect(plain.env).not.toHaveProperty("SPEEDY_TITLE")
+    expect(plain.env).not.toHaveProperty("SPEEDY_STEPS")
+    expect(plain.env).toMatchObject({ SPEEDY_VOICE: "v" })
+    expect(asked.argv).toEqual(viewerCommand("win32", "view_file.ps1", "C:/a/x.mp3", "C:/plugin", "python").argv)
+  })
+
+  test("an arrow says one line: step 1 or step -1; the explorer's arrows still say viewing and next", () => {
+    expect(viewerSaid("step 1")).toEqual({ kind: "step", by: 1 })
+    expect(viewerSaid("step -1")).toEqual({ kind: "step", by: -1 })
+    expect(viewerSaid("step 7")).toBeUndefined()
+    const path = Buffer.from("C:/fotos/b.png", "utf8").toString("base64")
+    expect(viewerSaid(`viewing ${path}`)).toEqual({ kind: "viewing", path: "C:/fotos/b.png" })
+    expect(viewerSaid(`next ${path}`)).toEqual({ kind: "next", path: "C:/fotos/b.png" })
+  })
+})

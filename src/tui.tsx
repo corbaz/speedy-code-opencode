@@ -8,7 +8,7 @@ import { Plugin } from "@opencode/plugin/tui"
 import { Show, createEffect, createSignal, onCleanup } from "solid-js"
 
 import { COMMAND_HELP, routeCommand } from "./commands"
-import { commitKey, commitMessage, readCommits, shownFrom as rowSource, type Commit, type CommitList } from "./commits"
+import { commitKey, commitMessage, commitTitle, readCommits, stepCommit, shownFrom as rowSource, type Commit, type CommitList } from "./commits"
 import { changeMicrophone, Dictation } from "./dictation"
 import { createListener, createPlayer, createSpeaker } from "./engine"
 import {
@@ -76,12 +76,14 @@ import {
   LANGUAGES,
   adjustLevel,
   cloneSettings,
+  commitLanguage,
   importClaude,
   languageName,
   movePart,
   resetSettings,
   sameSettings,
   settingsFromSaved,
+  stepCommits,
   voiceFor,
   voiceShortName,
   type SpeedySettings,
@@ -120,6 +122,13 @@ interface LimitsShape {
   }
 }
 /** The prompt's text field, as the renderer holds it while it has the focus. */
+/** A commit being read in the player popup: it, the popup of the commit before that waits for this one's, and whether this one's opened. */
+interface CommitView {
+  readonly commit: Commit
+  readonly waiting?: ReturnType<typeof spawn>
+  isOpened: boolean
+}
+
 interface EditorShape {
   readonly plainText?: string
   setText?: (text: string) => void
@@ -430,10 +439,11 @@ export default Plugin.define({
         await writeControl(popup.control, "play")
         popup.set("playing")
       },
-      async stop() {
+      /** Ends the sound in the popup; `except` is a popup that stays up (the one a commit's arrow is waiting in). */
+      async stop(except?: ReturnType<typeof spawn>) {
         if (popup.state === "idle") return
         popup.end()
-        closeViewer("sound")
+        if (!(except && viewers.sound === except)) closeViewer("sound")
       },
       /** The popup closed, or was told to: its narration is over. */
       end() {
@@ -449,8 +459,8 @@ export default Plugin.define({
     const activeSpeech = () => (popup.state !== "idle" ? popup : clipPlayer.state === "idle" ? narration : clipPlayer)
 
     /** Ends a kept narration sounding, in the popup or by the player. */
-    const stopClips = async () => {
-      await popup.stop()
+    const stopClips = async (except?: ReturnType<typeof spawn>) => {
+      await popup.stop(except)
       await clipPlayer.stop()
     }
 
@@ -470,9 +480,10 @@ export default Plugin.define({
      * language or long, as the original does. `inPopup`, for an answer: where there is the viewer's popup
      * the narration is made first, whole, and then played in the popup, with its bar to seek and its speeds.
      */
-    const narrate = async (answer: string, inPopup = false, mode: NarrationMode = "answer") => {
-      const voice = voiceForCode(settings.picks.active)
-      const lang = settings.picks.active || "es"
+    const narrate = async (answer: string, inPopup = false, mode: NarrationMode = "answer", view?: CommitView) => {
+      // A commit is read in the language ⚙ → Commits says, with the voice the narrator would have in it.
+      const lang = mode === "commit" ? commitLanguage(settings) : settings.picks.active || "es"
+      const voice = voiceForCode(mode === "commit" ? lang : settings.picks.active)
       const wantsPopup = inPopup && (await hasPopup())
       // A selection's row in the history is the one marked playing in the popup, as anywhere else.
       const isSelection = isSelectionRead
@@ -485,7 +496,7 @@ export default Plugin.define({
       const shownFrom = (file: string) => rowSource(isSelection, file, sounding)
       // Said again where there is the popup: the file it was kept in plays there.
       const isSame = kept.answer === answer && kept.lang === lang && kept.mode === mode
-      if (wantsPopup && isSame && (await playInViewer(kept.file, shownFrom(kept.file)))) {
+      if (wantsPopup && isSame && (await playInViewer(kept.file, shownFrom(kept.file), view))) {
         isSelectionRead = false
         return
       }
@@ -496,7 +507,7 @@ export default Plugin.define({
       let text = mode === "whole" || mode === "commit" ? cutWhole(answer) : answer
       const request = narrationRequest(text, lang, LANGUAGES.find(([code]) => code === lang)?.[2] ?? "Spanish", mode)
       if (request) {
-        await stopClips()
+        await stopClips(view?.waiting)
         await narration.stop()
         onSpeech("thinking")
         const result = await polish(request)
@@ -508,10 +519,10 @@ export default Plugin.define({
         join(DATA_ROOT, "narrations.log"),
         `${new Date().toISOString()} voice=${voice} active=${settings.picks.active} chars=${text.length}\n`,
       ).catch(() => {})
-      await stopClips()
+      await stopClips(view?.waiting)
       const isOnlyMade = await narration.narrate({ text, voice, isOnlyMade: wantsPopup })
       // Made: it plays in the popup at once, unless another narration was asked meanwhile.
-      if (isOnlyMade && mine === narrating) await playInViewer(kept.file, shownFrom(kept.file))
+      if (isOnlyMade && mine === narrating) await playInViewer(kept.file, shownFrom(kept.file), view)
     }
 
     /** The prompt's text field, when it has the focus. */
@@ -1247,6 +1258,20 @@ export default Plugin.define({
       if (menus.clipNow === key && speech.state === "playing") return activeSpeech().pause()
       if (menus.clipNow === key && speech.state === "paused") return activeSpeech().resume()
       if (menus.clipNow === key && speech.state !== "idle") return endReading()
+      return readCommit(commit)
+    }
+
+    /** An arrow of a commit's popup: the commit after or before it in the list shown; none to go to closes the popup that waits. */
+    const stepCommitPopup = (from: Commit, by: 1 | -1, waiting: ReturnType<typeof spawn>) => {
+      const list = menus.commits?.kind === "commits" ? menus.commits.commits : []
+      const next = stepCommit(list, from.hash, by)
+      if (!next) return endViewer(waiting)
+      void readCommit(next, waiting)
+    }
+
+    /** Reads a commit; `waiting` is the popup of the commit before, kept up until this one's takes its place. */
+    const readCommit = async (commit: Commit, waiting?: ReturnType<typeof spawn>) => {
+      const key = commitKey(commit)
       const mine = ++readRun
       readingRow = key
       await clipPlayer.stop()
@@ -1260,12 +1285,19 @@ export default Plugin.define({
         draft.text = text
       })
       isSelectionRead = true
-      void narrate(text, true, "commit")
+      const view: CommitView = { commit, waiting, isOpened: false }
+      // A reading that came to no popup (it failed, was ended or was replaced) closes the one that waited.
+      const closeWaiting = () => {
+        if (waiting && !view.isOpened) endViewer(waiting)
+      }
+      void narrate(text, true, "commit", view)
         .then(
           () => {
+            closeWaiting()
             if (mine === readRun) readingRow = ""
           },
           (error: unknown) => {
+            closeWaiting()
             // The reading failed: its row is no longer the one reading.
             if (mine === readRun) {
               readingRow = ""
@@ -1674,6 +1706,7 @@ export default Plugin.define({
       replacing?: ReturnType<typeof spawn>,
       among?: (shown: string) => string[] | undefined,
       onInfo?: (shown: string) => void,
+      commitView?: { title: string; onStep: (by: 1 | -1, child: ReturnType<typeof spawn>) => void },
     ): void => {
       tellPlace()
       const amongHere = onViewing ? among?.(path) : undefined
@@ -1701,7 +1734,7 @@ export default Plugin.define({
       const { argv, env } = viewerCommand(process.platform, script, path, PLUGIN_ROOT, pythonPath(), {
         voice: voiceForCode(settings.picks.active),
         speed: SPEED,
-      }, saveAs)
+      }, saveAs, commitView && { title: commitView.title })
       try {
         const child = spawn(argv[0] as string, argv.slice(1), {
           // With `control`, the popup's sound obeys that file's `pause` and `play`.
@@ -1719,6 +1752,12 @@ export default Plugin.define({
           if (said.kind === "mention") return void insertInPrompt(said.text, " ")
           // An arrow showed another of the folder's: the explorer marks it.
           if (said.kind === "viewing") return onViewing?.(said.path, said.was)
+          // An arrow of a commit's popup: the commit after or before is read, its popup taking this one's place.
+          if (said.kind === "step") {
+            if (!commitView || isHanded) return
+            isHanded = true
+            return commitView.onStep(said.by, child)
+          }
           // Info pressed: what a file manager says of the file shown, in the dialog over the popup.
           if (said.kind === "info") return onInfo?.(said.path)
           // An arrow came to a file of another kind: a popup of that kind shows it, in place of this one.
@@ -1860,10 +1899,10 @@ export default Plugin.define({
      * popup (Windows; macOS with pywebview), and only while the file is there. It says whether it opened;
      * elsewhere the player plays it.
      */
-    const playInViewer = async (path: string, source = ""): Promise<boolean> => {
+    const playInViewer = async (path: string, source = "", view?: CommitView): Promise<boolean> => {
       if (!path || !existsSync(path) || !(await hasPopup())) return false
       await narration.stop()
-      await stopClips()
+      await stopClips(view?.waiting)
       const control = join(DATA_ROOT, "control", `popup-${crypto.randomUUID()}.txt`)
       await writeControl(control, "play")
       popup.control = control
@@ -1872,7 +1911,14 @@ export default Plugin.define({
       setMenus((draft) => {
         draft.clipNow = source
       })
-      viewFile(path, "view_file.ps1", "no pude abrir el audio", control)
+      // A commit's popup is titled with it and has the arrows to the commits around it; it takes the place of
+      // the popup that waited for it, when an arrow asked for it.
+      const own = view && {
+        title: commitTitle(view.commit),
+        onStep: (by: 1 | -1, child: ReturnType<typeof spawn>) => stepCommitPopup(view.commit, by, child),
+      }
+      if (view) view.isOpened = true
+      viewFile(path, "view_file.ps1", "no pude abrir el audio", control, undefined, "", undefined, undefined, view?.waiting, undefined, undefined, own)
       return true
     }
 
@@ -2551,6 +2597,11 @@ export default Plugin.define({
           draft.icons = draft.icons === "nerd" ? "emoji" : "nerd"
         }),
       icons: () => settings.icons,
+      commits: () => settings.commits,
+      stepCommits: (delta) =>
+        void update((draft) => {
+          draft.commits = stepCommits(draft.commits, delta)
+        }),
       toggleLabels: () =>
         void update((draft) => {
           draft.labels = !draft.labels

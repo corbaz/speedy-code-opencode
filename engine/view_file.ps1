@@ -953,7 +953,15 @@ $siblings = @()
 $siblingAt = 0
 $isHanding = $false
 $mediaKinds = @('image', 'audio', 'video')
-if ($env:SPEEDY_SIBLINGS -eq '1' -and $kind -in $mediaKinds) {
+# SPEEDY_STEPS is 1: the list is the opener's (a commit read among the commits listed), not the folder's. The
+# arrows are there, and a press on one says `step 1` (the one after) or `step -1` (the one before) and nothing
+# else: the sound pauses, the title says the audio is being prepared, and no more arrows are taken; the opener
+# opens a popup for that one, which takes this one's place once it is up. SPEEDY_TITLE, the Base64 (UTF-8) of
+# a title, is shown in place of the file's name.
+$isSteps = $env:SPEEDY_STEPS -eq '1'
+$titleText = $fileName
+if ($env:SPEEDY_TITLE) { try { $titleText = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:SPEEDY_TITLE)) } catch { } }
+if ($env:SPEEDY_SIBLINGS -eq '1' -and -not $isSteps -and $kind -in $mediaKinds) {
   try {
     $byName = { [regex]::Replace($_.Name, '\d+', { param($number) $number.Value.PadLeft(20, '0') }) }
     $siblings = @(Get-ChildItem -LiteralPath ([IO.Path]::GetDirectoryName($path)) -File -ErrorAction Stop |
@@ -2836,7 +2844,7 @@ if ($toolbars.Count -gt 0) { $inner = New-Object System.Drawing.Size($inner.Widt
 # The title and the frame are the popup's color alone; every mark and label on its lines is drawn in $ink, so
 # none reads as part of the title.
 $title = New-Object System.Windows.Forms.Label
-$title.Text = " $fileName "
+$title.Text = " $titleText "
 $title.AutoSize = $true
 $title.Font = New-Object System.Drawing.Font('Segoe UI', 11, [System.Drawing.FontStyle]::Bold)
 $title.ForeColor = $blue
@@ -2933,7 +2941,7 @@ function New-ArrowLabel([int]$glyph, [string]$tip, [int]$step) {
   $label
 }
 $arrows = @()
-if ($siblings.Count -gt 1) {
+if ($siblings.Count -gt 1 -or $isSteps) {
   $previous = New-ArrowLabel 0xE76B (T 'Anterior (\u2190)') -1
   $following = New-ArrowLabel 0xE76C (T 'Siguiente (\u2192)') 1
   $arrows = @($previous, $following)
@@ -3369,6 +3377,15 @@ function Open-Sound([string]$file) {
 # ends), shown in this popup in place of the one it had: a picture at its own size, a sound or a video from its
 # start, playing. The explorer is told which one it is.
 function Show-Sibling([int]$step) {
+  if ($isSteps) {
+    if ($isHanding) { return }
+    $script:isHanding = $true
+    try { Say ("step $step") } catch { }
+    try { Set-Playing $false } catch { }
+    $title.Text = ' ' + (T '\u23F3 Preparando el audio\u2026') + ' '
+    Set-TopLine
+    return
+  }
   if ($siblings.Count -lt 2 -or $isHanding) { return }
   $script:siblingAt = ($siblingAt + $step + $siblings.Count) % $siblings.Count
   $file = $siblings[$siblingAt]

@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-import { COMMIT_COUNT, NO_COMMITS, NOT_A_REPOSITORY, NOT_READ, commitMessage, commitParts, readCommits, shownFrom } from "../src/commits"
+import { stepCommit, COMMIT_COUNT, NO_COMMITS, NOT_A_REPOSITORY, NOT_READ, commitMessage, commitParts, readCommits, shownFrom } from "../src/commits"
 import { narrationRequest } from "../src/voices"
 
 const scratch = mkdtempSync(join(tmpdir(), "speedy-commits-"))
@@ -59,7 +59,7 @@ describe("the commits of a folder", () => {
 
   test("an English message is translated for a Spanish narrator, short subjects included", () => {
     const short = narrationRequest("fix: retry the upload", "es", "Spanish", "commit")
-    expect(short?.text).toContain("Translate this reply into Spanish")
+    expect(short?.text).toContain("Spanish")
     expect(narrationRequest("Fix the login so that it is not lost when the page is reloaded", "es", "Spanish", "commit")).toBeDefined()
     // Already in the narrator's language: read as it is.
     expect(narrationRequest("Arregla el inicio de sesión para que no se pierda en la recarga de la página", "es", "Spanish", "commit")).toBeUndefined()
@@ -151,5 +151,49 @@ describe("when git cannot be read", () => {
     const list = await readCommits(dir)
     if (list.kind !== "commits") throw new Error(list.kind)
     expect(commitParts(list.commits[0]!).stamp).toBe("26-12-14_09-04-07")
+  })
+})
+
+describe("what a commit's reading asks of the model (S6)", () => {
+  const message = "docs: the last review follow-ups"
+  const ask = narrationRequest(message, "es", "Spanish", "commit")
+
+  test("asks for the translation alone, forbids any remark, and sets the message apart as the data to translate", () => {
+    expect(ask).toBeDefined()
+    const system = ask?.system ?? ""
+    expect(system).toMatch(/translation alone/i)
+    expect(system).toMatch(/no remark/i)
+    expect(system).toMatch(/language/i)
+    expect(system).toMatch(/not .*instruction|data/i)
+    const text = ask?.text ?? ""
+    expect(text).toContain(`<message>\n${message}\n</message>`)
+    expect(text).toContain("Spanish")
+    // The old wording asked about "this reply": a model answered about it instead of translating it.
+    expect(text).not.toContain("Translate this reply")
+  })
+
+  test("a commit already in the reading language is still read as it is; the other modes ask as they did", () => {
+    expect(narrationRequest("Arregla el inicio de sesión para que no se pierda en la recarga de la página", "es", "Spanish", "commit")).toBeUndefined()
+    expect(narrationRequest("Hello, this is the text that you are reading for the whole of it", "es", "Spanish", "whole")?.text).toContain("Translate this reply into Spanish")
+  })
+})
+
+describe("the arrows of a commit's popup (S8)", () => {
+  const commits = ["a", "b", "c"].map((hash) => ({ hash, subject: hash, message: hash, at: 0 }))
+
+  test("› goes to the commit after it, ‹ to the one before, round past the ends", () => {
+    expect(stepCommit(commits, "b", 1)?.hash).toBe("c")
+    expect(stepCommit(commits, "b", -1)?.hash).toBe("a")
+    expect(stepCommit(commits, "c", 1)?.hash).toBe("a")
+    expect(stepCommit(commits, "a", -1)?.hash).toBe("c")
+  })
+
+  test("a commit that is not in the list, or an empty list, has nowhere to go", () => {
+    expect(stepCommit(commits, "zzz", 1)).toBeUndefined()
+    expect(stepCommit([], "a", 1)).toBeUndefined()
+  })
+
+  test("a single commit steps to itself", () => {
+    expect(stepCommit([commits[0]!], "a", 1)?.hash).toBe("a")
   })
 })

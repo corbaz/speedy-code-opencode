@@ -19,6 +19,7 @@ const input = (over: Partial<SettingsMenuInput> = {}, said: string[] = []): Sett
     runSetup: (what = "all") => said.push(`setup ${what}`),
     toggleBar: () => said.push("bar"),
     toggleIcons: () => said.push("icons"),
+    stepCommits: (delta) => said.push(`commits ${delta}`),
     toggleLabels: () => said.push("labels"),
     setFont: (family, size) => said.push(`font ${family} ${size}`),
     adjustLevel: (key, delta) => said.push(`level ${key} ${delta}`),
@@ -166,5 +167,24 @@ describe("the rows' layout", () => {
   test("two tables stand side by side, the left one's rows made one width", () => {
     const rows = beside([{ spans: [{ text: "ab" }] }], [{ spans: [{ text: "x" }] }, { spans: [{ text: "y" }] }], 4, 2)
     expect(rows.map(line)).toEqual(["ab    x", "      y"])
+  })
+})
+
+describe("the Commits setting (S7)", () => {
+  test("sits right after Iconos, says Narrador by default or the language's Spanish name, and its two buttons step it", () => {
+    const said: string[] = []
+    const rows = settingsMenu(() => input({}, said)).build(160)
+    const lines = rows.map(line)
+    const icons = lines.findIndex((text) => text.includes("Iconos"))
+    expect(lines[icons + 1]).toContain("Commits")
+    expect(lines[icons + 1]).toContain("○ Narrador")
+    expect(lines[icons + 1]).toContain("idioma en que se leen los commits")
+    press(rows, " ‹ ")
+    press(rows, " › ")
+    expect(said).toEqual(["commits -1", "commits 1"])
+    const set = cloneSettings(DEFAULT_SETTINGS)
+    set.commits = "en"
+    const named = settingsMenu(() => input({ settings: set }, said)).build(160).map(line)
+    expect(named.find((text) => text.includes("Commits"))).toContain("● Inglés")
   })
 })

@@ -82,6 +82,18 @@ export function commitMessage(commit: Commit): string {
   return commit.message
 }
 
+/** The commit `by` places after (1) or before (-1) the one with `hash` in the list shown, round past the ends; none if it is not there. */
+export function stepCommit(commits: readonly Commit[], hash: string, by: 1 | -1): Commit | undefined {
+  const at = commits.findIndex((one) => one.hash === hash)
+  if (at < 0) return undefined
+  return commits[(at + by + commits.length) % commits.length]
+}
+
+/** A commit's popup title: its short hash, two spaces, its subject. */
+export function commitTitle(commit: Commit): string {
+  return `${commit.hash}  ${commit.subject}`
+}
+
 /**
  * The row marked as sounding when a 📎 row's narration plays in the viewer's popup: the audio's own row, but a
  * commit's row stays the one marked (its audio is in the history all the same). None when the narration is

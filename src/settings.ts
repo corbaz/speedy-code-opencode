@@ -115,6 +115,23 @@ export function languageName(code: string): string {
   return LANGUAGES.find(([one]) => one === code)?.[1] ?? code
 }
 
+/** What the ⚙ setting says of the language commits are read in: `Narrador`, or the language's Spanish name. */
+export function commitsName(value: string): string {
+  return value ? languageName(value) : "Narrador"
+}
+
+/** The language a commit is read in: the one set, else the narrator's active one. */
+export function commitLanguage(settings: Pick<SpeedySettings, "commits" | "picks">): string {
+  return settings.commits || settings.picks.active || "es"
+}
+
+/** The value before (-1) or after (1) `value` among `Narrador` and the languages in their table's order, round past the ends. */
+export function stepCommits(value: string, delta: -1 | 1): string {
+  const all = ["", ...LANGUAGES.map(([code]) => code)]
+  const at = Math.max(0, all.indexOf(value))
+  return all[(at + delta + all.length) % all.length] as string
+}
+
 /** The author's own profiles, as the original fills them in on a fresh install. */
 export const DEFAULT_SOCIALS: Record<string, string> = {
   github: "corbaz",
@@ -151,6 +168,8 @@ export interface SpeedySettings {
   fontFamily: FontFamily
   /** Whether what the Claude Code plugin keeps was already brought in. */
   imported: boolean
+  /** The language commits are read in: a language's code, or '' for the narrator's own (ⓘ ⚙ → Commits). */
+  commits: string
 }
 
 export const DEFAULT_SETTINGS: SpeedySettings = {
@@ -166,6 +185,7 @@ export const DEFAULT_SETTINGS: SpeedySettings = {
   fontSize: 0,
   fontFamily: "jetbrains",
   imported: false,
+  commits: "",
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -251,6 +271,7 @@ export function settingsFromSaved(saved: unknown): SpeedySettings {
     fontSize: Number.isInteger(saved.fontSize) && Number(saved.fontSize) > 0 ? Number(saved.fontSize) : 0,
     fontFamily: FONT_FAMILIES.some(([id]) => id === saved.fontFamily) ? (saved.fontFamily as FontFamily) : DEFAULT_SETTINGS.fontFamily,
     imported: saved.imported === true,
+    commits: typeof saved.commits === "string" && LANGUAGE_CODES.has(saved.commits) ? saved.commits : DEFAULT_SETTINGS.commits,
   }
 }
 

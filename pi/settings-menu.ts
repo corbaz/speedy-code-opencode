@@ -5,7 +5,7 @@
  */
 
 import { DISABLED_COLOR, LABEL_FILL, cells } from "../src/footer"
-import { BAR_PARTS, FONT_FAMILIES, LEVEL_KEYS, type BarPart, type FontFamily, type LevelKey, type SpeedySettings } from "../src/settings"
+import { BAR_PARTS, FONT_FAMILIES, commitsName, LEVEL_KEYS, type BarPart, type FontFamily, type LevelKey, type SpeedySettings } from "../src/settings"
 import { DEFAULT_FONT_SIZE, DESKTOP_FONT, DESKTOP_FONT_LINES, DESKTOP_FONT_WHERE, FONT_SIZES, LEVEL_COLORS, LEVEL_LABELS, SETUP_STEPS } from "../src/settings-text"
 import { SOCIALS, accountLabel, accountUrl, accountsOf, type Social } from "../src/socials"
 import { MUTED, TEXT, type MenuSpec, type Row, type Span } from "./menu"
@@ -45,6 +45,8 @@ export interface SettingsMenuInput {
     runSetup(what?: "all" | "lean" | "remove"): void
     toggleBar(): void
     toggleIcons(): void
+    /** ⚙ → Commits: the language commits are read in, one value before (-1) or after (1). */
+    stepCommits(delta: -1 | 1): void
     toggleLabels(): void
     setFont(family: FontFamily, size: number): void
     adjustLevel(key: LevelKey, delta: number): void
@@ -198,6 +200,12 @@ function barRows(input: SettingsMenuInput, inside: number, isNarrow: boolean): R
       button(settings.statusBar ? " Ocultar la barra " : " Usar barra speedy-code ", settings.statusBar ? GRAY : "#4dabf7", on.toggleBar),
     ]),
     ...settingRows(inside, isNarrow, " ◈  Iconos ", "#b197fc", isNerd ? "● Nerd Fonts" : "○ emojis", isNerd, icons),
+    ...settingRows(inside, isNarrow, " ≡  Commits ", "#63e6be", `${settings.commits === "" ? "○" : "●"} ${commitsName(settings.commits)}`, settings.commits !== "", [
+      button(" ‹ ", "#63e6be", () => on.stepCommits(-1)),
+      { text: " " },
+      button(" › ", "#63e6be", () => on.stepCommits(1)),
+      ...(!isNarrow && room >= cells("  idioma en que se leen los commits") + 1 ? [{ text: "  idioma en que se leen los commits", color: MUTED }] : []),
+    ]),
     ...settingRows(inside, isNarrow, " ⓘ  Ver labels ", LABEL_FILL, settings.labels ? "● al pasar el mouse" : "○ ocultas", settings.labels, [
       button(settings.labels ? " Ocultar labels " : " Mostrar labels ", settings.labels ? GRAY : LABEL_FILL, on.toggleLabels),
     ]),

@@ -19,6 +19,7 @@ import { iconText, type IconSet } from "./icons"
 import {
   BAR_PARTS,
   LANGUAGES,
+  commitsName,
   LEVEL_KEYS,
   type BarPart,
   FONT_FAMILIES,
@@ -200,6 +201,9 @@ export interface MenuApi {
   /** Changes the icon set: emojis, or Nerd Fonts glyphs. */
   readonly toggleIcons: () => void
   readonly icons: () => IconSet
+  /** ⚙ → Commits: the language commits are read in ('' is the narrator's), and the two buttons that change it. */
+  readonly commits: () => string
+  readonly stepCommits: (delta: -1 | 1) => void
   /** Shows or hides the footer controls' names above them. */
   readonly toggleLabels: () => void
   readonly labels: () => boolean
@@ -1013,6 +1017,14 @@ function SettingsMenu(props: { api: MenuApi }) {
         {/* Only where it fits in one line: cut in two it reads as two notes. */}
         <Show when={!narrow() && actionsRoom() > cells(NERD_HINT)}>
           <Label text={NERD_HINT} dim />
+        </Show>
+      </Setting>
+      <Setting name=" ≡  Commits " color="#63e6be" state={`${api.commits() === "" ? "○" : "●"} ${commitsName(api.commits())}`} on={api.commits() !== ""}>
+        <Btn label=" ‹ " bold color="black" bg="#63e6be" onPress={() => api.stepCommits(-1)} />
+        <Label text=" " />
+        <Btn label=" › " bold color="black" bg="#63e6be" onPress={() => api.stepCommits(1)} />
+        <Show when={!narrow() && actionsRoom() > cells("  idioma en que se leen los commits") + 8}>
+          <Label text="  idioma en que se leen los commits" dim />
         </Show>
       </Setting>
       <Setting name=" ⓘ  Ver labels " color={LABEL_FILL} state={api.labels() ? "● al pasar el mouse" : "○ ocultas"} on={api.labels()}>

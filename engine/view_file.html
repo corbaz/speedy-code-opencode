@@ -490,6 +490,13 @@
     try {
       const answer = await api.sibling(step)
       if (!answer) return
+      // The opener's list (a commit among the commits): it was told the step, and makes the next popup.
+      if (answer.steps) {
+        if (media && media.set) media.set(false)
+        $('title').textContent = '\u23F3 Preparando el audio\u2026'
+        setTopLine()
+        return
+      }
       doc.name = answer.name
       $('title').textContent = answer.name
       if (media && media.load) media.load(answer)
@@ -917,7 +924,7 @@
     api = window.pywebview.api
     doc = await api.asked()
     pdfText = doc.pdfText
-    $('title').textContent = doc.name
+    $('title').textContent = doc.title || doc.name
     $('copy').classList.toggle('hidden', !doc.copy)
     $('listen').classList.toggle('hidden', !doc.listen)
     $('listen').addEventListener('click', listenSummary)

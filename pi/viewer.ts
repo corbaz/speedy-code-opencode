@@ -36,6 +36,8 @@ export interface ViewOptions {
   readonly among?: (shown: string) => string[] | undefined
   /** Info pressed in the popup. */
   readonly onInfo?: (shown: string) => void
+  /** A commit's popup: its title, and what an arrow does (the child is the popup that asked, left waiting). */
+  readonly commit?: { readonly title: string; readonly onStep: (by: 1 | -1, waiting: ChildProcess) => void }
 }
 
 /** A narration kept, sounding in the viewer's popup: driven by a control file the popup obeys. */
@@ -43,15 +45,19 @@ export interface PopupSound {
   readonly state: SpeechState
   pause(): Promise<void>
   resume(): Promise<void>
-  stop(): Promise<void>
+  /** Ends the sound and its popup; `except` is a popup that stays up (the one a commit's arrow waits in). */
+  stop(except?: ChildProcess): Promise<void>
 }
 
 export interface Viewers {
   readonly popup: PopupSound
   /** Shows `path` in a popup; `failure` is said when it cannot open. */
   view(path: string, script: ViewerScript, failure: string, options?: ViewOptions): void
-  /** Plays a narration kept in the popup, where its bar seeks; false where there is no popup or no file. */
-  play(path: string): Promise<boolean>
+  /**
+   * Plays a narration kept in the popup, where its bar seeks; false where there is no popup or no file. A
+   * commit's, with its title and arrows, takes the place of the popup `replacing` that waited for it.
+   */
+  play(path: string, options?: { commit?: ViewOptions["commit"]; replacing?: ChildProcess }): Promise<boolean>
   /** Whether this system has the popups. */
   hasPopup(): Promise<boolean>
   /** Closes the popup of a kind; with none named, both. */
@@ -109,10 +115,10 @@ export function createViewers(shell: Shell, onPopupState: (state: SpeechState) =
       await writeControl(popupControl, "play")
       setPopup("playing")
     },
-    async stop() {
+    async stop(except) {
       if (popupState === "idle") return
       endPopup()
-      close("sound")
+      if (!(except && open.sound === except)) close("sound")
     },
   }
 
@@ -130,7 +136,7 @@ export function createViewers(shell: Shell, onPopupState: (state: SpeechState) =
   }
 
   const view = (path: string, script: ViewerScript, failure: string, options: ViewOptions = {}): void => {
-    const { control = "", onShown, saveAs = "", onViewing, onClosed, replacing, among, onInfo } = options
+    const { control = "", onShown, saveAs = "", onViewing, onClosed, replacing, among, onInfo, commit } = options
     tellPlace()
     const amongHere = onViewing ? among?.(path) : undefined
     // The popup says `shown` once it is up; ended before that, it never was.
@@ -155,7 +161,7 @@ export function createViewers(shell: Shell, onPopupState: (state: SpeechState) =
     const { argv, env } = viewerCommand(shell.engine.platform, script, path, shell.engine.root, shell.engine.python, {
       voice: voiceFor(settings.picks, settings.picks.active),
       speed: SPEED,
-    }, saveAs)
+    }, saveAs, commit && { title: commit.title })
     try {
       const child = start(argv[0] as string, argv.slice(1), {
         env: {
@@ -176,6 +182,12 @@ export function createViewers(shell: Shell, onPopupState: (state: SpeechState) =
         if (said.kind === "mention") return shell.insert(said.text, " ")
         if (said.kind === "viewing") return onViewing?.(said.path, said.was)
         if (said.kind === "info") return onInfo?.(said.path)
+        // An arrow of a commit's popup: the commit after or before is read, its popup taking this one's place.
+        if (said.kind === "step") {
+          if (!commit || isHanded) return
+          isHanded = true
+          return commit.onStep(said.by, child)
+        }
         // An arrow came to a file of another kind: a popup of that kind shows it, in place of this one.
         if (said.kind === "next") {
           if (!onViewing || isHanded) return
@@ -249,13 +261,13 @@ export function createViewers(shell: Shell, onPopupState: (state: SpeechState) =
     return has
   }
 
-  const play = async (path: string): Promise<boolean> => {
+  const play = async (path: string, options: { commit?: ViewOptions["commit"]; replacing?: ChildProcess } = {}): Promise<boolean> => {
     if (!path || !existsSync(path) || !(await hasPopup())) return false
     const control = controlFile("popup", deps.controlRoot)
     await writeControl(control, "play")
     popupControl = control
     setPopup("playing")
-    view(path, "view_file.ps1", "no pude abrir el audio", { control })
+    view(path, "view_file.ps1", "no pude abrir el audio", { control, commit: options.commit, replacing: options.replacing })
     return true
   }
 

@@ -13,7 +13,7 @@ import { join, sep } from "node:path"
 
 import { newestCommit, versionLabel } from "../src/footer"
 import { fontFolders, isNerdFontFile, startIcons } from "../src/icons"
-import { FONT_FAMILIES, adjustLevel, cloneSettings, importClaude, movePart, resetSettings, sameSettings, settingsFromSaved } from "../src/settings"
+import { FONT_FAMILIES, adjustLevel, cloneSettings, importClaude, movePart, resetSettings, sameSettings, settingsFromSaved, stepCommits } from "../src/settings"
 import { DESKTOP_FONT, DESKTOP_FONT_COPIED } from "../src/settings-text"
 import { SOCIALS, accountUrl, networkOf, nextAccount, withoutEmptyAccounts } from "../src/socials"
 import { openLink, run, writeClipboard } from "../src/system"
@@ -477,6 +477,7 @@ export function createConfig(shell: Shell, host: ConfigHost): Config {
       runSetup,
       toggleBar: () => shell.update((draft) => void (draft.statusBar = !draft.statusBar)),
       toggleIcons: () => shell.update((draft) => void (draft.icons = draft.icons === "nerd" ? "emoji" : "nerd")),
+      stepCommits: (delta) => shell.update((draft) => void (draft.commits = stepCommits(draft.commits, delta))),
       toggleLabels: () => shell.update((draft) => void (draft.labels = !draft.labels)),
       setFont,
       adjustLevel: (key, delta) => shell.update((draft) => void (draft.barLevels = adjustLevel(draft.barLevels, key, delta))),

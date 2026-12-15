@@ -166,7 +166,18 @@ class Popup:
         # picture, a sound or a video opened from the explorer (SPEEDY_SIBLINGS is 1) with two or more there.
         # One of another kind is shown by a popup of its own (`next`): until it is up, the arrows do nothing.
         self._handing = False
-        is_browsed = os.environ.get('SPEEDY_SIBLINGS') == '1' and self._doc['kind'] in ('image', 'audio', 'video')
+        # SPEEDY_STEPS is 1: the list is the opener's (a commit read among the commits listed), not the folder's.
+        # The arrows are there, and a press on one says `step 1` (the one after) or `step -1` (the one before)
+        # and nothing else: the opener opens a popup for that one, which takes this one's place once it is up.
+        # SPEEDY_TITLE, the Base64 (UTF-8) of a title, is shown in place of the file's name.
+        self._steps = os.environ.get('SPEEDY_STEPS') == '1'
+        title = os.environ.get('SPEEDY_TITLE', '')
+        if title:
+            try:
+                self._doc['title'] = base64.b64decode(title).decode('utf-8')
+            except ValueError:
+                pass
+        is_browsed = os.environ.get('SPEEDY_SIBLINGS') == '1' and not self._steps and self._doc['kind'] in ('image', 'audio', 'video')
         # The file shown may be another by now: a picture made again as a PNG in its place.
         self._siblings = readers.siblings(self._path) if is_browsed else []
         # A file a filter found goes to the others it found there alone: their names, SPEEDY_AMONG, in Base64
@@ -177,7 +188,7 @@ class Popup:
             here = os.path.normcase(os.path.abspath(self._path))
             self._siblings = [one for one in self._siblings if os.path.basename(one).casefold() in names or os.path.normcase(one) == here]
         self._at = next((index for index, one in enumerate(self._siblings) if os.path.normcase(one) == os.path.normcase(os.path.abspath(self._path))), 0)
-        self._doc['siblings'] = len(self._siblings) > 1
+        self._doc['siblings'] = len(self._siblings) > 1 or self._steps
         # Info, at the left of the bottom line, for a file of the explorer's (SPEEDY_HAS_INFO is 1).
         self._doc['info'] = os.environ.get('SPEEDY_HAS_INFO') == '1'
         # A sound among others may come to a narration: room for Resumen from the start, as a narration has.
@@ -728,7 +739,14 @@ class Popup:
         (`viewing` and its path in Base64), and the page is answered what it needs to show it: its name; a
         picture's size within the room, a sound's line about it. One of another kind is the mod's to show (`next`
         and its path in Base64): a popup of that kind opens, and this one closes once that one is up; until then,
-        the arrows here do nothing more, and the page is answered nothing."""
+        the arrows here do nothing more, and the page is answered nothing. With SPEEDY_STEPS the press is only told
+        (`step` and the direction, once): the page pauses its sound and says the audio is being prepared."""
+        if self._steps:
+            if self._handing:
+                return None
+            self._handing = True
+            popup.say('step ' + str(int(step)))
+            return {'steps': True}
         if len(self._siblings) < 2 or self._handing:
             return None
         self._at = (self._at + int(step)) % len(self._siblings)

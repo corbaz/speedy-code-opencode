@@ -10,6 +10,9 @@ import {
   LANGUAGES,
   SPEEDY_STORE_KEY,
   adjustLevel,
+  commitLanguage,
+  commitsName,
+  stepCommits,
   barOrderOf,
   movePart,
   normalizeLevels,
@@ -254,5 +257,30 @@ describe("Ver labels", () => {
     expect(settingsFromSaved({ labels: false }).labels).toBe(false)
     expect(settingsFromSaved({ labels: "no" }).labels).toBe(true)
     expect(settingsFromSaved({}).labels).toBe(true)
+  })
+})
+
+describe("the language commits are read in (S7)", () => {
+  test("the narrator's is the default, kept as '' and named Narrador; the narrator's active language is the one used", () => {
+    expect(DEFAULT_SETTINGS.commits).toBe("")
+    expect(commitsName("")).toBe("Narrador")
+    expect(commitLanguage({ ...DEFAULT_SETTINGS, picks: { ...DEFAULT_SETTINGS.picks, active: "fr" } })).toBe("fr")
+    expect(commitLanguage({ ...DEFAULT_SETTINGS, commits: "en" })).toBe("en")
+    expect(commitsName("en")).toBe("Inglés")
+  })
+
+  test("a language set survives a restart; one that is not a language is the default", () => {
+    expect(settingsFromSaved({ commits: "pt" }).commits).toBe("pt")
+    expect(settingsFromSaved({ commits: "xx" }).commits).toBe("")
+    expect(settingsFromSaved({ commits: 3 }).commits).toBe("")
+    expect(settingsFromSaved(undefined).commits).toBe("")
+  })
+
+  test("the two buttons go to the value before and after, in the languages' order, round past the ends", () => {
+    expect(stepCommits("", 1)).toBe("es")
+    expect(stepCommits("es", 1)).toBe("en")
+    expect(stepCommits("es", -1)).toBe("")
+    expect(stepCommits("", -1)).toBe(LANGUAGES.at(-1)?.[0] ?? "")
+    expect(stepCommits(LANGUAGES.at(-1)?.[0] ?? "", 1)).toBe("")
   })
 })

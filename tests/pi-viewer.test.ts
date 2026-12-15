@@ -90,3 +90,81 @@ describe("the popup a narration plays in", () => {
     expect(got).toEqual(["uno", "dos", "", "tres", "cuatro"])
   })
 })
+
+describe("a commit's popup (S8)", () => {
+  /** Popups started as the test asks: each one's process and the environment it was given. */
+  async function popups(work: (at: { path: string; started: Array<{ child: ReturnType<typeof process_>; env: Record<string, string | undefined> }>; viewers: ReturnType<typeof createViewers> }) => Promise<void>) {
+    const folder = await mkdtemp(join(tmpdir(), "speedy-pi-commit-popup-"))
+    const kept = { app: process.env.SPEEDY_APP, place: process.env.SPEEDY_PLACE, branch: process.env.SPEEDY_BRANCH }
+    try {
+      const path = join(folder, "commit.mp3")
+      await writeFile(path, "")
+      const started: Array<{ child: ReturnType<typeof process_>; env: Record<string, string | undefined> }> = []
+      const shell = {
+        engine: { platform: "win32", root: folder, python: "python" },
+        settings: () => DEFAULT_SETTINGS,
+        cwd: () => folder,
+        branch: () => "",
+        say: () => {},
+      } as unknown as Shell
+      const start = ((_command: string, _args: string[], options: { env: Record<string, string | undefined> }) => {
+        const child = process_()
+        started.push({ child, env: options.env })
+        return child
+      }) as never
+      await work({ path, started, viewers: createViewers(shell, () => {}, { start, controlRoot: folder }) })
+    } finally {
+      for (const [name, value] of [["SPEEDY_APP", kept.app], ["SPEEDY_PLACE", kept.place], ["SPEEDY_BRANCH", kept.branch]] as const) {
+        if (value === undefined) delete process.env[name]
+        else process.env[name] = value
+      }
+      await rm(folder, { recursive: true, force: true })
+    }
+  }
+
+  test("is given its title and the arrows of its own list; an arrow is heard once, with the popup that asked", async () => {
+    await popups(async ({ path, started, viewers }) => {
+      const steps: Array<[number, unknown]> = []
+      expect(await viewers.play(path, { commit: { title: "abc1234  fix: ñandú", onStep: (by, waiting) => void steps.push([by, waiting]) } })).toBe(true)
+      const first = started[0]!
+      expect(first.env.SPEEDY_TITLE).toBe(Buffer.from("abc1234  fix: ñandú", "utf8").toString("base64"))
+      expect(first.env.SPEEDY_STEPS).toBe("1")
+      expect(first.env).not.toHaveProperty("SPEEDY_SIBLINGS")
+      first.child.stdout.emit("data", "step -1\nstep 1\n")
+      expect(steps).toEqual([[-1, first.child]])
+      first.child.emit("exit", 0)
+    })
+  })
+
+  test("the popup of the next commit takes the waiting one's place: the waiting one closes once the new one is up", async () => {
+    await popups(async ({ path, started, viewers }) => {
+      const options = { commit: { title: "a  one", onStep: () => {} } }
+      await viewers.play(path, options)
+      const waiting = started[0]!.child
+      let isKilled = false
+      // No process id: the popup is ended through its own kill, not through the system's.
+      ;(waiting as { pid?: number }).pid = undefined
+      waiting.kill = () => ((isKilled = true), true)
+      await viewers.play(path, { commit: { title: "b  two", onStep: () => {} }, replacing: waiting as never })
+      expect(started).toHaveLength(2)
+      expect(isKilled).toBe(false)
+      started[1]!.child.stdout.emit("data", "shown\n")
+      expect(isKilled).toBe(true)
+      started[1]!.child.emit("exit", 0)
+    })
+  })
+
+  test("a popup that is not a commit's hears no step, has no title, and the explorer's arrows keep SPEEDY_SIBLINGS", async () => {
+    await popups(async ({ path, started, viewers }) => {
+      const seen: string[] = []
+      viewers.view(path, "view_file.ps1", "no pude abrir el archivo", { onViewing: (shown) => void seen.push(shown) })
+      const env = started[0]!.env
+      expect(env.SPEEDY_SIBLINGS).toBe("1")
+      expect(env).not.toHaveProperty("SPEEDY_TITLE")
+      expect(env).not.toHaveProperty("SPEEDY_STEPS")
+      started[0]!.child.stdout.emit("data", `step 1\nviewing ${Buffer.from("C:/fotos/b.png", "utf8").toString("base64")}\n`)
+      expect(seen).toEqual(["C:/fotos/b.png"])
+      started[0]!.child.emit("exit", 0)
+    })
+  })
+})
