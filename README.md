@@ -195,6 +195,12 @@ Palette commands mirror the main ones: `speedy-code: configuración`, `voces`,
   the footer is narrow.
 - Paste, clear, send, new conversation, compact, reload, exit, the model and
   the effort run the host's own commands.
+- Leaving with × (OpenCode, Pi and Gentle Shell; in Pi any way of quitting): as the process ends the terminal's
+  screen is cleared, the command back to the session is written under **Para volver a esta conversación:**
+  (`opencode -s <id>`, `pi --session <id>`, `gentle-shell --session <id>`) and put on the clipboard, and the
+  shell's prompt comes below it, free. A session 📍 moved to another folder than the terminal's is reopened
+  there: the command starts with `cd <folder>; `. With no session to reopen the screen is cleared and nothing
+  is written or copied. Gentle Shell adds its own `To resume in gentle-shell:` line below.
 - Preferences survive a restart in one durable store entry.
 - On Windows, OpenCode's service, which has no console of its own, no longer flashes a terminal window each time it runs git or another console program: the plugin gives it a console with no window as it loads, and the programs it starts share it.
 - The popups (the viewer, the player and its Resumen, the image, the dialogs of ✏ 🗑 📥 📁 ℹ) belong to the terminal they were opened from: they stand above its window and no other, open on its screen, and another program in front covers them. On Windows they are owned by the terminal's window, so they go and come back with it when it is minimized and restored; on macOS they hide while another program is in front and come back with the terminal. Where no terminal is found (over ssh, under tmux's server) they stay above every window, as before. At the right of its bottom line each popup says whose it is and the time: the program (`OpenCode`), the session's folder with its git branch as the footer has them, the terminal's name and the hour and minutes, by the system's clock: `OpenCode - ~\.claude\local-mods ⎇ main - Windows Terminal - 08:50`. Each part in its color: the program in orange, the folder in cyan and the branch in purple, as the footer has them, the terminal and the time in grey.
