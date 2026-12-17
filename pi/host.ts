@@ -108,6 +108,8 @@ export interface PiContext {
     getBranch(): ReadonlyArray<{ readonly type?: string; readonly message?: unknown }>
     /** The session's file; none while nothing was said in it, or where Pi keeps none. */
     getSessionFile?(): string | undefined
+    /** The session's id, as `pi --session <id>` takes it. */
+    getSessionId?(): string
     /** The folder the session's file is kept in. */
     getSessionDir?(): string
   }

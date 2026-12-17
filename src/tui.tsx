@@ -31,6 +31,7 @@ import {
 } from "./footer"
 import { dialogAnswer, dialogCommand, fileCopyCommand, findCommand, infoCommand, mkdirCommand, pasteCommand, renameCommand, trashCommand } from "./file-tools"
 import { POWERSHELL } from "./powershell"
+import { SCREEN_ONLY, fromFolder, leaveOnExit, resumeCommand } from "./leave"
 import { openLink, readClipboard, run, writeClipboard } from "./system"
 import { FOCUS_TARGET, cliConfigPath, cyclesTo, focusOf, verbosityOf, type Focus, type Verbosity } from "./focus"
 import { shotCommand, shotName, shotSaid, shotTold } from "./shot"
@@ -2085,8 +2086,16 @@ export default Plugin.define({
           return context.keymap.dispatch("location.reload")
         case "closeall":
           return closeAll()
-        case "exit":
+        case "exit": {
+          // As OpenCode ends the screen is cleared and the way back to this session is left written.
+          const route = context.ui.router.current() as { type?: string; sessionID?: string } | undefined
+          // A session moved to another folder (📍) is reopened there: the terminal is still where it was.
+          const back = fromFolder(resumeCommand("opencode", route?.type === "session" ? route.sessionID : undefined), sessionFolder(), process.cwd())
+          // Copied now: a command started as this process ends is not waited for here.
+          if (back) await writeClipboard(back).catch(() => false)
+          leaveOnExit(back, process, SCREEN_ONLY)
           return context.keymap.dispatch("app.exit")
+        }
         case "place":
           // The folder after the exit: the explorer beside the chat.
           return toggleExplorer()

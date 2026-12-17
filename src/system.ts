@@ -64,15 +64,18 @@ export function run(
   })
 }
 
+/** The command that puts the text of SPEEDY_TEXT on the system clipboard. */
+export function clipboardArgv(platform: string = process.platform): readonly string[] {
+  return platform === "win32"
+    ? [POWERSHELL, "-NoProfile", "-NonInteractive", "-Command", "Set-Clipboard -Value $env:SPEEDY_TEXT"]
+    : platform === "darwin"
+      ? ["/bin/sh", "-c", 'printf %s "$SPEEDY_TEXT" | pbcopy']
+      : ["/bin/sh", "-c", 'printf %s "$SPEEDY_TEXT" | xclip -selection clipboard']
+}
+
 /** Puts `text` on the system clipboard; false when the system has no way to. */
 export async function writeClipboard(text: string): Promise<boolean> {
-  const argv =
-    process.platform === "win32"
-      ? [POWERSHELL, "-NoProfile", "-NonInteractive", "-Command", "Set-Clipboard -Value $env:SPEEDY_TEXT"]
-      : process.platform === "darwin"
-        ? ["/bin/sh", "-c", 'printf %s "$SPEEDY_TEXT" | pbcopy']
-        : ["/bin/sh", "-c", 'printf %s "$SPEEDY_TEXT" | xclip -selection clipboard']
-  return (await run(argv, { SPEEDY_TEXT: text })).code === 0
+  return (await run(clipboardArgv(), { SPEEDY_TEXT: text })).code === 0
 }
 
 /** The system clipboard's text; empty when it holds none. */
