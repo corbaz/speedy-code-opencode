@@ -25,9 +25,12 @@ export function resumeCommand(app: LeavingApp, id: string | undefined): string {
 
 /** A folder as a shell takes it after `cd`: as it is, or in single quotes when it holds what a shell reads. */
 function quoted(folder: string, platform: string): string {
-  if (/^[\w.:\\/~-]+$/.test(folder)) return folder
-  // PowerShell doubles a quote inside single quotes; a POSIX shell closes them around an escaped one.
-  return `'${folder.replace(/'/g, platform === "win32" ? "''" : "'\\''")}'`
+  // A POSIX shell reads a bare \\ as an escape; on Windows it parts folders.
+  if ((platform === "win32" ? /^[\w.:\\/-]+$/ : /^[\w.:/-]+$/).test(folder)) return folder
+  // PowerShell doubles a quote inside single quotes, and reads the typographic ones (‘ ’ ‚ ‛) as quotes too;
+  // a POSIX shell closes the quotes around an escaped one.
+  if (platform === "win32") return `'${folder.replace(/['\u2018\u2019\u201a\u201b]/g, (quote) => quote + quote)}'`
+  return `'${folder.replace(/'/g, "'\\''")}'`
 }
 
 /** Whether two paths name one folder: Windows tells no capitals apart, nor `/` from `\`. */
@@ -45,6 +48,8 @@ function sameFolder(one: string, other: string, platform: string): boolean {
  */
 export function fromFolder(command: string, folder: string | undefined, terminal: string, platform: string = process.platform): string {
   if (!command || !folder || sameFolder(folder, terminal, platform)) return command
+  // A name that holds what a terminal reads as an order to it is never written there: the command alone.
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(folder)) return command
   return `cd ${quoted(platform === "win32" ? folder.replace(/\//g, "\\") : folder, platform)}; ${command}`
 }
 
@@ -75,7 +80,7 @@ const SYSTEM: LeaveIO = {
       env: { ...process.env, SPEEDY_TEXT: text },
       stdio: "ignore",
       windowsHide: true,
-      timeout: 5000,
+      timeout: 3000,
     })
   },
 }

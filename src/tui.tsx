@@ -2091,8 +2091,9 @@ export default Plugin.define({
           const route = context.ui.router.current() as { type?: string; sessionID?: string } | undefined
           // A session moved to another folder (📍) is reopened there: the terminal is still where it was.
           const back = fromFolder(resumeCommand("opencode", route?.type === "session" ? route.sessionID : undefined), sessionFolder(), process.cwd())
-          // Copied now: a command started as this process ends is not waited for here.
-          if (back) await writeClipboard(back).catch(() => false)
+          // Copied now (a command started as this process ends is not waited for here), waiting
+          // for a few seconds at most: a clipboard that does not answer keeps nobody from leaving.
+          if (back) await Promise.race([writeClipboard(back).catch(() => false), new Promise((done) => setTimeout(done, 3000))])
           leaveOnExit(back, process, SCREEN_ONLY)
           return context.keymap.dispatch("app.exit")
         }

@@ -34,6 +34,15 @@ describe("leaving the program", () => {
     expect(fromFolder("pi --session a1", "/tmp/my dir/it's", "/tmp", "darwin")).toBe("cd '/tmp/my dir/it'\\''s'; pi --session a1")
   })
 
+  test("PowerShell's typographic quotes are doubled as the plain one, and a bare backslash is quoted for a POSIX shell", () => {
+    expect(fromFolder("pi --session a1", "C:/x\u2019; calc; \u2019", "C:\\A", "win32")).toBe("cd 'C:\\x\u2019\u2019; calc; \u2019\u2019'; pi --session a1")
+    expect(fromFolder("pi --session a1", "/tmp/a\\b", "/tmp", "darwin")).toBe("cd '/tmp/a\\b'; pi --session a1")
+  })
+
+  test("a folder whose name holds an escape sequence is never written", () => {
+    expect(fromFolder("pi --session a1", "/tmp/a\u001b[2Jb", "/tmp", "darwin")).toBe("pi --session a1")
+  })
+
   test("no command stays none, whatever the folder", () => {
     expect(fromFolder("", "C:/B", "C:\\A", "win32")).toBe("")
   })
