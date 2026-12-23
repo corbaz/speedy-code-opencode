@@ -72,6 +72,7 @@ other test framework in the project.
 | `src/viewer.ts` | The popups that show a file or an image, and what they say back |
 | `src/commits.ts` | The working folder's commits for 📎: the list, the language they are read in, the audios kept per commit, the relay between a commit's popup and the next one's |
 | `src/leave.ts` | Leaving the program: the command that reopens the session (with its folder when it was moved), the screen cleared and the command written and copied as the process ends |
+| `src/models.ts` | The notice of new models, shared with the Pi extension: the names a host lists compared with the names seen so far (a file per host), the first list remembered in silence, each new model told once. The model menu itself is always the host's own. |
 | `src/shot.ts` | 📸: the capture's command on each system, and what it answers |
 | `src/explorer-io.ts` | The explorer's file system and ssh side, shared by the TUI part and by Pi's extension |
 | `pi/index.ts`, `pi/app.ts` | Pi's and Gentle Shell's extension: its entry, and the app that wires the bar, the menus and each part |

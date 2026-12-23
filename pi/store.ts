@@ -76,6 +76,14 @@ export function isFocusHeld(startedAt: number, now: number, kept: "on" | "off", 
  */
 export const MOVES_FILE = join(DATA_ROOT, "moves.json")
 
+/**
+ * The names of the models a host has listed so far (see src/models.ts): a file for Pi and one for Gentle Shell,
+ * whose providers are its own, so a model new to one is told there whatever the other has seen.
+ */
+export function modelNamesFile(app: string): string {
+  return join(DATA_ROOT, `model-names-${app.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.json`)
+}
+
 /** How many moves are kept: the newest. */
 export const MOVES_KEPT = 200
 

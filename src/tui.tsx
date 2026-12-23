@@ -32,6 +32,7 @@ import {
 import { dialogAnswer, dialogCommand, fileCopyCommand, findCommand, infoCommand, mkdirCommand, pasteCommand, renameCommand, trashCommand } from "./file-tools"
 import { POWERSHELL } from "./powershell"
 import { SCREEN_ONLY, fromFolder, leaveOnExit, resumeCommand } from "./leave"
+import { watchModels } from "./models"
 import { openLink, readClipboard, run, writeClipboard } from "./system"
 import { FOCUS_TARGET, cliConfigPath, cyclesTo, focusOf, verbosityOf, type Focus, type Verbosity } from "./focus"
 import { shotCommand, shotName, shotSaid, shotTold } from "./shot"
@@ -157,6 +158,8 @@ export const PLUGIN_ROOT = resolve(import.meta.dir, "..")
 
 /** The runtime data root the setup scripts create. */
 export const DATA_ROOT = join(homedir(), ".config", "opencode", "speedy-code")
+/** The names of the models OpenCode has listed so far: one it lists that this lacks is told as new. */
+export const MODEL_NAMES_FILE = join(DATA_ROOT, "model-names.json")
 /** The program this plugin runs in, as its popups sign themselves on their bottom line: every process it starts is told. */
 export const APP_NAME = "OpenCode"
 
@@ -2347,6 +2350,20 @@ export default Plugin.define({
       if ((await readVerbosity()) !== want) toast(`No pude cambiar el foco; en OpenCode: Configuración → Verbosity → ${want}.`, "warning")
     }
 
+    /**
+     * A model OpenCode's own list has that it did not have before is told, once: the menu is the host's and has
+     * it already. Looked at every minute and not at the start, when the host may still be loading its providers.
+     */
+    const lookAtModels = watchModels(MODEL_NAMES_FILE)
+    const followModels = (): void => {
+      try {
+        const note = lookAtModels((context.data.location.model.list() ?? []).map((one) => one.name ?? one.modelID))
+        if (note) toast(note)
+      } catch {
+        // No list to look at: the next minute's look has it.
+      }
+    }
+
     let ticks = 0
     const ticking = setInterval(() => {
       setClock(Date.now())
@@ -2354,6 +2371,7 @@ export default Plugin.define({
       if (ticks % 2 === 0) {
         void askLimits()
         askVersion()
+        followModels()
       }
       // GitHub every hour: 120 ticks of 30 seconds.
       if (ticks % 120 === 0) void checkUpdate()

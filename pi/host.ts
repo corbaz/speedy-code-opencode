@@ -103,7 +103,11 @@ export interface PiContext {
   readonly ui: PiUi
   readonly model?: PiModel
   /** Pi's providers and what each is used with: the key of one, as Pi resolves it (its file, the environment). */
-  readonly modelRegistry?: { getApiKeyForProvider(provider: string): Promise<string | undefined> }
+  readonly modelRegistry?: {
+    getApiKeyForProvider(provider: string): Promise<string | undefined>
+    /** The models `/model` offers: those of the providers Pi has a key or a sign-in for. */
+    getAvailable?(): ReadonlyArray<{ readonly id?: string; readonly name?: string }>
+  }
   readonly sessionManager: {
     getBranch(): ReadonlyArray<{ readonly type?: string; readonly message?: unknown }>
     /** The session's file; none while nothing was said in it, or where Pi keeps none. */

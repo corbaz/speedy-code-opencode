@@ -195,6 +195,13 @@ Palette commands mirror the main ones: `speedy-code: configuración`, `voces`,
   the footer is narrow.
 - Paste, clear, send, new conversation, compact, reload, exit, the model and
   the effort run the host's own commands.
+- New models (OpenCode, Pi and Gentle Shell): the model menu is the host's own, so it has a model the day the
+  host offers it; the plugin adds the notice. When the host lists a model it did not list before, a toast says
+  so once: **speedy-code: hay modelos nuevos: Claude Opus 5.6 · Claude Sonnet 5.6. Están en el menú del
+  modelo.** (three named at most, then `(+N más)`; a model listed by several providers is named once).
+  OpenCode's list is looked at every minute; the names seen are kept in
+  `~/.config/opencode/speedy-code/model-names.json`. The first list ever is remembered in silence: with nothing
+  to compare it with, nothing is new.
 - Leaving with × (OpenCode, Pi and Gentle Shell; in Pi any way of quitting): as the process ends the terminal's
   screen is cleared, the command back to the session is written under **Para volver a esta conversación:**
   (`opencode -s <id>`, `pi --session <id>`, `gentle-shell --session <id>`) and put on the clipboard, and the
@@ -361,6 +368,10 @@ chosen), the same folder for `pi` and for Gentle Shell; `SPEEDY_PI_HOME` moves i
 
 Pi gives an extension less than OpenCode gives a plugin, and nothing is faked:
 
+- **New models** are told as in OpenCode (see above), with Pi's notice (`speedy: hay un modelo nuevo: …`): the
+  models are those `/model` offers (the providers Pi has a key or a sign-in for), looked at when a session
+  comes, a model is picked and an answer ends. Pi and Gentle Shell keep the names seen each in a file of its
+  own (`~/.pi/speedy-code/model-names-pi.json`, `model-names-gentle-shell.json`): their providers differ.
 - **Leaving** works as in OpenCode (see above), and with any way of quitting Pi, not × alone: Pi tells the
   extension that it is ending. Pi's own `To resume this session:` line is cleared with the screen; Gentle
   Shell's launcher writes its `To resume in gentle-shell:` line after its Pi has ended, so it stays below ours.

@@ -8,6 +8,7 @@ import { appendFileSync, rmSync, statSync } from "node:fs"
 import { homedir } from "node:os"
 import { resolve, sep } from "node:path"
 
+import { watchModels } from "../src/models"
 import { LABEL_FILL, LABEL_TEXT, cells, folderLabel, footerControls, type FooterControl, type SpeechState } from "../src/footer"
 import { iconText } from "../src/icons"
 import { LANGUAGES, voiceFor, voiceShortName, type SpeedySettings } from "../src/settings"
@@ -28,7 +29,7 @@ import { isOutside, pointersOf } from "./pointer"
 import { PLUGIN_ROOT, appName, pythonPath } from "./env"
 import type { Shell } from "./shell"
 import { quietGentleBar } from "./gentle"
-import { followMove, isFocusHeld, loadFocus, loadMoves, loadSettings, recordMove, saveFocus, saveMoves, saveSettings } from "./store"
+import { followMove, isFocusHeld, loadFocus, loadMoves, loadSettings, modelNamesFile, recordMove, saveFocus, saveMoves, saveSettings } from "./store"
 import { promptInsertion } from "../src/viewer"
 import { createViewers } from "./viewer"
 import { createVoice } from "./voice"
@@ -137,6 +138,8 @@ export interface AppDeps {
   readonly git?: Git
   /** The plan's windows, asked with the provider's key; OpenCode Go's own address unless given. */
   readonly limits?: (key: string) => Promise<Limits | undefined>
+  /** Where the names of the models seen so far are kept; this program's own file unless given. */
+  readonly modelNames?: string
   /** The sessions a move to another folder writes; Pi's own keeper of them unless given. */
   readonly sessions?: Sessions
   /** The program speedy runs in, as the status line names it; the one found running unless given. */
@@ -251,6 +254,17 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext, deps: AppDeps = {}
     }
     // No key, or no answer: the line is drawn without the windows.
     void answer().catch(() => undefined)
+  }
+
+  /**
+   * A model `/model` offers that it did not offer before is told, once: the menu is Pi's own and has it already.
+   * Looked at when a session comes, a model is picked and an answer ends: Pi reads its models as it starts.
+   */
+  const lookAtModels = watchModels(deps.modelNames ?? modelNamesFile(appName()))
+  const followModels = (): void => {
+    const listed = withPi(() => ctx.modelRegistry?.getAvailable?.() ?? [], [])
+    const note = withPi(() => lookAtModels(listed.map((one) => one.name || one.id)), "")
+    if (note) say(note)
   }
 
   /** The status line: OpenCode's, of Pi's session. */
@@ -837,6 +851,7 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext, deps: AppDeps = {}
     drafts.restore()
     mountBar()
     notices.sayKept()
+    followModels()
   }
   start()
 
@@ -867,6 +882,7 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext, deps: AppDeps = {}
     refresh() {
       // The model may be another provider's now: its plan's windows come, or go.
       askLimits()
+      followModels()
       redraw()
     },
     started: () => drafts.drop(),
@@ -882,6 +898,7 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext, deps: AppDeps = {}
     settled() {
       readSession()
       askLimits()
+      followModels()
       redraw()
       voice.settled()
     },

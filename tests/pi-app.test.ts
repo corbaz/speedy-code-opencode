@@ -4,6 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { cells } from "../src/footer"
+import { loadModels } from "../src/models"
 import type { PiApi, PiCommandContext, PiComponent, PiContext, PiOverlayOptions, PiTui } from "../pi/host"
 import { plainOf } from "../pi/paint"
 import { startApp } from "../pi/app"
@@ -220,6 +221,41 @@ describe("speedy's app in Pi, a session after another", () => {
       expect(one.at.keysAsked).toEqual([])
       expect(asked).toEqual([])
       expect(bar(one).status).not.toContain("5hs")
+    } finally {
+      app.stop()
+    }
+  })
+
+  test.skipIf(!isOwnHome)("a model Pi offers that it did not offer before is told once; the first list is remembered in silence", async () => {
+    const told = (one: ReturnType<typeof session>): string[] => one.at.said.filter((text) => text.includes("modelo"))
+    // A Pi whose registry lists no models (an older one) is asked nothing and keeps nothing.
+    const older = session()
+    const unused = join(home, `model-names-older-${Date.now()}.json`)
+    const before = startApp(older.pi, older.ctx, { python: join(home, "no-python"), git: NO_GIT, modelNames: unused })
+    try {
+      await settle()
+      expect(told(older)).toEqual([])
+      expect(loadModels(unused)).toBeUndefined()
+    } finally {
+      before.stop()
+    }
+    const one = session()
+    const offered: Array<{ id: string; name?: string }> = [{ id: "claude-opus-5-5", name: "Claude Opus 5.5" }, { id: "kimi-k3" }]
+    ;(one.ctx as { modelRegistry?: unknown }).modelRegistry = { getApiKeyForProvider: async () => undefined, getAvailable: () => offered }
+    const names = join(home, `model-names-${Date.now()}.json`)
+    const app = startApp(one.pi, one.ctx, { python: join(home, "no-python"), git: NO_GIT, modelNames: names })
+    try {
+      await settle()
+      // Nothing to compare with yet: remembered, a model with no name by its id.
+      expect(told(one)).toEqual([])
+      expect(loadModels(names)).toEqual(["Claude Opus 5.5", "kimi-k3"])
+      offered.push({ id: "claude-opus-5-6", name: "Claude Opus 5.6" })
+      app.refresh()
+      expect(told(one)).toEqual(["speedy: hay un modelo nuevo: Claude Opus 5.6. Está en el menú del modelo."])
+      app.refresh()
+      app.settled()
+      expect(told(one).length).toBe(1)
+      expect(loadModels(names)).toEqual(["Claude Opus 5.5", "kimi-k3", "Claude Opus 5.6"])
     } finally {
       app.stop()
     }
