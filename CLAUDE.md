@@ -116,6 +116,10 @@ anything outside this list without checking it first.
   `variant.list`, `session.compact`, `session.new`, `location.reload`,
   `app.exit`. `keymap.commands()` lists them. The footer uses these for paste,
   clear, send, the model, the effort, compact, new, reload and exit.
+- **What is written after the TUI ends goes straight to the terminal.** A `process.once("exit")` listener
+  runs in the TUI's own process, but Bun leaves what `process.stdout` holds unwritten as the process ends:
+  `src/leave.ts` writes with `fs.writeSync(1, …)` there, and the clipboard is written before `app.exit` is
+  dispatched (a command started in that listener is not waited for).
 - **The prompt's text is reachable through the renderer.** While the prompt
   has the focus, `renderer.currentFocusedRenderable` is its text field:
   `plainText` reads the draft, `setText(text)` replaces it and

@@ -361,6 +361,9 @@ chosen), the same folder for `pi` and for Gentle Shell; `SPEEDY_PI_HOME` moves i
 
 Pi gives an extension less than OpenCode gives a plugin, and nothing is faked:
 
+- **Leaving** works as in OpenCode (see above), and with any way of quitting Pi, not × alone: Pi tells the
+  extension that it is ending. Pi's own `To resume this session:` line is cleared with the screen; Gentle
+  Shell's launcher writes its `To resume in gentle-shell:` line after its Pi has ended, so it stays below ours.
 - **The explorer is laid over the right of the screen**, not beside the conversation: Pi has no side panel.
   In Gentle Shell it stands over Gentle's own rail, as wide as it (53 cells), and the conversation keeps its
   whole width; in plain Pi it is 42 cells over the end of the conversation's lines, and ends above the prompt.
