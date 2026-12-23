@@ -7,7 +7,7 @@ import { afterAll, describe, expect, test } from "bun:test"
 import { keptModels, loadModels, modelNames, newModelsNote, saveModels, watchModels } from "../src/models"
 
 const scratch = mkdtempSync(join(tmpdir(), "speedy-models-"))
-afterAll(() => rmSync(scratch, { recursive: true, force: true }))
+afterAll(() => rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }))
 
 describe("the notice of new models", () => {
   test("a host's list is named once each, as plain text, in its order", () => {
@@ -15,6 +15,8 @@ describe("the notice of new models", () => {
     // What is no name is none; a name's control characters never reach a notice, and it is sixty characters at most.
     expect(modelNames([undefined, 7, "", "   ", { name: "x" }])).toEqual([])
     expect(modelNames(["Evil\u001b[2J\u0007 Model", "x".repeat(90)])).toEqual(["Evil[2J Model", "x".repeat(60)])
+    // Nor what turns the text around or breaks the line: a notice is one line, read left to right.
+    expect(modelNames(["Claude\u202e Opus\u2028 5.6\u200f", "GPT\u2066 9\u2069"])).toEqual(["Claude Opus 5.6", "GPT 9"])
   })
 
   test("the note names three models at most, and says nothing with none", () => {

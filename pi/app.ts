@@ -130,13 +130,13 @@ export interface App {
   move(typed: string, command: PiCommandContext): Promise<void>
 }
 
-/** What the app takes from the machine, where a run must not: a test starts no engine and asks no network. */
 /**
  * How long after a session comes, a model is picked or an answer ends Pi's models are looked at: by then Pi has
  * drawn its own start, which clears what was said before it.
  */
 export const MODELS_AFTER_MS = 4000
 
+/** What the app takes from the machine, where a run must not: a test starts no engine and asks no network. */
 export interface AppDeps {
   /** The engine's Python; speedy's own unless given. */
   readonly python?: string

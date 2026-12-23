@@ -12,9 +12,13 @@ export const MODELS_KEPT = 2000
 /** A name's length at most, as a notice writes it. */
 const NAME_MOST = 60
 
-/** A model's name as a notice can write it: without control characters, sixty characters at most; "" for none. */
+/**
+ * A model's name as a notice can write it: without control characters, nor those that turn the text around or
+ * break the line, sixty characters at most; "" for none.
+ */
 function modelName(name: unknown): string {
-  return typeof name === "string" ? name.replace(/[\u0000-\u001f\u007f-\u009f]/g, "").trim().slice(0, NAME_MOST) : ""
+  if (typeof name !== "string") return ""
+  return name.replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u2028-\u202e\u2066-\u2069]/g, "").replace(/ {2,}/g, " ").trim().slice(0, NAME_MOST)
 }
 
 /** The names of a host's list (each model's name, or its id where it has none), each once, in the list's order. */
