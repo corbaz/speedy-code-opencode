@@ -200,8 +200,9 @@ Palette commands mirror the main ones: `speedy-code: configuración`, `voces`,
   so once: **speedy-code: hay modelos nuevos: Claude Opus 5.6 · Claude Sonnet 5.6. Están en el menú del
   modelo.** (three named at most, then `(+N más)`; a model listed by several providers is named once).
   OpenCode's list is looked at every minute; the names seen are kept in
-  `~/.config/opencode/speedy-code/model-names.json`. The first list ever is remembered in silence: with nothing
-  to compare it with, nothing is new.
+  `~/.config/opencode/speedy-code/model-names.json`, and read again before telling: with several windows open
+  the first to see a model tells it, the others do not. The first list ever is remembered in silence: with
+  nothing to compare it with, nothing is new.
 - Leaving with × (OpenCode, Pi and Gentle Shell; in Pi any way of quitting): as the process ends the terminal's
   screen is cleared, the command back to the session is written under **Para volver a esta conversación:**
   (`opencode -s <id>`, `pi --session <id>`, `gentle-shell --session <id>`) and put on the clipboard, and the
