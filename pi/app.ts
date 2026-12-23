@@ -131,6 +131,12 @@ export interface App {
 }
 
 /** What the app takes from the machine, where a run must not: a test starts no engine and asks no network. */
+/**
+ * How long after a session comes, a model is picked or an answer ends Pi's models are looked at: by then Pi has
+ * drawn its own start, which clears what was said before it.
+ */
+export const MODELS_AFTER_MS = 4000
+
 export interface AppDeps {
   /** The engine's Python; speedy's own unless given. */
   readonly python?: string
@@ -140,6 +146,8 @@ export interface AppDeps {
   readonly limits?: (key: string) => Promise<Limits | undefined>
   /** Where the names of the models seen so far are kept; this program's own file unless given. */
   readonly modelNames?: string
+  /** How long after its cause the models are looked at; MODELS_AFTER_MS unless given. */
+  readonly modelsAfterMs?: number
   /** The sessions a move to another folder writes; Pi's own keeper of them unless given. */
   readonly sessions?: Sessions
   /** The program speedy runs in, as the status line names it; the one found running unless given. */
@@ -258,13 +266,24 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext, deps: AppDeps = {}
 
   /**
    * A model `/model` offers that it did not offer before is told, once: the menu is Pi's own and has it already.
-   * Looked at when a session comes, a model is picked and an answer ends: Pi reads its models as it starts.
+   * Looked at when a session comes, a model is picked and an answer ends, and a moment after each: Pi clears
+   * what its extensions say while it starts, and a model told then would be kept as told and never read.
    */
   const lookAtModels = watchModels(deps.modelNames ?? modelNamesFile(appName()))
+  let isModelsLookDue = false
   const followModels = (): void => {
-    const listed = withPi(() => ctx.modelRegistry?.getAvailable?.() ?? [], [])
-    const note = withPi(() => lookAtModels(listed.map((one) => one.name || one.id)), "")
-    if (note) say(note)
+    if (isModelsLookDue) return
+    isModelsLookDue = true
+    const due = setTimeout(() => {
+      isModelsLookDue = false
+      // Stopped, or between two sessions: the app that starts, or the session that comes, looks again.
+      if (isStopped || !isBound) return
+      const listed = withPi(() => ctx.modelRegistry?.getAvailable?.() ?? [], [])
+      const note = withPi(() => lookAtModels(listed.map((one) => one.name || one.id)), "")
+      if (note) say(note)
+    }, deps.modelsAfterMs ?? MODELS_AFTER_MS)
+    // Pi leaving does not wait for it.
+    ;(due as { unref?: () => void }).unref?.()
   }
 
   /** The status line: OpenCode's, of Pi's session. */

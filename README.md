@@ -370,8 +370,8 @@ chosen), the same folder for `pi` and for Gentle Shell; `SPEEDY_PI_HOME` moves i
 Pi gives an extension less than OpenCode gives a plugin, and nothing is faked:
 
 - **New models** are told as in OpenCode (see above), with Pi's notice (`speedy: hay un modelo nuevo: …`): the
-  models are those `/model` offers (the providers Pi has a key or a sign-in for), looked at when a session
-  comes, a model is picked and an answer ends. Pi and Gentle Shell keep the names seen each in a file of its
+  models are those `/model` offers (the providers Pi has a key or a sign-in for), looked at four seconds after
+  a session comes, a model is picked or an answer ends: Pi clears what is said while it starts. Pi and Gentle Shell keep the names seen each in a file of its
   own (`~/.pi/speedy-code/model-names-pi.json`, `model-names-gentle-shell.json`): their providers differ.
 - **Leaving** works as in OpenCode (see above), and with any way of quitting Pi, not × alone: Pi tells the
   extension that it is ending. Pi's own `To resume this session:` line is cleared with the screen; Gentle

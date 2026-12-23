@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import { cells } from "../src/footer"
-import { loadModels } from "../src/models"
+import { loadModels, saveModels } from "../src/models"
 import type { PiApi, PiCommandContext, PiComponent, PiContext, PiOverlayOptions, PiTui } from "../pi/host"
 import { plainOf } from "../pi/paint"
 import { startApp } from "../pi/app"
@@ -231,7 +231,7 @@ describe("speedy's app in Pi, a session after another", () => {
     // A Pi whose registry lists no models (an older one) is asked nothing and keeps nothing.
     const older = session()
     const unused = join(home, `model-names-older-${Date.now()}.json`)
-    const before = startApp(older.pi, older.ctx, { python: join(home, "no-python"), git: NO_GIT, modelNames: unused })
+    const before = startApp(older.pi, older.ctx, { python: join(home, "no-python"), git: NO_GIT, modelNames: unused, modelsAfterMs: 0 })
     try {
       await settle()
       expect(told(older)).toEqual([])
@@ -243,7 +243,7 @@ describe("speedy's app in Pi, a session after another", () => {
     const offered: Array<{ id: string; name?: string }> = [{ id: "claude-opus-5-5", name: "Claude Opus 5.5" }, { id: "kimi-k3" }]
     ;(one.ctx as { modelRegistry?: unknown }).modelRegistry = { getApiKeyForProvider: async () => undefined, getAvailable: () => offered }
     const names = join(home, `model-names-${Date.now()}.json`)
-    const app = startApp(one.pi, one.ctx, { python: join(home, "no-python"), git: NO_GIT, modelNames: names })
+    const app = startApp(one.pi, one.ctx, { python: join(home, "no-python"), git: NO_GIT, modelNames: names, modelsAfterMs: 0 })
     try {
       await settle()
       // Nothing to compare with yet: remembered, a model with no name by its id.
@@ -251,14 +251,45 @@ describe("speedy's app in Pi, a session after another", () => {
       expect(loadModels(names)).toEqual(["Claude Opus 5.5", "kimi-k3"])
       offered.push({ id: "claude-opus-5-6", name: "Claude Opus 5.6" })
       app.refresh()
+      await settle()
       expect(told(one)).toEqual(["speedy: hay un modelo nuevo: Claude Opus 5.6. Está en el menú del modelo."])
       app.refresh()
       app.settled()
+      await settle()
       expect(told(one).length).toBe(1)
       expect(loadModels(names)).toEqual(["Claude Opus 5.5", "kimi-k3", "Claude Opus 5.6"])
     } finally {
       app.stop()
     }
+  })
+
+  test.skipIf(!isOwnHome)("a model new at the very start is told once Pi has finished loading: what is said before, Pi clears", async () => {
+    const one = session()
+    ;(one.ctx as { modelRegistry?: unknown }).modelRegistry = {
+      getApiKeyForProvider: async () => undefined,
+      getAvailable: () => [{ id: "claude-opus-5-5", name: "Claude Opus 5.5" }, { id: "claude-opus-5-6", name: "Claude Opus 5.6" }],
+    }
+    const names = join(home, `model-names-start-${Date.now()}.json`)
+    saveModels(["Claude Opus 5.5"], names)
+    const app = startApp(one.pi, one.ctx, { python: join(home, "no-python"), git: NO_GIT, modelNames: names, modelsAfterMs: 20 })
+    try {
+      // Pi shows its own start, and with it clears what its extensions said while they loaded.
+      one.at.said.length = 0
+      expect(loadModels(names)).toEqual(["Claude Opus 5.5"])
+      await settle()
+      expect(one.at.said.filter((text) => text.includes("modelo"))).toEqual(["speedy: hay un modelo nuevo: Claude Opus 5.6. Está en el menú del modelo."])
+      expect(loadModels(names)).toEqual(["Claude Opus 5.5", "Claude Opus 5.6"])
+    } finally {
+      app.stop()
+    }
+    // An app stopped before its look tells nothing and keeps nothing: the next one has it all to tell.
+    const gone = session()
+    ;(gone.ctx as { modelRegistry?: unknown }).modelRegistry = { getApiKeyForProvider: async () => undefined, getAvailable: () => [{ id: "kimi-k3", name: "Kimi K3" }] }
+    const stopped = startApp(gone.pi, gone.ctx, { python: join(home, "no-python"), git: NO_GIT, modelNames: names, modelsAfterMs: 20 })
+    stopped.stop()
+    await settle()
+    expect(gone.at.said.filter((text) => text.includes("modelo"))).toEqual([])
+    expect(loadModels(names)).toEqual(["Claude Opus 5.5", "Claude Opus 5.6"])
   })
 
   test.skipIf(!isOwnHome)("the explorer is open with each session's screen, once per session", async () => {
