@@ -2355,10 +2355,12 @@ export default Plugin.define({
      * it already. Looked at every minute and not at the start, when the host may still be loading its providers.
      */
     const lookAtModels = watchModels(MODEL_NAMES_FILE)
+    const MODELS_NOTE_MS = 20000
     const followModels = (): void => {
       try {
         const note = lookAtModels((context.data.location.model.list() ?? []).map((one) => one.name ?? one.modelID))
-        if (note) toast(note)
+        // Told once, so it stays long enough to be read.
+        if (note) context.ui.toast.show({ message: `speedy-code: ${note}`, variant: "info", duration: MODELS_NOTE_MS })
       } catch {
         // No list to look at: the next minute's look has it.
       }

@@ -197,7 +197,7 @@ Palette commands mirror the main ones: `speedy-code: configuración`, `voces`,
   the effort run the host's own commands.
 - New models (OpenCode, Pi and Gentle Shell): the model menu is the host's own, so it has a model the day the
   host offers it; the plugin adds the notice. When the host lists a model it did not list before, a toast says
-  so once: **speedy-code: hay modelos nuevos: Claude Opus 5.6 · Claude Sonnet 5.6. Están en el menú del
+  so once, for 20 seconds: **speedy-code: hay modelos nuevos: Claude Opus 5.6 · Claude Sonnet 5.6. Están en el menú del
   modelo.** (three named at most, then `(+N más)`; a model listed by several providers is named once).
   OpenCode's list is looked at every minute; the names seen are kept in
   `~/.config/opencode/speedy-code/model-names.json`, and read again before telling: with several windows open
