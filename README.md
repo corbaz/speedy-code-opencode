@@ -231,7 +231,12 @@ Palette commands mirror the main ones: `speedy-code: configuración`, `voces`,
   macOS), shared by every session of OpenCode and Claude Code with speedy-code. A copy equal to one kept goes back
   to the top; one with text and an image is kept as text; files copied and what a password manager marks as not
   for the history are not kept, but an image copied with the file it was saved to (as the snipping tool copies
-  it) is.
+  it) is, and so is one `.gif` file.
+  - A `.gif` file copied in the Explorer or Finder (one alone, up to 32 MB) is kept as it is, `images/<n>.gif`, so
+    it still moves on its card and in the image popup. 🖼️ pastes it from the history: OpenCode takes a still of its
+    first frame, and the chip opens the GIF; Pi and Gentle Shell get the path of the `.gif` itself. Pasted from the
+    history, its file goes on the clipboard beside the still. A browser's "Copy image" puts only a still on the
+    clipboard: to keep the movement, save the picture ("Save image as…") and copy the file.
   - On Windows `engine/clipboard.py` watches the clipboard while a session is open, as Windows + V does; one
     writes the folder at a time and another takes over when it ends; one of a newer version takes
     it at once from an older one. A copy the program that made it still holds
@@ -406,7 +411,7 @@ Pi gives an extension less than OpenCode gives a plugin, and nothing is faked:
   Gentle keeps on the terminal for its bars, which is its experiment and not an API: if a Gentle update
   changes it, nothing breaks and its bar simply stays.
 - A pasted image gets no chip over the prompt, and agy's ▣ Avisos is agy's alone. Pi's prompt holds an image
-  as the path of its file, and that file is the history's own (`…/speedy-code/clipboard/images/<n>.png`)
+  as the path of its file, and that file is the history's own (`…/speedy-code/clipboard/images/<n>.png`, or `.gif` for a GIF file copied)
   whichever control puts it there: 🖼️, 📸, a card of the popup of images or a row of its menu. So an image has
   one path, the one its preview and its ⓘ show, and its box in the popup is checked; unchecked, the path
   leaves the prompt. Only an image the history cannot keep (no Python yet, a kind of image the engine does not

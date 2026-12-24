@@ -63,6 +63,7 @@ import {
   copiesCommand,
   copiesOf,
   copiesSaid,
+  keptImage,
   wakeText,
   takeOutMark,
   virtualMarks,
@@ -1652,8 +1653,26 @@ export default Plugin.define({
     }
 
     /** The paste controls: the image on the clipboard is kept and shown as a chip, then the host pastes. */
+    /**
+     * A GIF file the clipboard holds (copied in the Explorer, or Finder), kept in the history as it is and pasted
+     * from there, so its chip shows it moving. Says whether there was one.
+     */
+    const pasteGifFile = async (): Promise<boolean> => {
+      const argv =
+        process.platform === "darwin"
+          ? ["osascript", "-l", "JavaScript", join(PLUGIN_ROOT, "engine", "clipboard.js"), "keep-gif", copiesDir]
+          : [pythonPath(), join(PLUGIN_ROOT, "engine", "clipboard.py"), "keep-gif", copiesDir]
+      const said = (await run(argv).catch(() => undefined))?.stdout ?? ""
+      if (!said.trim().startsWith("kept ")) return false
+      await refreshCopies()
+      const kept = keptImage(said, menus.copiedImages)
+      if (kept) await pasteCopy(kept)
+      return kept !== undefined
+    }
+
     /** 🖼️: pastes the image on the clipboard, and only an image: it is kept and shown as a chip. */
     const pasteClipboardImage = async () => {
+      if (await pasteGifFile()) return
       if (!(await attachClipboardImage())) toast("no hay una imagen en el portapapeles")
       else await keepPasted()
     }
@@ -1959,8 +1978,9 @@ export default Plugin.define({
               "-STA",
               "-Command",
               // Not for monitors (ExcludeClipboardContentFromMonitorProcessing): an image pasted again from the
-              // history is not kept in it again, so the history and its popup stay as they were.
-              "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $image = [Drawing.Image]::FromFile($env:SPEEDY_IMAGE); $data = New-Object Windows.Forms.DataObject; $data.SetImage($image); $data.SetData('ExcludeClipboardContentFromMonitorProcessing', (New-Object IO.MemoryStream(, [byte[]](0, 0, 0, 0)))); [Windows.Forms.Clipboard]::SetDataObject($data, $true); $image.Dispose(); 'set'",
+              // history is not kept in it again, so the history and its popup stay as they were. A GIF goes with its
+              // file too: a picture of it does not move, and 🖼️ pressed again finds the GIF.
+              "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $image = [Drawing.Image]::FromFile($env:SPEEDY_IMAGE); $data = New-Object Windows.Forms.DataObject; $data.SetImage($image); if ($env:SPEEDY_IMAGE -like '*.gif') { $files = New-Object Collections.Specialized.StringCollection; [void]$files.Add($env:SPEEDY_IMAGE); $data.SetFileDropList($files) }; $data.SetData('ExcludeClipboardContentFromMonitorProcessing', (New-Object IO.MemoryStream(, [byte[]](0, 0, 0, 0)))); [Windows.Forms.Clipboard]::SetDataObject($data, $true); $image.Dispose(); 'set'",
             ]
           : // clipboard.js puts it marked as not for histories: an image pasted from the history is not kept again.
             ["osascript", "-l", "JavaScript", join(PLUGIN_ROOT, "engine", "clipboard.js"), "put", image.path]

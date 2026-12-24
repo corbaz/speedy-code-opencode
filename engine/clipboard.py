@@ -5,6 +5,8 @@
     clipboard.py add-image DIR W H     keeps the W x H pixels on stdin (RGB, a byte each), as a copy would
     clipboard.py keep-image DIR        keeps the image the clipboard holds now, whatever else it holds, and says
                                        its number in the history (`kept ID`), or `none`
+    clipboard.py keep-gif DIR          the same for a GIF file the clipboard holds (copied in the Explorer), alone:
+                                       `none` for any other image
     clipboard.py clear DIR KIND        forgets every copy of a kind: texts or images
     clipboard.py forget DIR KIND ID    forgets one copy of a kind, by its id (an image's file too)
 
@@ -24,8 +26,8 @@ The thumb is the image made small (32 x 20 pixels at most), its pixels row by ro
 them in a cell, one above the other (U+2580, the top one in the glyph's color, the bottom one in its fill).
 A copy equal to one kept goes back to the top instead of being kept twice. A copy that holds text is kept as
 text, the image it may also hold left out (cells of a spreadsheet); files copied are not kept (an image copied
-with the file it was saved to is), nor what a
-password manager marks as not for the history. What the watcher could not keep, and why, goes to
+with the file it was saved to is, and one GIF file is, as `images/ID.gif`, its bytes as they are, so it still
+moves), nor what a password manager marks as not for the history. What the watcher could not keep, and why, goes to
 DIR/watch.log (the kinds the clipboard held, never what it held).
 """
 import contextlib
@@ -42,6 +44,8 @@ LIMIT = 15
 IMAGE_LIMIT = 12
 # The largest text kept, in characters: what is bigger is not a copy anyone pastes back by hand.
 TEXT_LIMIT = 1000000
+# The largest GIF kept, in bytes: the popup of images loads each of its cards whole.
+GIF_LIMIT = 32 * 1024 * 1024
 # The box a thumb fits, in pixels: a cell draws two of them, one above the other, so 16 cells by 10 rows.
 THUMB_WIDTH = 32
 THUMB_HEIGHT = 20
@@ -50,7 +54,7 @@ TICK = 0.4
 WAIT = 2.0
 # The watcher's version, written in DIR/watch.owner: one newer takes the folder from an older one. A watcher
 # from before versions wrote none, which counts as 0. Raise it with every change to the watcher.
-VERSION = 4
+VERSION = 5
 
 # A hold on history.json older than this many seconds was left by a program that died.
 STALE = 10
@@ -146,7 +150,29 @@ def add_image(folder, width, height, rgb, png=None):
     digest = hashlib.sha1(struct.pack('>II', width, height) + bytes(rgb[:width * height * 3])).hexdigest()
     # The file and the thumb are made before the history is held: they take a while for a large image.
     made = png if png is not None else encode_png(width, height, rgb)
-    thumb = thumb_of(width, height, rgb)
+    return keep_image_file(folder, digest, width, height, thumb_of(width, height, rgb), made, 'png')
+
+
+def add_gif(folder, path):
+    """Keeps a GIF file copied, its bytes as they are, so it still moves: at the top, once. Gives it as add_image
+    does; None when it is no GIF, cannot be read, or is over GIF_LIMIT."""
+    try:
+        with open(path, 'rb') as file:
+            made = file.read(GIF_LIMIT + 1)
+    except OSError:
+        return None
+    if len(made) > GIF_LIMIT or made[:6] not in (b'GIF87a', b'GIF89a'):
+        return None
+    first = first_frame(path)
+    if not first:
+        return None
+    width, height, rgb = first
+    return keep_image_file(folder, hashlib.sha1(made).hexdigest(), width, height, thumb_of(width, height, rgb), made, 'gif')
+
+
+def keep_image_file(folder, digest, width, height, thumb, made, extension):
+    """An image into the history, by its `digest`: `made`, its file's bytes, as images/ID.`extension`. One kept
+    before goes back to the top, its file as it was. Gives the image as the history holds it."""
     with editing(folder):
         data = load(folder)
         images = os.path.join(folder, 'images')
@@ -155,7 +181,7 @@ def add_image(folder, width, height, rgb, png=None):
         if same:
             kept = dict(same[0], at=now_stamp())
         else:
-            name = 'images/%d.png' % data['next']
+            name = 'images/%d.%s' % (data['next'], extension)
             with open(os.path.join(folder, name), 'wb') as file:
                 file.write(made)
             kept = {'id': data['next'], 'file': name, 'at': now_stamp(), 'width': width, 'height': height,
@@ -317,6 +343,16 @@ class Windows:
         finally:
             self.kernel32.GlobalUnlock(handle)
 
+    def _gif_file(self):
+        """The path of the GIF file the clipboard holds, held open; '' when it holds none, or other files too."""
+        raw = self._bytes(self.CF_HDROP) or b''
+        # DROPFILES: where the paths start, a point, and whether they are UTF-16; each ends in a zero, the last in two.
+        if len(raw) < 20 or not struct.unpack('<I', raw[16:20])[0]:
+            return ''
+        start = struct.unpack('<I', raw[:4])[0]
+        paths = raw[start:].decode('utf-16-le', 'replace').split('\x00\x00', 1)[0].rstrip('\x00').split('\x00')
+        return paths[0] if len(paths) == 1 and paths[0].lower().endswith('.gif') else ''
+
     def kinds(self):
         """The kinds the clipboard holds, by number, for the log: what it held is never written."""
         found, kind = [], 0
@@ -329,7 +365,8 @@ class Windows:
 
     def read(self):
         """
-        What the clipboard holds: ('text', str) or ('image', (width, height, rgb)); ('skip', why) for what is not
+        What the clipboard holds: ('text', str), ('image', (width, height, rgb)) or ('gif', (its file's path, the
+        picture of it copied beside it as a DIB, None with none)); ('skip', why) for what is not
         kept; ('busy', why) while it cannot be read yet: another program holds it, or the one that copied
         has not given it yet. The watcher tries a busy one again.
         """
@@ -344,13 +381,16 @@ class Windows:
             if available(self.exclude):
                 return ('skip', 'marked not for monitors')
             # Files copied are not kept; an image copied with the file it was saved to (the snipping tool puts
-            # both) is.
-            if available(self.CF_HDROP) and not available(self.CF_DIB):
+            # both) is, and so is one GIF file: a picture of it would not move.
+            gif = self._gif_file() if available(self.CF_HDROP) else ''
+            if available(self.CF_HDROP) and not gif and not available(self.CF_DIB):
                 return ('skip', 'files')
             if available(self.include):
                 flag = self._bytes(self.include)
                 if flag and len(flag) >= 4 and struct.unpack('<I', flag[:4])[0] == 0:
                     return ('skip', 'marked not for the history')
+            if gif:
+                return ('gif', (gif, self._bytes(self.CF_DIB) if available(self.CF_DIB) else None))
             if available(self.CF_UNICODETEXT):
                 raw = self._bytes(self.CF_UNICODETEXT)
                 if raw is None:
@@ -381,6 +421,15 @@ class Windows:
         the same reading the watcher keeps it with, so it is the same copy in the history; None when it holds
         none, or one of a kind not read here. For a button pressed to paste that image, not for watching.
         """
+        dib = self._held(self.CF_DIB, lambda: self._bytes(self.CF_DIB))
+        return dib_pixels(dib) if dib else None
+
+    def gif(self):
+        """The path of the GIF file the clipboard holds, as image() reads an image; None when it holds none."""
+        return self._held(self.CF_HDROP, self._gif_file) or None
+
+    def _held(self, kind, read):
+        """What `read` gives with the clipboard held; None when it holds none of `kind`, or cannot be held."""
         for _ in range(10):
             if self.user32.OpenClipboard(None):
                 break
@@ -388,10 +437,9 @@ class Windows:
         else:
             return None
         try:
-            dib = self._bytes(self.CF_DIB) if self.user32.IsClipboardFormatAvailable(self.CF_DIB) else None
+            return read() if self.user32.IsClipboardFormatAvailable(kind) else None
         finally:
             self.user32.CloseClipboard()
-        return dib_pixels(dib) if dib else None
 
 
 def dib_pixels(dib):
@@ -414,14 +462,56 @@ def dib_pixels(dib):
     if len(pixels) < stride * rows:
         return None
     order = range(rows - 1, -1, -1) if height > 0 else range(rows)
+    return width, rows, rgb_of(pixels, width, order, step, stride)
+
+
+def rgb_of(pixels, width, order, step, stride):
+    """The rows of `order`, a row `stride` bytes long and a pixel `step` (blue, green, red first), as RGB."""
     packed = bytearray()
     for row in order:
         packed += pixels[row * stride:row * stride + width * step]
-    rgb = bytearray(width * rows * 3)
+    rgb = bytearray(width * len(order) * 3)
     rgb[0::3] = packed[2::step]
     rgb[1::3] = packed[1::step]
     rgb[2::3] = packed[0::step]
-    return width, rows, rgb
+    return rgb
+
+
+def first_frame(path):
+    """An image file's first frame, read by Windows' own GDI+: (width, height, rgb); None when it cannot be."""
+    if sys.platform != 'win32':
+        return None
+    import ctypes
+
+    class Startup(ctypes.Structure):
+        _fields_ = [('version', ctypes.c_uint32), ('callback', ctypes.c_void_p), ('noThread', ctypes.c_int),
+                    ('noCodecs', ctypes.c_int)]
+
+    class Locked(ctypes.Structure):
+        _fields_ = [('width', ctypes.c_uint), ('height', ctypes.c_uint), ('stride', ctypes.c_int),
+                    ('format', ctypes.c_int), ('pixels', ctypes.c_void_p), ('reserved', ctypes.c_void_p)]
+    gdiplus = ctypes.WinDLL('gdiplus')
+    token, picture, locked = ctypes.c_void_p(), ctypes.c_void_p(), Locked()
+    if gdiplus.GdiplusStartup(ctypes.byref(token), ctypes.byref(Startup(1, None, 0, 0)), None):
+        return None
+    try:
+        if gdiplus.GdipCreateBitmapFromFile(ctypes.c_wchar_p(path), ctypes.byref(picture)):
+            return None
+        try:
+            # To read (1), as blue, green and red, a byte each (PixelFormat24bppRGB).
+            if gdiplus.GdipBitmapLockBits(picture, None, 1, 0x21808, ctypes.byref(locked)):
+                return None
+            try:
+                if locked.stride <= 0 or not locked.width or not locked.height:
+                    return None
+                pixels = ctypes.string_at(locked.pixels, locked.stride * locked.height)
+                return locked.width, locked.height, rgb_of(pixels, locked.width, range(locked.height), 3, locked.stride)
+            finally:
+                gdiplus.GdipBitmapUnlockBits(picture, ctypes.byref(locked))
+        finally:
+            gdiplus.GdipDisposeImage(picture)
+    finally:
+        gdiplus.GdiplusShutdown(token)
 
 
 def owner_windows():
@@ -490,6 +580,11 @@ def keep(folder, found):
         add_text(folder, value)
     elif kind == 'image':
         add_image(folder, *value)
+    elif kind == 'gif' and add_gif(folder, value[0]) is None:
+        # The picture copied with it, where there is one, is kept as any other.
+        image = dib_pixels(value[1]) if value[1] else None
+        if not image or add_image(folder, *image) is None:
+            note(folder, 'not kept: a GIF that could not be read, or over 32 MB')
 
 
 def read_file(path):
@@ -591,10 +686,13 @@ def main():
         width, height = int(sys.argv[3]), int(sys.argv[4])
         print('kept' if add_image(folder, width, height, bytearray(sys.stdin.buffer.read())) else 'none')
         return 0
-    if command == 'keep-image' and len(sys.argv) == 3:
-        # macOS has no clipboard to read here: clipboard.js keeps its image by the same command.
-        image = Windows().image() if sys.platform == 'win32' else None
-        print(kept_said(add_image(folder, *image) if image else None))
+    if command in ('keep-image', 'keep-gif') and len(sys.argv) == 3:
+        # macOS has no clipboard to read here: clipboard.js keeps its image by the same commands.
+        board = Windows() if sys.platform == 'win32' else None
+        gif = board.gif() if board else None
+        kept = add_gif(folder, gif) if gif else None
+        image = board.image() if board and not kept and command == 'keep-image' else None
+        print(kept_said(add_image(folder, *image) if image else kept))
         return 0
     sys.stderr.write(__doc__)
     return 2

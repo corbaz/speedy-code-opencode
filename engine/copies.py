@@ -56,7 +56,8 @@ def copies(folder):
         path = os.path.join(folder, str(one.get('file', '')))
         try:
             with open(path, 'rb') as file:
-                source = 'data:image/png;base64,' + base64.b64encode(file.read()).decode('ascii')
+                kind = 'gif' if path.lower().endswith('.gif') else 'png'
+                source = f'data:image/{kind};base64,' + base64.b64encode(file.read()).decode('ascii')
         except OSError:
             continue
         at = str(one.get('at', ''))

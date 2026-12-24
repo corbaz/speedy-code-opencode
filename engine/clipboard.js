@@ -3,23 +3,29 @@
 //     clipboard.js keep DIR          keeps what the clipboard holds now: run after 📥 or 🖼️ pastes it
 //     clipboard.js keep-image DIR    keeps the image the clipboard holds now, whatever else it holds, and says
 //                                    its number in the history (`kept ID`), or `none`
+//     clipboard.js keep-gif DIR      the same for a GIF file the clipboard holds (copied in Finder), alone: `none`
+//                                    for any other image
 //     clipboard.js follow DIR        keeps it only when the clipboard changed since the last keep: run each
 //                                    second or so while a ▾ menu or the popup of images is open
 //     clipboard.js put FILE          puts an image file on the clipboard, marked as not for histories, so
-//                                    pasting one from the history does not keep it again
+//                                    pasting one from the history does not keep it again; a GIF with its file
+//                                    too, so where a file is pasted it still moves
 //     clipboard.js clear DIR KIND    forgets every copy of a kind: texts or images
 //     clipboard.js forget DIR KIND ID   forgets one copy of a kind, by its id (an image's file too)
 //
 // macOS has no watcher running all the time (its endpoint security ends one), so the history there holds
 // what the mod's buttons touch and what is copied while a menu of copies is open. DIR/history.json is the file clipboard.py keeps on
 // Windows, by the same rules: newest first, 15 texts and 12 images at most, a copy equal to one kept goes back
-// to the top, a copy that holds text is kept as text, files and what a password manager marks are not kept.
+// to the top, a copy that holds text is kept as text, files and what a password manager marks are not kept,
+// but one GIF file is, as `images/ID.gif`, its bytes as they are, so it still moves.
 // Says `text`, `image`, `skip`, `none`, `same`, `set`, `cleared` or `forgot`.
 ObjC.import('AppKit')
 
 const LIMIT = 15
 const IMAGE_LIMIT = 12
 const TEXT_LIMIT = 1000000
+// The largest GIF kept, in bytes, as clipboard.py's: the popup of images loads each of its cards whole.
+const GIF_LIMIT = 32 * 1024 * 1024
 // The box a thumb fits, in pixels: a cell draws two of them, one above the other, so 16 cells by 10 rows.
 const THUMB_WIDTH = 32
 const THUMB_HEIGHT = 20
@@ -112,7 +118,8 @@ function keepText (folder, text) {
   return 'text'
 }
 
-function keepImage (folder, rep) {
+/** An image into the history: as a PNG, or as `gif`, its file's bytes as they are, where that is what was copied. */
+function keepImage (folder, rep, gif) {
   const width = Number(rep.pixelsWide)
   const height = Number(rep.pixelsHigh)
   if (!width || !height) return 'none'
@@ -130,7 +137,8 @@ function keepImage (folder, rep) {
     }
   }
   // Its size and its thumb tell one copy from another: reading every byte of a large image here is slow.
-  const hash = `mac ${width}x${height} ${pixels.join('')}`
+  // A GIF's weight too: its first frame can be another's, and it is not the picture of that frame.
+  const hash = `mac ${gif ? `gif ${Number(gif.length)} ` : ''}${width}x${height} ${pixels.join('')}`
   const data = load(folder)
   const same = data.images.filter(one => one.hash === hash && files.fileExistsAtPath(`${folder}/${one.file}`))
   let kept
@@ -138,8 +146,9 @@ function keepImage (folder, rep) {
     kept = Object.assign({}, same[0], { at: stamp() })
   } else {
     files.createDirectoryAtPathWithIntermediateDirectoriesAttributesError(`${folder}/images`, true, $(), null)
-    const name = `images/${data.next}.png`
-    rep.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $()).writeToFileAtomically(`${folder}/${name}`, true)
+    const name = `images/${data.next}.${gif ? 'gif' : 'png'}`
+    const made = gif || rep.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $())
+    made.writeToFileAtomically(`${folder}/${name}`, true)
     kept = { id: data.next, file: name, at: stamp(), width, height, hash, thumb: { width: tw, height: th, pixels } }
     data.next += 1
   }
@@ -151,11 +160,39 @@ function keepImage (folder, rep) {
   return 'image'
 }
 
+/** The path of the GIF file the clipboard holds; '' when it holds none, or other files too. */
+function gifFile (board) {
+  const items = board.pasteboardItems
+  if (items.isNil() || Number(items.count) !== 1) return ''
+  const address = items.objectAtIndex(0).stringForType('public.file-url')
+  if (address.isNil()) return ''
+  const url = $.NSURL.URLWithString(address)
+  const path = url.isNil() || url.path.isNil() ? '' : url.path.js
+  return path.toLowerCase().endsWith('.gif') ? path : ''
+}
+
+/** A GIF file copied, kept with its movement; `none` when it is no GIF, cannot be read, or is over GIF_LIMIT. */
+function keepGif (folder, path) {
+  const about = files.attributesOfItemAtPathError($(path).stringByResolvingSymlinksInPath, null)
+  if (about.isNil() || Number(about.fileSize) > GIF_LIMIT) return 'none'
+  const data = $.NSData.dataWithContentsOfFile(path)
+  if (data.isNil() || Number(data.length) < 6) return 'none'
+  const head = $.NSString.alloc.initWithDataEncoding(data.subdataWithRange($.NSMakeRange(0, 6)), $.NSASCIIStringEncoding)
+  if (head.isNil() || !/^GIF8[79]a$/.test(head.js)) return 'none'
+  const rep = $.NSBitmapImageRep.imageRepWithData(data)
+  return rep.isNil() ? 'none' : keepImage(folder, rep, data)
+}
+
 function keep (folder) {
   files.createDirectoryAtPathWithIntermediateDirectoriesAttributesError(folder, true, $(), null)
   const board = $.NSPasteboard.generalPasteboard
   const types = ObjC.deepUnwrap(board.types) || []
-  if (types.some(type => type === 'org.nspasteboard.ConcealedType' || type === 'org.nspasteboard.TransientType' || type === 'public.file-url')) return 'skip'
+  if (types.some(type => type === 'org.nspasteboard.ConcealedType' || type === 'org.nspasteboard.TransientType')) return 'skip'
+  // Files copied are not kept, but one GIF is: a picture of it would not move.
+  if (types.includes('public.file-url')) {
+    const gif = gifFile(board)
+    return gif && keepGif(folder, gif) === 'image' ? 'image' : 'skip'
+  }
   const text = board.stringForType('public.utf8-plain-text')
   if (!text.isNil() && text.js.trim()) return keepText(folder, text.js)
   const image = $.NSImage.alloc.initWithPasteboard(board)
@@ -170,11 +207,19 @@ function keep (folder) {
  */
 function keepClipboardImage (folder) {
   files.createDirectoryAtPathWithIntermediateDirectoriesAttributesError(folder, true, $(), null)
+  const moving = keepClipboardGif(folder)
+  if (moving !== 'none') return moving
   const image = $.NSImage.alloc.initWithPasteboard($.NSPasteboard.generalPasteboard)
   if (image.isNil()) return 'none'
   const rep = $.NSBitmapImageRep.imageRepWithData(image.TIFFRepresentation)
   if (rep.isNil() || keepImage(folder, rep) !== 'image') return 'none'
   return `kept ${load(folder).images[0].id}`
+}
+
+/** The GIF file the clipboard holds, kept as keepClipboardImage keeps an image: its number, or `none`. */
+function keepClipboardGif (folder) {
+  const gif = gifFile($.NSPasteboard.generalPasteboard)
+  return gif && keepGif(folder, gif) === 'image' ? `kept ${load(folder).images[0].id}` : 'none'
 }
 
 /** The clipboard's change count: it moves each time something is copied. */
@@ -202,7 +247,7 @@ function follow (folder) {
 
 /**
  * An image file on the clipboard as PNG and TIFF, with the type password managers and clipboard histories
- * agree means "do not keep this" (nspasteboard.org): keep passes over it.
+ * agree means "do not keep this" (nspasteboard.org): keep passes over it. A GIF goes with its file too.
  */
 function put (file) {
   const data = $.NSData.dataWithContentsOfFile(file)
@@ -213,6 +258,7 @@ function put (file) {
   board.clearContents
   board.setDataForType(rep.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $()), 'public.png')
   board.setDataForType(rep.TIFFRepresentation, 'public.tiff')
+  if (file.toLowerCase().endsWith('.gif')) board.setStringForType($.NSURL.fileURLWithPath(file).absoluteString, 'public.file-url')
   board.setDataForType($.NSData.data, 'org.nspasteboard.TransientType')
   return 'set'
 }
@@ -241,8 +287,9 @@ function run (argv) {
   if (command === 'keep' && folder) return holding(folder, () => keepNoted(folder))
   if (command === 'follow' && folder) return holding(folder, () => follow(folder))
   if (command === 'keep-image' && folder) return holding(folder, () => keepClipboardImage(folder))
+  if (command === 'keep-gif' && folder) return holding(folder, () => keepClipboardGif(folder))
   if (command === 'put' && folder) return put(folder) // put's argument is the image file, not a folder
   if (command === 'clear' && folder && (kind === 'texts' || kind === 'images')) return holding(folder, () => clear(folder, kind))
   if (command === 'forget' && folder && (kind === 'texts' || kind === 'images') && /^\d+$/.test(id || '')) return holding(folder, () => forget(folder, kind, Number(id)))
-  return 'usage: clipboard.js keep DIR | keep-image DIR | follow DIR | put FILE | clear DIR texts|images | forget DIR texts|images ID'
+  return 'usage: clipboard.js keep DIR | keep-image DIR | keep-gif DIR | follow DIR | put FILE | clear DIR texts|images | forget DIR texts|images ID'
 }

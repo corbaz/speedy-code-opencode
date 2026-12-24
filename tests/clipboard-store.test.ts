@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs"
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -30,6 +30,78 @@ function halves(width: number, height: number, left: number[], right: number[]) 
   for (let y = 0; y < height; y++)
     for (let x = 0; x < width; x++) pixels.set(x < width / 2 ? left : right, (y * width + x) * 3)
   return pixels
+}
+
+/** A GIF of a frame per color, the whole picture of it: each pixel after a clear code, so no table ever grows. */
+function gif(width: number, height: number, frames: number[][]): Uint8Array {
+  const word = (value: number) => [value & 255, value >> 8]
+  const colors = [...frames, ...Array(4 - frames.length).fill([0, 0, 0])].flat()
+  const picture = (index: number) => {
+    const codes = Array(width * height).fill([4, index]).flat().concat(5)
+    const bytes: number[] = []
+    codes.forEach((code: number, at: number) => {
+      for (let bit = 0; bit < 3; bit++) {
+        const place = at * 3 + bit
+        bytes[place >> 3] = (bytes[place >> 3] ?? 0) | (((code >> bit) & 1) << (place & 7))
+      }
+    })
+    return [0x21, 0xf9, 4, 4, ...word(20), 0, 0, 0x2c, ...word(0), ...word(0), ...word(width), ...word(height), 0, 2, bytes.length, ...bytes, 0]
+  }
+  return new Uint8Array([...new TextEncoder().encode("GIF89a"), ...word(width), ...word(height), 0x91, 0, 0, ...colors, ...frames.flatMap((_, index) => picture(index)), 0x3b])
+}
+
+/** What clipboard.py is run with to have a clipboard of its own: a window station apart, never the person's. */
+const OWN_CLIPBOARD = `
+import ctypes, io, contextlib, os, struct, sys
+from ctypes import wintypes
+sys.path.insert(0, sys.argv[1])
+import clipboard
+folder, files = sys.argv[2], sys.argv[3]
+user32 = ctypes.WinDLL('user32', use_last_error=True)
+kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
+user32.CreateWindowStationW.restype = ctypes.c_void_p
+user32.CreateWindowStationW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p]
+user32.SetProcessWindowStation.argtypes = [ctypes.c_void_p]
+user32.SetClipboardData.argtypes = [wintypes.UINT, ctypes.c_void_p]
+kernel32.GlobalAlloc.restype = kernel32.GlobalLock.restype = ctypes.c_void_p
+kernel32.GlobalAlloc.argtypes = [wintypes.UINT, ctypes.c_size_t]
+kernel32.GlobalLock.argtypes = kernel32.GlobalUnlock.argtypes = [ctypes.c_void_p]
+station = user32.CreateWindowStationW(None, 0, 0x37F, None)
+if not station or not user32.SetProcessWindowStation(station):
+    sys.exit('no window station of its own')
+def put(**kinds):
+    user32.OpenClipboard(None)
+    user32.EmptyClipboard()
+    for name, data in kinds.items():
+        kind = {'files': 15, 'dib': 8}.get(name) or user32.RegisterClipboardFormatW(name)
+        if name == 'files':
+            data = struct.pack('<IiiII', 20, 0, 0, 0, 1) + chr(0).join(os.path.join(files, one) for one in data).encode('utf-16-le') + bytes(4)
+        handle = kernel32.GlobalAlloc(2, len(data))
+        ctypes.memmove(kernel32.GlobalLock(handle), data, len(data))
+        kernel32.GlobalUnlock(handle)
+        user32.SetClipboardData(kind, handle)
+    user32.CloseClipboard()
+dib = struct.pack('<IiiHHIIiiII', 40, 1, 1, 1, 24, 0, 4, 0, 0, 0, 0) + bytes([1, 2, 3, 0])
+board = clipboard.Windows()
+def watched():
+    found = board.read()
+    clipboard.keep(folder, found)
+    return found[0]
+def pressed(command):
+    sys.argv = ['clipboard.py', command, folder]
+    said = io.StringIO()
+    with contextlib.redirect_stdout(said):
+        clipboard.main()
+    return said.getvalue().strip()
+`
+
+/** Runs `code` after OWN_CLIPBOARD, on a folder of copies and one of files: what it prints, by lines. */
+async function onOwnClipboard(folder: string, files: string, code: string): Promise<string[]> {
+  const child = Bun.spawn([python ?? "python", "-c", OWN_CLIPBOARD + code, join(import.meta.dir, "..", "engine"), folder, files], { stdout: "pipe", stderr: "pipe" })
+  const [out, failed] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text()])
+  await child.exited
+  expect(failed).toBe("")
+  return out.trim().split(/\r?\n/)
 }
 
 describe.skipIf(!python)("the clipboard's history", () => {
@@ -148,6 +220,119 @@ describe.skipIf(!python)("the clipboard's history", () => {
       expect(history(folder).images.map((one) => one.file)).toEqual(["images/1.png", "images/2.png"])
     } finally {
       rmSync(folder, { recursive: true, force: true })
+    }
+  }, 60000)
+  test.skipIf(process.platform !== "win32")("a GIF copied as a file is kept as it is, moving, once; other files are not", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "speedy-clipboard-"))
+    const files = mkdtempSync(join(tmpdir(), "speedy-files-"))
+    try {
+      const moving = gif(8, 4, [[255, 0, 0], [0, 0, 255]])
+      writeFileSync(join(files, "salud\u00f3 1.GIF"), moving)
+      writeFileSync(join(files, "otro.gif"), gif(2, 2, [[0, 255, 0], [0, 0, 0]]))
+      writeFileSync(join(files, "roto.gif"), "not a picture")
+      writeFileSync(join(files, "foto.png"), "not looked at")
+      const said = await onOwnClipboard(folder, files, `
+for names in (['salud\\u00f3 1.GIF'], ['otro.gif'], ['salud\\u00f3 1.GIF'], ['salud\\u00f3 1.GIF', 'otro.gif'], ['foto.png'], ['roto.gif'], ['no-esta.gif']):
+    put(files=names)
+    print(watched())
+# Beside a picture of it (a program that copies both), the file is the one that moves; marked, it is not kept.
+put(files=['otro.gif'], dib=dib)
+print(watched())
+put(files=['foto.png'], dib=dib)
+print(watched())
+# A GIF that cannot be read leaves the picture copied beside it, as before.
+put(files=['roto.gif'], dib=dib)
+print(watched())
+put(files=['salud\\u00f3 1.GIF'], ExcludeClipboardContentFromMonitorProcessing=bytes(4))
+print(watched())
+clipboard.GIF_LIMIT = 10
+put(files=['salud\\u00f3 1.GIF'])
+print(watched())
+`)
+      expect(said).toEqual(["gif", "gif", "gif", "skip", "skip", "gif", "gif", "gif", "image", "gif", "skip", "gif"])
+      const { images } = history(folder)
+      expect(images.map((one) => one.file)).toEqual(["images/3.png", "images/2.gif", "images/1.gif"])
+      expect(readdirSync(join(folder, "images")).sort()).toEqual(["1.gif", "2.gif", "3.png"])
+      expect(readFileSync(join(folder, "images", "1.gif")).equals(moving)).toBe(true)
+      // Its thumb is the first frame's.
+      expect(images[2]).toMatchObject({ width: 8, height: 4, thumb: { width: 32, height: 16 } })
+      expect(new Set(images[2]?.thumb.pixels)).toEqual(new Set(["ff0000"]))
+      // What was not kept is said in the log, by its reason alone.
+      const log = readFileSync(join(folder, "watch.log"), "utf8")
+      expect(log.match(/not kept: a GIF that could not be read, or over 32 MB/g)?.length).toBe(3)
+      expect(log).not.toContain("salud")
+    } finally {
+      rmSync(folder, { recursive: true, force: true })
+      rmSync(files, { recursive: true, force: true })
+    }
+  }, 60000)
+  test.skipIf(process.platform !== "win32")("a button keeps the GIF file the clipboard holds, however it is marked, and says its number", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "speedy-clipboard-"))
+    const files = mkdtempSync(join(tmpdir(), "speedy-files-"))
+    try {
+      writeFileSync(join(files, "a.gif"), gif(8, 4, [[255, 0, 0], [0, 0, 255]]))
+      writeFileSync(join(files, "roto.gif"), "not a picture")
+      const said = await onOwnClipboard(folder, files, `
+put(files=['a.gif'], dib=dib, ExcludeClipboardContentFromMonitorProcessing=bytes(4))
+print(pressed('keep-gif'), pressed('keep-image'), sep='|')
+put(dib=dib)
+print(pressed('keep-gif'), pressed('keep-image'), sep='|')
+put(files=['roto.gif'], dib=dib)
+print(pressed('keep-gif'), pressed('keep-image'), sep='|')
+put(files=['a.gif', 'roto.gif'])
+print(pressed('keep-gif'), pressed('keep-image'), sep='|')
+`)
+      expect(said).toEqual(["kept 1|kept 1", "none|kept 2", "none|kept 2", "none|none"])
+      expect(history(folder).images.map((one) => one.file)).toEqual(["images/2.png", "images/1.gif"])
+    } finally {
+      rmSync(folder, { recursive: true, force: true })
+      rmSync(files, { recursive: true, force: true })
+    }
+  }, 60000)
+  // On macOS clipboard.js keeps it: run on a pasteboard of its own name, never the person's.
+  test.skipIf(process.platform !== "darwin")("on a Mac a GIF copied in Finder is kept as it is, moving; other files are not", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "speedy-clipboard-"))
+    const files = mkdtempSync(join(tmpdir(), "speedy-files-"))
+    const board = `speedy-test-${process.pid}`
+    const engine = join(files, "clipboard.js")
+    const own = readFileSync(join(import.meta.dir, "..", "engine", "clipboard.js"), "utf8")
+    writeFileSync(engine, own.replaceAll("$.NSPasteboard.generalPasteboard", `$.NSPasteboard.pasteboardWithName('${board}')`))
+    const copier = join(files, "copy.js")
+    writeFileSync(copier, `ObjC.import('AppKit')
+function run (paths) {
+  const board = $.NSPasteboard.pasteboardWithName('${board}')
+  board.clearContents
+  if (paths.length === 0) board.releaseGlobally
+  else board.writeObjects($(paths.map(path => $.NSURL.fileURLWithPath(path))))
+}`)
+    const script = async (...args: string[]) => {
+      const child = Bun.spawn(["osascript", "-l", "JavaScript", ...args], { stdout: "pipe", stderr: "pipe" })
+      const out = (await new Response(child.stdout).text()).trim()
+      await child.exited
+      return out
+    }
+    const copied = (...names: string[]) => script(copier, ...names.map((name) => join(files, name)))
+    try {
+      const moving = gif(8, 4, [[255, 0, 0], [0, 0, 255]])
+      writeFileSync(join(files, "salud\u00f3 1.GIF"), moving)
+      writeFileSync(join(files, "roto.gif"), "not a picture")
+      writeFileSync(join(files, "foto.png"), "not looked at")
+      const said: string[] = []
+      for (const names of [["salud\u00f3 1.GIF"], ["salud\u00f3 1.GIF", "roto.gif"], ["foto.png"], ["roto.gif"]]) {
+        await copied(...names)
+        said.push(`${await script(engine, "keep", folder)} ${await script(engine, "keep-gif", folder)}`)
+      }
+      expect(said).toEqual(["image kept 1", "skip none", "skip none", "skip none"])
+      expect(history(folder).images).toMatchObject([{ file: "images/1.gif", width: 8, height: 4 }])
+      expect(readFileSync(join(folder, "images", "1.gif")).equals(moving)).toBe(true)
+      // Put back on the clipboard it is not kept twice, and a button still finds the GIF there.
+      expect(await script(engine, "put", join(folder, "images", "1.gif"))).toBe("set")
+      expect(await script(engine, "keep", folder)).toBe("skip")
+      expect(await script(engine, "keep-image", folder)).toBe("kept 1")
+    } finally {
+      await script(copier)
+      rmSync(folder, { recursive: true, force: true })
+      rmSync(files, { recursive: true, force: true })
     }
   }, 60000)
   // A holder as another program's watcher: it takes the lock, writes watch.owner as told, and goes when
