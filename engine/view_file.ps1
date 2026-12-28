@@ -638,8 +638,11 @@ function Show-Wait([string]$text) {
   $label.TextAlign = 'MiddleCenter'
   $label.Text = $text
   $wait.Controls.Add($label)
-  $wait.Show()
-  $wait.Refresh()
+  # Not over what the person is at in another terminal.
+  if (-not (Test-PopupAway)) {
+    $wait.Show()
+    $wait.Refresh()
+  }
   $wait
 }
 
@@ -2390,7 +2393,7 @@ try {
     . {
       $uri = New-Object System.Uri($path)
       $barHeight = 40
-      $media = [pscustomobject]@{ Ready = $false; Playing = $true; Seconds = 0.0; Asked = 'play'; Speed = 1.0 }
+      $media = [pscustomobject]@{ Ready = $false; Playing = $true; Seconds = 0.0; Asked = 'play'; Speed = 1.0; Resumes = $false }
       $panel = New-Object System.Windows.Forms.Panel
       $panel.BackColor = $black
       $panel.Dock = 'Fill'
@@ -2595,16 +2598,26 @@ try {
       }
     }
     Set-Speed 1.0
-    # Plays or pauses, and says which, so the mod's own play marks follow the popup's.
-    function Set-Playing([bool]$on) {
+    # Plays or pauses, and says which, so the mod's own play marks follow the popup's; `back`, when it plays
+    # again because the person is back, not because they pressed play.
+    function Set-Playing([bool]$on, [bool]$isBack = $false) {
       $media = $mediaParts.Media
       if ($media.Playing -eq $on) { return }
       # Windows' player goes back to its own speed when it starts again: the one chosen is set anew.
       if ($on) { $player.Play(); $player.SpeedRatio = $media.Speed } else { $player.Pause() }
       $media.Playing = $on
       $mediaParts.Play.Text = [string][char]$(if ($on) { 0xE769 } else { 0xE768 })
-      try { Say $(if ($on) { 'media playing' } else { 'media paused' }) } catch { }
+      try { Say $(if ($on -and $isBack) { 'media back' } elseif ($on) { 'media playing' } else { 'media paused' }) } catch { }
     }
+    # What the player has starts to sound, unless it was left paused.
+    function Start-Player {
+      $isOn = $mediaParts.Media.Playing
+      if ($isOn) { $player.Play(); $player.SpeedRatio = $mediaParts.Media.Speed } else { $player.Pause() }
+      $mediaParts.Play.Text = [string][char]$(if ($isOn) { 0xE769 } else { 0xE768 })
+    }
+    # It waits while the person is in another terminal, and goes on when they are back.
+    $popupWatch.OnHide = { if ($mediaParts.Media.Playing) { $mediaParts.Media.Resumes = $true; Set-Playing $false } }
+    $popupWatch.OnShow = { if ($mediaParts.Media.Resumes) { $mediaParts.Media.Resumes = $false; Set-Playing $true $true } }
     function Switch-Playing { Set-Playing (-not $mediaParts.Media.Playing) }
     $player.Add_MediaOpened({
       $media = $mediaParts.Media
@@ -2650,10 +2663,7 @@ try {
       $mediaParts.Message.Visible = $false
       $mediaParts.Stage.Visible = $true
       $player.Source = New-Object System.Uri($remade.File)
-      $mediaParts.Media.Playing = $true
-      $mediaParts.Play.Text = [string][char]0xE769
-      $player.Play()
-      $player.SpeedRatio = $mediaParts.Media.Speed
+      Start-Player
       Set-Converted
     })
     $player.Add_MediaFailed({
@@ -2697,7 +2707,12 @@ try {
       } catch { }
     })
     if ($kind -eq 'audio') { $player.Source = New-Object System.Uri($path) }
-    $player.Play()
+    # Paused when the person is elsewhere (Test-PopupAway), or when what they were not there for is shown them later
+    # (SPEEDY_CONTROL says `pause` from the start): seen when they come, and heard when they press play.
+    $firstWord = Read-PopupWord $env:SPEEDY_CONTROL
+    if ($firstWord -eq 'pause') { $mediaParts.Media.Asked = 'pause' }
+    if ($firstWord -eq 'pause' -or (Test-PopupAway)) { $mediaParts.Media.Playing = $false }
+    Start-Player
   } else {
     $bytes = Read-Bytes $path
     $text = $null
@@ -2961,7 +2976,7 @@ function Add-SwitchLabel([string]$view) {
 }
 if ($viewNames.Count -gt 1) { foreach ($view in $viewNames) { Add-SwitchLabel $view } }
 
-$form = New-Object System.Windows.Forms.Form
+$form = New-PopupForm
 $form.FormBorderStyle = 'None'
 $form.StartPosition = 'Manual'
 Set-PopupOwner $form
@@ -3370,7 +3385,8 @@ function Open-Sound([string]$file) {
   $player.Source = New-Object System.Uri($file)
   $title.Text = ' ' + [IO.Path]::GetFileName($file) + ' '
   Set-TopLine
-  Set-Playing $true
+  # Ready while the person is in another terminal, it waits for them, paused.
+  if ($popupWatch.Hidden) { Start-Player; try { Say 'media paused' } catch { } } else { Set-Playing $true }
 }
 
 # Another of the file's kind in its folder, `step` away (-1 the one before, 1 the one after, round past the
@@ -3550,11 +3566,12 @@ $timer.Add_Tick({
   }
 })
 $form.Add_Shown({
-  $form.Activate()
+  Enter-Popup $form
   # Text starts at its top, with the caret out of sight and the wheel on it.
   foreach ($view in $views.Values) { if ($view -is [System.Windows.Forms.RichTextBox]) { $view.SelectionStart = 0; $view.ScrollToCaret() } }
   if ($player) { [void]$form.Focus() } else { [void](Get-FocusTarget $state.View).Focus() }
   Say 'shown'
+  if ($player -and -not $mediaParts.Media.Playing) { Say 'media paused' }
   # The PDF's pages in view, drawn at once.
   if ($pdf) { try { Update-PdfPages -All } catch { } }
   $timer.Start()

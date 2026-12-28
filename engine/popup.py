@@ -5,6 +5,7 @@ frame is drawn in the page (popup.css), so every popup has the one the Windows p
 """
 import html
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -202,31 +203,136 @@ def belongs_in_front():
         return True
 
 
+def read_word(path):
+    """What a small file says, '' when there is none."""
+    try:
+        with open(path, encoding='utf-8') as file:
+            return file.read().strip()
+    except (OSError, ValueError):
+        return ''
+
+
+def write_word(path, word):
+    try:
+        with open(path, 'w', encoding='utf-8') as file:
+            file.write(word)
+    except OSError:
+        pass
+
+
+def is_away():
+    """Whether a popup made now is for a person who is elsewhere: its session's file (SPEEDY_HERE) says `away`,
+    none of its popups is the one in front (`.front`), and what is in front is a terminal. One that comes by
+    itself, an answer read (SPEEDY_CAME), is so in any other program too."""
+    here = os.environ.get('SPEEDY_HERE', '')
+    if not here or read_word(here) != 'away' or read_word(here + '.front'):
+        return False
+    if os.environ.get('SPEEDY_CAME'):
+        return True
+    try:
+        app = terminal_app()
+        return front_place(screen_windows(), app.processIdentifier() if app is not None else 0, os.getpid(), False) in ('terminal', 'other')
+    except Exception:
+        return False
+
+
+class Watch:
+    """Whether the person is in the popup's terminal (owner.ps1 tells the whole of it: Step-PopupWatch). The tabs
+    of a terminal are one program, so its session says whether its own has the focus: `here` or `away`. While it
+    says `away` with a terminal in front, its popups are out of sight; any other program in front leaves it as it
+    was. Another tab or terminal is seen at the second look; a terminal just come back in front is given eight,
+    as the word that the person is in this session is on its way."""
+
+    def __init__(self, hidden=False):
+        self.hidden = hidden
+        self.count = 0
+        self.arrived = False
+        self.place = self.front = ''
+
+    def step(self, said, front, place):
+        """One look: what the session says, the process of its popup in front, and whose window is in front:
+        `own`, `terminal`, `other` (another terminal's) or '' (no terminal's)."""
+        if (place == 'terminal' and self.place != 'terminal') or (self.front and not front):
+            self.arrived = True
+        self.place, self.front = place, front
+        if said != 'away' or front:
+            self.count = 0
+            if said != 'away':
+                self.arrived = False
+            self.hidden = False
+        elif place not in ('terminal', 'other'):
+            self.count = 0
+        else:
+            self.count += 1
+            if self.count >= (8 if self.arrived else 2):
+                self.hidden = True
+        return self.hidden
+
+
+# The programs whose windows are terminals, as macOS names them.
+TERMINALS = {'terminal', 'iterm2', 'iterm', 'ghostty', 'wezterm', 'wezterm-gui', 'alacritty', 'kitty', 'hyper', 'tabby', 'warp', 'rio'}
+
+
+def front_place(windows, terminal_pid, own_pid, is_own):
+    """Whose window is in front, as Watch.step takes it. A popup floats above the windows `windows` tells of, so
+    `is_own` says whether this one has the keys; another session's popup is its terminal's."""
+    owner = front_owner(windows)
+    if is_own or owner == own_pid:
+        return 'own'
+    if owner and owner == terminal_pid:
+        return 'terminal'
+    names = {str(info.get('kCGWindowOwnerName') or '').lower() for info in windows if info.get('kCGWindowOwnerPID') == owner}
+    return 'other' if owner and names & TERMINALS else ''
+
+
+# Told as the popups go out of sight for the person being elsewhere (True), and as they are back (False).
+on_away = []
+
 _watching = []
 # How often the screen is looked at, in seconds: an app's window minimized is told to no one.
 LOOK_EVERY = 0.1
 
 
+def clear_stale_files(folder):
+    """The files the sessions left beside this one's, of sounds and terminals long gone (a program that was
+    killed removes none): the ones with a name of the mod's own, a week old."""
+    before = time.time() - 7 * 24 * 3600
+    for name in os.listdir(folder):
+        if not re.fullmatch(r'(here|popup|clip|control|listen)-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\.txt(\.front)?', name):
+            continue
+        path = os.path.join(folder, name)
+        try:
+            if os.path.getmtime(path) < before:
+                os.remove(path)
+        except OSError:
+            continue
+
+
 def follow_terminal():
     """The popup goes with its terminal: hidden while another program's window is in front or while the
     terminal is minimized, hidden or on another space; back as soon as its window is in front again. It stands
-    above the terminal, never above the others. The screen is looked at ten times a second, away from the main
+    above the terminal, never above the others. It goes with its session too: hidden while the person is in
+    another tab or terminal (Watch). The screen is looked at ten times a second, away from the main
     thread; only showing and hiding go to it."""
     app = terminal_app()
-    if app is None or _watching:
+    here = os.environ.get('SPEEDY_HERE', '')
+    if (app is None and not here) or _watching:
         return
     try:
+        import AppKit
         from PyObjCTools import AppHelper
         from webview.platforms.cocoa import BrowserView
     except ImportError:
         return
     _watching.append(True)
-    terminal_pid, own_pid = app.processIdentifier(), os.getpid()
+    terminal_pid, own_pid = app.processIdentifier() if app is not None else 0, os.getpid()
+    looked = Watch(hidden=bool(_veiled))
     hidden = []
 
     def apply(shown):
         windows = [view.window for view in list(BrowserView.instances.values())]
         if shown:
+            unveil(windows)
             for window in hidden:
                 if window in windows:
                     window.orderFrontRegardless()
@@ -238,12 +344,43 @@ def follow_terminal():
                 window.setAnimationBehavior_(2)
                 window.orderOut_(None)
                 hidden.append(window)
+        unveil(windows)
+
+    def is_wanted():
+        """Whether the popups show now; the one of this process in front is told beside the session's file."""
+        windows = screen_windows()
+        wanted = app is None or popups_wanted(windows, terminal_pid, own_pid)
+        if not here:
+            return wanted
+        place = front_place(windows, terminal_pid, own_pid, bool(AppKit.NSApp.isActive()))
+        front, own = read_word(here + '.front'), str(own_pid)
+        if place == 'own' and front != own:
+            write_word(here + '.front', own)
+            front = own
+        elif place != 'own' and front == own:
+            write_word(here + '.front', '')
+            front = ''
+        before = looked.hidden
+        looked.step(read_word(here), front, place)
+        if looked.hidden != before:
+            for tell in on_away:
+                tell(looked.hidden)
+        return wanted and not looked.hidden
 
     def watch():
+        if here:
+            try:
+                clear_stale_files(os.path.dirname(here))
+            except OSError:
+                pass
         shown = True
+        # Opened with the person here, gone before it was up: what it plays waits too.
+        if looked.hidden:
+            for tell in on_away:
+                tell(True)
         while True:
             try:
-                wanted = popups_wanted(screen_windows(), terminal_pid, own_pid)
+                wanted = is_wanted()
             except Exception:
                 wanted = True
             if wanted != shown:
@@ -264,7 +401,7 @@ def front():
         from webview.platforms.cocoa import BrowserView
     except ImportError:
         return
-    if not belongs_in_front():
+    if not belongs_in_front() or is_away():
         return
 
     def attempt():
@@ -338,6 +475,27 @@ def square(window):
         native.setFrame_display_(frame, True)
     except Exception:
         pass
+
+
+# The windows of a popup opened while the person is elsewhere: clear until they are out of sight, so that nothing
+# of them flashes over what the person is at.
+_veiled = []
+
+
+def veil(window):
+    try:
+        from webview.platforms.cocoa import BrowserView
+        BrowserView.instances[window.uid].window.setAlphaValue_(0)
+        _veiled.append(window.uid)
+    except Exception:
+        pass
+
+
+def unveil(windows):
+    if _veiled:
+        for window in windows:
+            window.setAlphaValue_(1)
+        _veiled.clear()
 
 
 def no_dock_icon():
@@ -449,6 +607,8 @@ def open_window(webview, title, name, api, width, height, screen=None, url=None,
     # The application's loop, stopped, would wait for one more event: the popup ends at once instead.
     window.events.closed += api.close
     window.events.before_show += lambda: square(window)
+    if not hidden and is_away():
+        window.events.before_show += lambda: veil(window)
     # It goes with the terminal it was opened from: above it, hidden while another program is in front.
     window.events.shown += follow_terminal
     webview.start()

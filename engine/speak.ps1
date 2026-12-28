@@ -116,7 +116,9 @@ try {
   # Two players: the next part opens in one while the other plays, so parts follow with no gap.
   $players = @((New-Object System.Windows.Media.MediaPlayer), (New-Object System.Windows.Media.MediaPlayer))
   $opened = -1
+  # Told to wait from the start: what ended while the person was elsewhere sounds when they press play.
   $isPaused = $false
+  if ($control) { try { $isPaused = ([IO.File]::ReadAllText($control)).Trim() -eq 'pause' } catch { } }
   $isTold = $false
   for ($i = 0; $i -lt $parts.Count; $i++) {
     $audio = $audios[$i]

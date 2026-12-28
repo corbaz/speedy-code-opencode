@@ -145,6 +145,8 @@
 
   // `paged`: the name of the view of pages (a PDF's, a document's, a presentation's slides), when there is one.
   let api, doc, shown = '', paged = '', picked = false, pdfText = null, tables = null, media = null
+  // Whether the person is in another terminal, as the popup is told.
+  let isAway = false
   // Each view's element, its bar's parts and its zoom, by the view's name.
   const parts = {}
   const labels = {}
@@ -383,15 +385,19 @@
     }
     box.append(stage, controls)
     // It plays as it opens, as on Windows: `playing` is what the popup means, said to the mod when it changes.
-    media = { player, playing: true, video: view.video }
+    // `doc.paused`: the person is elsewhere, or was when it was made. It waits for them to press play.
+    media = { player, playing: !doc.paused && !isAway, held: Boolean(doc.paused), resumes: isAway && !doc.paused, video: view.video }
     const mark = () => { play.innerHTML = icon(media.playing ? 'pause' : 'play', 16) }
-    media.set = on => {
+    // `isBack`: it plays again as the person is back, not as they pressed play.
+    media.set = (on, isBack = false) => {
       if (media.playing === on) return
       media.playing = on
+      media.held = !on
       if (on) player.play().catch(() => {}); else player.pause()
       mark()
-      api.media(on ? 'playing' : 'paused')
+      api.media(on ? (isBack ? 'back' : 'playing') : 'paused')
     }
+    mark()
     play.addEventListener('click', () => media.set(!media.playing))
     player.addEventListener('timeupdate', () => {
       if (!seek.classList.contains('dragging') && player.duration) seek.set(player.currentTime / player.duration)
@@ -440,9 +446,9 @@
           setTopLine()
         }
         player.src = `${base}/played`
-        media.playing = true
+        media.playing = !media.held
         mark()
-        player.play().catch(() => { media.playing = false; mark(); api.media('paused') })
+        if (media.playing) player.play().catch(() => { media.playing = false; mark(); api.media('paused') })
       }, () => refuse(''))
     })
     // Another of the folder's, in place of this one (the popup now serves it as `/file`), from its start, playing.
@@ -459,12 +465,13 @@
         summary.title = ''
       }
       player.src = `${base}/file?${Date.now()}`
-      media.playing = false
-      media.set(true)
+      // Ready while the person is in another terminal, it waits for them, paused.
+      media.playing = isAway
+      media.set(!isAway)
     }
     player.src = `${base}/file`
     // macOS may hold a sound until the popup is pressed: it then stands paused, and the mod is told.
-    player.play().catch(() => { media.playing = false; mark(); api.media('paused') })
+    if (media.playing) player.play().catch(() => { media.playing = false; mark(); api.media('paused') })
     parts[view.name] = { box, focus: box }
     box.tabIndex = 0
     return box
@@ -817,6 +824,12 @@
       showView(!picked && shown === source.name && doc.open !== 'Original' ? 'Formateado' : shown)
     }
     if (said.control && media) media.set(said.control === 'play')
+    // The person went to another terminal, or is back: what sounds waits for them, and goes on.
+    if (said.away !== undefined) {
+      isAway = said.away
+      if (media && isAway && media.playing) { media.resumes = true; media.set(false) }
+      if (media && !isAway && media.resumes) { media.resumes = false; media.set(true, true) }
+    }
   }
 
   // ---- A presentation, played -----------------------------------------------------------------------------
@@ -944,6 +957,7 @@
     addEventListener('resize', () => { if (show) drawShow(); setTopLine(); if (paged && shown === paged && pdfPart().pdf.mode !== 'fixed') setPdfZoom(pdfFit(pdfPart().pdf.mode), pdfPart().pdf.mode) })
     showView(doc.open)
     api.shown()
+    if (media && !media.playing) api.media('paused')
   }
 
   if (window.pywebview && window.pywebview.api) start()

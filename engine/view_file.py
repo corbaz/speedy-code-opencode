@@ -12,7 +12,7 @@ what can be told about it. A minified file also gets its text laid out by pretty
 It says `shown` once it is up, then `.` every tenth of a second, so the mod wakes to end it; with no one
 reading, the write fails and it closes. Copiar says `copied <base64 of the UTF-8 text>` for a text and
 `attach <base64 of the path>` for a picture; a sound says `media playing`, `media paused` and `media ended`,
-and obeys SPEEDY_CONTROL, a file that says `pause` or `play`.
+and `media back` as it goes on by itself with the person back in its terminal (popup.py's Watch); it obeys SPEEDY_CONTROL, a file that says `pause` or `play`.
 A file of the explorer's (SPEEDY_HAS_INFO is 1) has Info at the left of the bottom line: it says `info` and the
 path of the file shown in Base64, for the mod to show what a file manager says of it over this popup.
 
@@ -539,17 +539,22 @@ class Popup:
         control = os.environ.get('SPEEDY_CONTROL')
         if not control or self._doc['kind'] not in ('audio', 'video'):
             return
-        asked = 'play'
+        asked = self._first
         while True:
             time.sleep(0.1)
-            try:
-                with open(control, encoding='utf-8') as file:
-                    now = file.read().strip()
-            except OSError:
-                continue
+            now = popup.read_word(control)
             if now in ('pause', 'play') and now != asked:
                 asked = now
                 self._news({'control': now})
+
+    def _start(self):
+        """How a sound or a video starts: paused when the person is elsewhere (popup.is_away), or when what they were
+        not there for is shown them later (SPEEDY_CONTROL says `pause` from the start). It waits, too, while they
+        are in another terminal, and goes on once they are back."""
+        self._first = 'pause' if popup.read_word(os.environ.get('SPEEDY_CONTROL', '')) == 'pause' else 'play'
+        if self._doc['kind'] in ('audio', 'video'):
+            self._doc['paused'] = self._first == 'pause' or popup.is_away()
+            popup.on_away.append(lambda away: self._news({'away': away}))
 
     def _dots(self):
         while True:
@@ -608,7 +613,7 @@ class Popup:
         return self._copy_picture(target)
 
     def media(self, state):
-        if state in ('playing', 'paused', 'ended'):
+        if state in ('playing', 'back', 'paused', 'ended'):
             popup.say('media ' + state)
         if state == 'ended':
             popup.give_back()
@@ -940,6 +945,7 @@ def main():
         return NO_READER
     shown._doc['area'] = [int(area_width), int(area_height)]
     shown._screen = screen
+    shown._start()
     popup.open_window(webview, os.path.basename(path), None, shown, shown._doc['width'], shown._doc['height'], screen, url=shown._serve())
     return 0
 

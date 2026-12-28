@@ -151,7 +151,7 @@ $popupWidth = [Math]::Max($width + $extraWidth, 2 * $contour + $title.PreferredW
 # The bottom line has room for the signature, and Info at its left.
 $popupWidth = [Math]::Max($popupWidth, 2 * $contour + (Get-PopupSignWidth) + $(if ($info) { $info.Width + 16 } else { 0 }))
 $popupHeight = $height + $extraHeight
-$form = New-Object System.Windows.Forms.Form
+$form = New-PopupForm
 $form.FormBorderStyle = 'None'
 $form.StartPosition = 'Manual'
 Set-PopupOwner $form
@@ -218,7 +218,7 @@ $form.Add_KeyDown({ if ($_.KeyCode -eq 'Escape') { $form.Close() } })
 $timer = New-Object System.Windows.Forms.Timer
 $timer.Interval = 100
 $timer.Add_Tick({ try { Say '.' } catch { $form.Close() } })
-$form.Add_Shown({ $form.Activate(); Say 'shown'; $timer.Start() })
+$form.Add_Shown({ Enter-Popup $form; Say 'shown'; $timer.Start() })
 
 try {
   [System.Windows.Forms.Application]::Run($form)

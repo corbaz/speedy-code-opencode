@@ -140,7 +140,8 @@ def main() -> int:
             return 0
 
         is_told = False
-        is_paused = False
+        # Told to wait from the start: what ended while the person was elsewhere sounds when they press play.
+        is_paused = asked(control) == "pause"
         for index, audio in enumerate(audios):
             # A part still being made: wait for it, as long as its maker runs.
             while not os.path.exists(audio):

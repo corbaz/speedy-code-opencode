@@ -119,7 +119,7 @@ if ($mode -eq 'info') {
   $height = 2 * ($contour + $line + $band) + $y + 14 + $buttonHeight + $gap
 }
 
-$form = New-Object System.Windows.Forms.Form
+$form = New-PopupForm
 $form.FormBorderStyle = 'None'
 $form.StartPosition = 'Manual'
 Set-PopupOwner $form
@@ -296,7 +296,7 @@ if ($mode -eq 'rename') {
   }
   $accept.Add_Click({ Try-Accept })
   $cancel.Add_Click({ Finish 'cancel' })
-  $form.Add_Shown({ $form.Activate(); [void]$nameBox.Focus(); $nameBox.SelectAll() })
+  $form.Add_Shown({ Enter-Popup $form; [void]$nameBox.Focus(); $nameBox.SelectAll() })
   $form.Add_KeyDown({ if ($_.KeyCode -eq 'Enter') { Try-Accept; $_.Handled = $true; $_.SuppressKeyPress = $true } })
 } elseif ($mode -eq 'mkdir') {
   # A folder of another machine is not looked into here ($isRemote).
@@ -327,7 +327,7 @@ if ($mode -eq 'rename') {
   }
   $accept.Add_Click({ Try-Create })
   $cancel.Add_Click({ Finish 'cancel' })
-  $form.Add_Shown({ $form.Activate(); [void]$nameBox.Focus(); $nameBox.SelectAll() })
+  $form.Add_Shown({ Enter-Popup $form; [void]$nameBox.Focus(); $nameBox.SelectAll() })
   $form.Add_KeyDown({ if ($_.KeyCode -eq 'Enter') { Try-Create; $_.Handled = $true; $_.SuppressKeyPress = $true } })
 } elseif ($mode -eq 'paste') {
   # Copiar or Mover first; the one chosen is then asked again, for sure, and only that answers. A press within
@@ -359,7 +359,7 @@ if ($mode -eq 'rename') {
   })
   $cancel.Add_Click({ Finish 'cancel' })
   if ($env:SPEEDY_ONLY -eq 'copy') { Choose 'copy'; $chosen.Since = [DateTime]::MinValue }
-  $form.Add_Shown({ $form.Activate(); [void]$cancel.Focus() })
+  $form.Add_Shown({ Enter-Popup $form; [void]$cancel.Focus() })
 } elseif ($mode -eq 'info') {
   # Each label dim at the left, its value at its right, on its lines. Copiar says `copy`: the mod puts it all
   # in the prompt and on the clipboard.
@@ -373,7 +373,7 @@ if ($mode -eq 'rename') {
   $cancel = New-Action 'Cerrar' $field $ink 1
   $accept.Add_Click({ Finish 'copy' })
   $cancel.Add_Click({ Finish 'cancel' })
-  $form.Add_Shown({ $form.Activate(); [void]$cancel.Focus() })
+  $form.Add_Shown({ Enter-Popup $form; [void]$cancel.Focus() })
 } else {
   [void](New-Text (T '\u00bfMandar a la papelera?') $gap $gap $ink $bold)
   $shown = if ($fileName.Length -gt 46) { $fileName.Substring(0, 45) + [char]0x2026 } else { $fileName }
@@ -384,7 +384,7 @@ if ($mode -eq 'rename') {
   $cancel = New-Action 'Cancelar' $field $ink 1
   $accept.Add_Click({ Finish 'delete' })
   $cancel.Add_Click({ Finish 'cancel' })
-  $form.Add_Shown({ $form.Activate(); [void]$cancel.Focus() })
+  $form.Add_Shown({ Enter-Popup $form; [void]$cancel.Focus() })
 }
 
 $close.Add_Click({ Finish 'cancel' })

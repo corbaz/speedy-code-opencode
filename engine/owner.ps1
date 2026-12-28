@@ -3,6 +3,9 @@
 # program in front covers it, and it goes and comes back with the terminal when that is minimized and
 # restored. It opens on the terminal's screen, and its bottom line says whose it is and the time.
 #
+# The tabs of a terminal share its window, and two terminals can both be in sight: so a popup also shows only
+# while the person is in its own session (see "Whether the person is in the popup's terminal").
+#
 # The window is the one of the console the mod runs in, the popup's parent: the popup lets go of its own
 # console and takes the parent's for a moment (AttachConsole), reads its window and lets go of it again, so
 # a Ctrl+C there never reaches the popup. In Windows Terminal that window is a pseudo one that the terminal's
@@ -14,7 +17,8 @@
 $terminalWindow = [IntPtr]::Zero
 try {
   $ownerAssembly = [AppDomain]::CurrentDomain.DefineDynamicAssembly((New-Object System.Reflection.AssemblyName('SpeedyOwnerNative')), [System.Reflection.Emit.AssemblyBuilderAccess]::Run)
-  $ownerType = $ownerAssembly.DefineDynamicModule('SpeedyOwnerNative').DefineType('SpeedyOwnerNative.Calls', [System.Reflection.TypeAttributes]'Public, Class')
+  $ownerModule = $ownerAssembly.DefineDynamicModule('SpeedyOwnerNative')
+  $ownerType = $ownerModule.DefineType('SpeedyOwnerNative.Calls', [System.Reflection.TypeAttributes]'Public, Class')
   $ownerCalls = @(
     @('FreeConsole', 'kernel32.dll', [bool], [Type[]]@()),
     @('AttachConsole', 'kernel32.dll', [bool], [Type[]]@([int])),
@@ -24,7 +28,11 @@ try {
     @('SetWindowLongPtrW', 'user32.dll', [IntPtr], [Type[]]@([IntPtr], [int], [IntPtr])),
     @('SetForegroundWindow', 'user32.dll', [bool], [Type[]]@([IntPtr])),
     @('AllowSetForegroundWindow', 'user32.dll', [bool], [Type[]]@([int])),
-    @('GetWindowThreadProcessId', 'user32.dll', [uint32], [Type[]]@([IntPtr], [uint32].MakeByRefType()))
+    @('GetWindowThreadProcessId', 'user32.dll', [uint32], [Type[]]@([IntPtr], [uint32].MakeByRefType())),
+    @('GetForegroundWindow', 'user32.dll', [IntPtr], [Type[]]@()),
+    @('GetClassNameW', 'user32.dll', [int], [Type[]]@([IntPtr], [System.Text.StringBuilder], [int])),
+    @('ShowWindow', 'user32.dll', [bool], [Type[]]@([IntPtr], [int])),
+    @('DwmSetWindowAttribute', 'dwmapi.dll', [int], [Type[]]@([IntPtr], [int], [int].MakeByRefType(), [int]))
   )
   foreach ($call in $ownerCalls) {
     $method = $ownerType.DefinePInvokeMethod($call[0], $call[1], [System.Reflection.MethodAttributes]'Public, Static, PinvokeImpl', [System.Reflection.CallingConventions]::Standard, $call[2], $call[3], [System.Runtime.InteropServices.CallingConvention]::Winapi, [System.Runtime.InteropServices.CharSet]::Unicode)
@@ -179,9 +187,172 @@ function Get-PopupArea {
   [System.Windows.Forms.Screen]::FromPoint([System.Windows.Forms.Cursor]::Position).WorkingArea
 }
 
+# Whether the person is in the popup's terminal. Its session keeps a small file ($env:SPEEDY_HERE) that says
+# `here` or `away`, as its terminal gets and loses the focus; a terminal that does not tell it leaves the file
+# out, and its popups are as before. The terminal loses the focus to its own popups too: the one in front
+# writes its process beside the file (`.front`), and takes it back once it is not.
+#
+# While the session says `away` and what is in front is a terminal (its own, on another tab; another one), its
+# popups are out of sight and their sound waits; they are back, and it goes on, as soon as the person is. Any
+# other program in front leaves them as they are: a sound goes on under a browser. One opened while the person
+# is in another terminal starts out of sight, takes nothing, and does not sound: it is there, paused, when they
+# come. One that comes by itself, an answer read ($env:SPEEDY_CAME), does so too while they are in any other program.
+function New-PopupWatch { @{ Hidden = $false; Count = 0; Arrived = $false; Place = ''; Front = ''; OnHide = $null; OnShow = $null; Timer = $null; Moved = @{} } }
+$popupWatch = New-PopupWatch
+
+# One look, ten times a second: what the session says, the process of its popup in front, and whose window is
+# in front: `own` (this popup), `terminal` (its terminal's), `other` (another terminal's) or '' (no terminal's).
+# Another tab or terminal is seen at the second look. A terminal just come back in front is given eight: the
+# word that the person is in this session, and not in another tab of it, is on its way.
+function Step-PopupWatch($watch, [string]$said, [string]$front, [string]$place) {
+  if (($place -eq 'terminal' -and $watch.Place -ne 'terminal') -or ($watch.Front -and -not $front)) { $watch.Arrived = $true }
+  $watch.Place = $place
+  $watch.Front = $front
+  if ($said -ne 'away' -or $front) {
+    $watch.Count = 0
+    if ($said -ne 'away') { $watch.Arrived = $false }
+    $watch.Hidden = $false
+    return
+  }
+  if ($place -notin @('terminal', 'other')) { $watch.Count = 0; return }
+  $watch.Count++
+  if ($watch.Count -ge $(if ($watch.Arrived) { 8 } else { 2 })) { $watch.Hidden = $true }
+}
+
+function Read-PopupWord([string]$file) {
+  if (-not $file) { return '' }
+  try { ([IO.File]::ReadAllText($file)).Trim() } catch { '' }
+}
+
+# Whether a popup made now is for a person who is elsewhere.
+function Test-PopupAway {
+  if (-not $env:SPEEDY_HERE -or (Read-PopupWord $env:SPEEDY_HERE) -ne 'away' -or (Read-PopupWord "$($env:SPEEDY_HERE).front")) { return $false }
+  if ($env:SPEEDY_CAME) { return $true }
+  try { (Get-PopupPlace) -in @('terminal', 'other') } catch { $false }
+}
+
+# The programs whose windows are terminals, by their process; the old console's, by its window's class.
+$terminalPrograms = @('WindowsTerminal', 'conhost', 'OpenConsole', 'alacritty', 'wezterm-gui', 'mintty', 'ghostty', 'kitty', 'rio', 'warp', 'Hyper', 'Tabby', 'ConEmu', 'ConEmu64', 'putty', 'MobaXterm', 'FluentTerminal.App')
+$popupRoots = @{}
+function Get-PopupPlace {
+  $front = $ownerNative::GetForegroundWindow()
+  if ($front -eq [IntPtr]::Zero) { return '' }
+  $id = [uint32]0
+  [void]$ownerNative::GetWindowThreadProcessId($front, [ref]$id)
+  if ([int]$id -eq $PID) { return 'own' }
+  # Another popup is its terminal's window's, as this one is.
+  $root = $ownerNative::GetAncestor($front, 3)
+  if ($terminalWindow -ne [IntPtr]::Zero -and $root -eq $terminalWindow) { return 'terminal' }
+  if (-not $popupRoots.ContainsKey($root)) {
+    $class = New-Object System.Text.StringBuilder 128
+    [void]$ownerNative::GetClassNameW($root, $class, 128)
+    [void]$ownerNative::GetWindowThreadProcessId($root, [ref]$id)
+    $program = try { (Get-Process -Id ([int]$id) -ErrorAction Stop).ProcessName } catch { '' }
+    $popupRoots[$root] = if ($class.ToString() -in @('ConsoleWindowClass', 'CASCADIA_HOSTING_WINDOW_CLASS') -or $program -in $terminalPrograms) { 'other' } else { '' }
+  }
+  $popupRoots[$root]
+}
+
+# This process's popups out of sight, or back, with no one's focus taken. A presentation is put off the screen:
+# hidden, it would end.
+function Hide-Popups {
+  foreach ($one in @([System.Windows.Forms.Application]::OpenForms)) {
+    if (-not $one.Visible) { continue }
+    $isOff = $popupWatch.Moved.ContainsKey($one)
+    if (-not $isOff) { $popupWatch.Moved[$one] = $one.Location }
+    if (-not $one.Modal) { [void]$ownerNative::ShowWindow($one.Handle, 0) }
+    elseif (-not $isOff) { $one.Location = New-Object System.Drawing.Point(-32000, -32000) }
+  }
+}
+function Show-Popups {
+  foreach ($one in @($popupWatch.Moved.Keys)) {
+    if ($one.IsDisposed) { continue }
+    if ($one.Modal) { $one.Location = $popupWatch.Moved[$one] } else { [void]$ownerNative::ShowWindow($one.Handle, 8) }
+  }
+  $popupWatch.Moved = @{}
+}
+
+function Update-PopupWatch {
+  $file = "$($env:SPEEDY_HERE).front"
+  $place = Get-PopupPlace
+  $front = Read-PopupWord $file
+  if ($place -eq 'own' -and $front -ne "$PID") { [IO.File]::WriteAllText($file, "$PID"); $front = "$PID" }
+  elseif ($place -ne 'own' -and $front -eq "$PID") { [IO.File]::WriteAllText($file, ''); $front = '' }
+  $before = $popupWatch.Hidden
+  Step-PopupWatch $popupWatch (Read-PopupWord $env:SPEEDY_HERE) $front $place
+  if ($popupWatch.Hidden) {
+    # At every look: a terminal minimized and back brings its popups with it.
+    Hide-Popups
+    if (-not $before -and $popupWatch.OnHide) { & $popupWatch.OnHide }
+  } elseif ($before) {
+    Show-Popups
+    if ($popupWatch.OnShow) { & $popupWatch.OnShow }
+  }
+}
+
+# The form a popup that comes by itself, or takes a while, is made on. One made while the person is elsewhere never takes the focus as it is shown
+# (Form.ShowWithoutActivation, which only a class made from Form can say).
+$quietForm = $null
+function New-PopupForm {
+  if (-not (Test-PopupAway)) { return New-Object System.Windows.Forms.Form }
+  try {
+    if (-not $script:quietForm) {
+      $type = $ownerModule.DefineType('SpeedyOwnerNative.QuietForm', [System.Reflection.TypeAttributes]'Public, Class', [System.Windows.Forms.Form])
+      $said = $type.DefineMethod('get_ShowWithoutActivation', [System.Reflection.MethodAttributes]'Family, Virtual, HideBySig, SpecialName', [bool], [Type[]]@())
+      $code = $said.GetILGenerator()
+      $code.Emit([System.Reflection.Emit.OpCodes]::Ldc_I4_1)
+      $code.Emit([System.Reflection.Emit.OpCodes]::Ret)
+      $script:quietForm = $type.CreateType()
+    }
+    [Activator]::CreateInstance($script:quietForm)
+  } catch { New-Object System.Windows.Forms.Form }
+}
+
+# A popup just shown takes the keys, but for one shown while the person is elsewhere.
+function Enter-Popup($form) {
+  if (-not $popupWatch.Hidden) { $form.Activate() }
+}
+
+# The look at the person's terminal, from the first form of this process on, while its session tells of it.
+function Start-PopupWatch($form) {
+  if (-not $env:SPEEDY_HERE -or -not $ownerNative) { return }
+  if ($form.GetType().Name -eq 'QuietForm') {
+    # Not painted until it is out of sight (DWMWA_CLOAK): the form's first show is only for its own sake.
+    $popupWatch.Hidden = $true
+    $form.Add_HandleCreated({ $on = 1; try { [void]$ownerNative::DwmSetWindowAttribute($this.Handle, 13, [ref]$on, 4) } catch { } })
+    $form.Add_Shown({
+      Hide-Popups
+      $off = 0
+      try { [void]$ownerNative::DwmSetWindowAttribute($this.Handle, 13, [ref]$off, 4) } catch { }
+      if ($popupWatch.OnHide) { & $popupWatch.OnHide }
+    })
+  }
+  if ($popupWatch.Timer) { return }
+  $popupWatch.Timer = New-Object System.Windows.Forms.Timer
+  $popupWatch.Timer.Interval = 100
+  $popupWatch.Timer.Add_Tick({
+    try { Update-PopupWatch } catch { }
+    if ($popupWatch.IsSwept) { return }
+    $popupWatch.IsSwept = $true
+    try { Clear-StaleFiles (Split-Path $env:SPEEDY_HERE) } catch { }
+  })
+  $popupWatch.Timer.Start()
+}
+
+# The files the sessions left beside this one's, of sounds and terminals long gone (a program that was killed
+# removes none): the ones with a name of the mod's own, a week old. Looked for once, with the popup already up.
+function Clear-StaleFiles([string]$folder) {
+  $before = [DateTime]::UtcNow.AddDays(-7)
+  foreach ($path in [IO.Directory]::GetFiles($folder, '*-*.txt*')) {
+    if ([IO.Path]::GetFileName($path) -notmatch '^(here|popup|clip|control|listen)-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\.txt(\.front)?$') { continue }
+    try { if ([IO.File]::GetLastWriteTimeUtc($path) -lt $before) { [IO.File]::Delete($path) } } catch { }
+  }
+}
+
 # A form owned by the terminal's window (GWLP_HWNDPARENT), now and whenever its handle is made again; with no
-# terminal found, above every window, as before.
+# terminal found, above every window, as before. It goes and comes with the person, too.
 function Set-PopupOwner($form) {
+  Start-PopupWatch $form
   if ($terminalWindow -eq [IntPtr]::Zero) { $form.TopMost = $true; return }
   $form.TopMost = $false
   # WinForms gives a form out of the taskbar a hidden owner of its own as it is shown: the terminal takes its
