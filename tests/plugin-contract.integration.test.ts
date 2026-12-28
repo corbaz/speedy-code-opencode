@@ -56,10 +56,13 @@ test("the terminal's focus and the command that gives the keys back are told by 
   expect(told).toEqual([false, true])
   leave()
   screen.emit(CliRenderEvents.BLUR)
+  screen.emit(CliRenderEvents.FOCUS)
   expect(told).toEqual([false, true])
   // A host that tells of no focus is left as it is.
   followTerminalFocus(undefined, () => {})()
   expect(declarations).toMatch(/\bdispatch\(/)
+  // The plugin follows it with the host's own renderer.
+  expect(await Bun.file("src/tui.tsx").text()).toContain("followTerminalFocus(context.renderer,")
 })
 
 test(
