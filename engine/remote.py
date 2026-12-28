@@ -14,8 +14,9 @@ those of Windows in the explorer of a Mac.
                       whose disks are under its root.
     remote.py fetch   a file copied here, into a folder of its own under the temporary one, for the viewer
                       and the clipboard: {"file": its path here}.
-    remote.py find    the explorer's filter there: find_files.py itself runs on the machine, over its whole
-                      disk (the system's, on Windows), and its lines are said again with each path as the
+    remote.py find    the explorer's filter there: find_files.py itself runs on the machine, over the
+                      folder SPEEDY_ROOT (its whole disk when not given; at the root of one with Windows, the
+                      system's), and its lines are said again with each path as the
                       explorer writes it, `mac:/...`. With SPEEDY_TOKEN it can be held: see `pause`.
     remote.py pause   holds the search of that SPEEDY_TOKEN there (SPEEDY_PAUSED `1`), or lets it go on (`0`).
     remote.py pull    a file or a folder of the machine (SPEEDY_PATH) copied or moved (SPEEDY_VERB) here, to
@@ -105,10 +106,15 @@ with open(PATH, 'rb') as file:
     shutil.copyfileobj(file, sys.stdout.buffer)
 '''
 
-# Before find_files.py: the disk it searches there, the system's on Windows, and the file it is held by.
+# Before find_files.py: the folder it searches there (the root on Windows, where its disks are: the system's
+# disk), and the file it is held by.
 FIND = '''
 import os, tempfile
-SETTINGS['SPEEDY_ROOT'] = os.environ.get('SystemDrive', 'C:') + '/' if os.name == 'nt' else '/'
+SPOT = SETTINGS['SPEEDY_ROOT'] or '/'
+if os.name == 'nt':
+    SPOT = SPOT[1:] or os.environ.get('SystemDrive', 'C:')
+    SPOT += '/' if len(SPOT) == 2 else ''
+SETTINGS['SPEEDY_ROOT'] = SPOT
 if TOKEN:
     SETTINGS['SPEEDY_PAUSE'] = os.path.join(tempfile.gettempdir(), 'speedy-find-' + TOKEN + '.pause')
 os.environ.update(SETTINGS)
@@ -537,10 +543,11 @@ def paste_there(host, path, target, verb):
 
 
 def find(host):
-    """find_files.py run there over the whole disk; its lines said again, each path with the machine before it."""
+    """find_files.py run there over SPEEDY_ROOT, a folder of its own (the whole disk when not given); its lines said
+    again, each path with the machine before it."""
     with open(os.path.join(HERE, 'find_files.py'), encoding='utf-8') as file:
         source = file.read()
-    settings = {'SPEEDY_FIRST': '', 'SPEEDY_PATTERN': os.environ.get('SPEEDY_PATTERN', ''), 'SPEEDY_MOST': os.environ.get('SPEEDY_MOST', '')}
+    settings = {'SPEEDY_ROOT': os.environ.get('SPEEDY_ROOT', ''), 'SPEEDY_FIRST': '', 'SPEEDY_PATTERN': os.environ.get('SPEEDY_PATTERN', ''), 'SPEEDY_MOST': os.environ.get('SPEEDY_MOST', '')}
     token = os.environ.get('SPEEDY_TOKEN', '')
     script = f'SETTINGS = {ascii(settings)}\nTOKEN = {ascii(token if re.fullmatch(r"[A-Za-z0-9-]+", token) else "")}\n{FIND}\n{source}'
     found = way(host)

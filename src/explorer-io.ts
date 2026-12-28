@@ -181,8 +181,8 @@ export function explorerIO(host: ExplorerHost, platform: NodeJS.Platform = proce
         const command = remoteCommand(mode, host.root, host.python(), env)
         return remoteAnswer((await run(command.argv, { ...command.env, PYTHONIOENCODING: "utf-8" })).stdout)
       },
-      find: (remote, pattern, most, token, onLine, onEnd) =>
-        spawnLines(remoteCommand("find", host.root, host.python(), { SPEEDY_HOST: remote, SPEEDY_PATTERN: pattern, SPEEDY_MOST: String(most), SPEEDY_TOKEN: token }), onLine, onEnd),
+      find: (remote, root, pattern, most, token, onLine, onEnd) =>
+        spawnLines(remoteCommand("find", host.root, host.python(), { SPEEDY_HOST: remote, SPEEDY_ROOT: root, SPEEDY_PATTERN: pattern, SPEEDY_MOST: String(most), SPEEDY_TOKEN: token }), onLine, onEnd),
     },
     platform,
   )

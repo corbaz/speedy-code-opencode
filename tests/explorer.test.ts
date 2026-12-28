@@ -34,6 +34,7 @@ import {
   pastedPath,
   filterLine,
   filterMoved,
+  filterFolder,
   filterNote,
   filterPattern,
   filterAdded,
@@ -1241,6 +1242,8 @@ describe("the explorer's filter", () => {
     const fake = fakeIO()
     const explorer = createExplorer(fake.io, "win32")
     await explorer.open("C:\\Users\\test")
+    // The disk in the path's row: the whole disk is searched.
+    explorer.pick("C:/")
     explorer.filter("proyectos")
     fake.searches[0]!.say({ paths: ["C:/Users/test/proyectos/"], seen: 30, done: true, cut: false })
     expect(texts(treeRows(explorer.state()))).toEqual(["▾ C:\\", "  ▾ Users", "    ▾ test ●", "      ▸ proyectos"])
@@ -1253,11 +1256,59 @@ describe("the explorer's filter", () => {
     expect(texts(treeRows(explorer.state()))).toEqual(["▾ C:\\", "  ▾ Users", "    ▾ test ●", "      ▸ proyectos"])
   })
 
-  test("a pattern, Enter: the disk shown is searched, the session's folder first, and the tree holds the files found; a folder closes and opens; another disk is searched too; × brings the whole tree back", async () => {
+  test("filterFolder: a filter searches the folder the path's row shows; a file selected, the folder it is in; its tree starts there", () => {
+    const listed = { "/Users/ana": { entries: [{ name: "b", kind: "dir" as const }, { name: "nota.txt", kind: "file" as const }], left: 0 } }
+    const state = { drives: ["/"], drive: "/", open: [], listed, here: "/Users/ana", caseless: false, top: 0 }
+    expect(filterFolder(state)).toBe("/Users/ana")
+    expect(filterFolder({ ...state, picked: "/Users/ana/b" })).toBe("/Users/ana/b")
+    expect(filterFolder({ ...state, picked: "/Users/ana/nota.txt" })).toBe("/Users/ana")
+    expect(filterFolder({ ...state, picked: "/" })).toBe("/")
+    // With a filter on, a file it found, or the folder its popup left selected, leaves the search in the folder
+    // it had; a folder takes it there.
+    const filter = { pattern: "*.docx", folder: "/Users/ana", paths: ["/Users/ana/b/acta.docx", "/Users/ana/b/"], seen: 3, isBusy: false, isCut: false, closed: [] as string[] }
+    expect(filterFolder({ ...state, picked: "/Users/ana/b/acta.docx", filter })).toBe("/Users/ana")
+    expect(filterFolder({ ...state, picked: "/Users/ana/b", filter: { ...filter, rests: "/Users/ana/b" } })).toBe("/Users/ana")
+    expect(filterFolder({ ...state, picked: "/Users/ana/b", filter })).toBe("/Users/ana/b")
+    // The session's folder on another disk: the whole disk shown.
+    expect(filterFolder({ ...state, drives: ["/", "mac:/"], drive: "mac:/" })).toBe("mac:/")
+    // The tree starts at the folder searched, and holds nothing from outside it.
+    expect(texts(filterRows(state, { ...filter, paths: ["/Users/ana/b/acta.docx", "/Users/luz/otra.docx"] }))).toEqual(["▾ ana ●", "  ▾ b", "      acta.docx"])
+    expect(texts(filterRows(state, { ...filter, paths: [] }))).toEqual(["▾ ana ●", "  (nada coincide)"])
+    // A file pasted outside it is not the filter's; one inside is.
+    expect(filterAdded({ ...state, filter }, "/Users/luz/otra.docx").filter?.paths).toEqual(filter.paths)
+    expect(filterAdded({ ...state, filter }, "/Users/ana/otra.docx").filter?.paths).toEqual([...filter.paths, "/Users/ana/otra.docx"])
+    // The folder searched renamed: the filter follows it.
+    expect(filterMoved({ ...state, filter }, "/Users/ana", "/Users/eva").filter).toMatchObject({ folder: "/Users/eva", paths: ["/Users/eva/b/acta.docx", "/Users/eva/b/"] })
+  })
+
+  test("a pattern, Enter, searches the folder shown and all under it; a file found, viewed and closed, leaves the next search there, and its folder pressed takes it to it", async () => {
+    const fake = fakeIO()
+    const explorer = createExplorer(fake.io, "win32")
+    await explorer.open("C:\\Users\\test\\proyectos")
+    explorer.filter("*.pdf")
+    expect(fake.searches[0]!.ask).toMatchObject({ root: "C:\\Users\\test\\proyectos", first: "C:\\Users\\test\\proyectos", pattern: "*.pdf" })
+    expect(texts(treeRows(explorer.state()))).toEqual(["▾ proyectos ●", "  buscando…"])
+    fake.searches[0]!.say({ paths: ["C:/Users/test/proyectos/facturas/enero.pdf"], seen: 40, done: true, cut: false })
+    fake.searches[0]!.end()
+    expect(texts(treeRows(explorer.state()))).toEqual(["▾ proyectos ●", "  ▾ facturas", "      enero.pdf"])
+    explorer.pick("C:/Users/test/proyectos/facturas/enero.pdf")
+    explorer.pressFile("C:/Users/test/proyectos/facturas/enero.pdf")
+    fake.shown(true)
+    fake.closed()
+    expect(explorer.state().picked).toBe("C:/Users/test/proyectos/facturas")
+    explorer.filter("enero")
+    expect(fake.searches[1]!.ask).toMatchObject({ root: "C:\\Users\\test\\proyectos", pattern: "enero" })
+    explorer.pick("C:/Users/test/proyectos/facturas")
+    explorer.filter("enero")
+    expect(fake.searches[2]!.ask).toMatchObject({ root: "C:\\Users\\test\\proyectos\\facturas" })
+  })
+
+  test("a pattern, Enter, with the disk in the path's row: the disk shown is searched, the session's folder first, and the tree holds the files found; a folder closes and opens; another disk is searched too; × brings the whole tree back", async () => {
     const { io, searches } = fakeIO()
     const explorer = createExplorer(io, "win32")
     await explorer.open("C:\\Users\\test\\proyectos")
     const whole = texts(treeRows(explorer.state()))
+    explorer.pick("C:/")
     explorer.filter(' "*.pdf" ')
     expect(searches[0]!.ask).toEqual({ root: "C:\\", first: "C:\\Users\\test\\proyectos", pattern: "*.pdf", most: 50000 })
     expect(texts(treeRows(explorer.state()))).toEqual(["▾ C:\\", "  buscando…"])
@@ -1472,6 +1523,7 @@ describe("📥 while a filter is on", () => {
     const fake = fakeIO()
     const explorer = createExplorer(fake.io, "win32")
     await explorer.open("C:/Users/test/proyectos")
+    explorer.pick("C:/")
     explorer.filter("*.txt")
     fake.searches[0]!.say({ paths: ["C:/Users/test/proyectos/notas.txt"], seen: 10, done: true, cut: false })
     await explorer.copyFile("C:/Users/test/proyectos/notas.txt")

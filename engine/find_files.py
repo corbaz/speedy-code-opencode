@@ -119,8 +119,10 @@ def tester(pattern):
 
 
 def unread(root):
-    """The folders under `root` that are not read, as scandir writes their paths."""
+    """The folders under `root` that are not read, as scandir writes their paths: a disk's, when it is one."""
     if sys.platform == 'win32':
+        if os.path.dirname(os.path.abspath(root)) != os.path.abspath(root):
+            return set()
         return {os.path.join(root, name).lower() for name in ('$Recycle.Bin', 'System Volume Information', 'Windows')}
     if root == '/':
         return {'/System', '/private', '/dev', '/Volumes', '/cores', '/proc', '/net', '/Network'}

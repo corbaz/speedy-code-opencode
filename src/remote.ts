@@ -3,7 +3,7 @@
  *
  * The explorer writes such a path `mac:/Users/ana`: the machine, as ssh knows it, then its own path. The
  * engine's remote.py does the asking (a folder's entries, what a path is, a file's copy here, a search of
- * its disk), and `withRemotes` puts it under the explorer's own IO: a path of another machine goes to
+ * its folders), and `withRemotes` puts it under the explorer's own IO: a path of another machine goes to
  * remote.py, any other to the IO it was given. Nothing here runs a program itself: the `RemoteRunner` does.
  */
 
@@ -41,8 +41,8 @@ export interface RemoteRunner {
    * known of one there, for ℹ (`info`: file_info.py run on the machine).
    */
   run(mode: "pause" | "pull" | "push" | "paste" | "mkdir" | "rename" | "trash" | "info", env: Record<string, string>): Promise<unknown>
-  /** A search of the machine's disk; `token` is what it is held by. */
-  find(host: string, pattern: string, most: number, token: string, onLine: (line: string) => void, onEnd: () => void): () => void
+  /** A search of the machine's folder `root` and all under it; `token` is what it is held by. */
+  find(host: string, root: string, pattern: string, most: number, token: string, onLine: (line: string) => void, onEnd: () => void): () => void
 }
 
 /**
@@ -159,7 +159,7 @@ export function withRemotes(io: ExplorerIO, runner: RemoteRunner, platform: stri
     find(ask, onLine, onEnd) {
       const remote = remoteOf(ask.root)
       searching = remote ? { host: remote.host, token: `${Date.now().toString(36)}-${++searches}` } : undefined
-      return remote && searching ? runner.find(remote.host, ask.pattern, ask.most, searching.token, onLine, onEnd) : io.find(ask, onLine, onEnd)
+      return remote && searching ? runner.find(remote.host, remote.path, ask.pattern, ask.most, searching.token, onLine, onEnd) : io.find(ask, onLine, onEnd)
     },
   }
 }

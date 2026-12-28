@@ -30,7 +30,7 @@ function world(hosts: string[] = ["mac"], home = "/") {
   const across = { says: "done" }
   const answer = { says: "cancel" }
   const asked: string[] = []
-  const searches: Array<{ host: string; pattern: string; most: number; say: (line: object) => void; isStopped: boolean }> = []
+  const searches: Array<{ host: string; root: string; pattern: string; most: number; say: (line: object) => void; isStopped: boolean }> = []
   const own: ExplorerIO = {
     list: async (path) => {
       if (path !== "C:/") throw new Error("EPERM")
@@ -73,9 +73,9 @@ function world(hosts: string[] = ["mac"], home = "/") {
       if (mode === "info") return env.SPEEDY_PATH === "/nota.md" ? { rows: env.SPEEDY_BRIEF ? [["Nombre", "nota.md"], ["Path", "mac:/nota.md"]] : [["Nombre", "nota.md"], ["Ruta", "/nota.md"]] } : { error: "not found" }
       return mode === "pause" ? { held: env.SPEEDY_PAUSED === "1" } : { said: across.says }
     },
-    find: (host, pattern, most, token, onLine) => {
+    find: (host, root, pattern, most, token, onLine) => {
       tokens.push(token)
-      const search = { host, pattern, most, say: (line: object) => onLine(JSON.stringify(line)), isStopped: false }
+      const search = { host, root, pattern, most, say: (line: object) => onLine(JSON.stringify(line)), isStopped: false }
       searches.push(search)
       return () => void (search.isStopped = true)
     },
@@ -310,7 +310,7 @@ describe("another machine's disk, reached by ssh", () => {
     expect(w.toasts.at(-1)).toBe("no pude mandar nota.md a la papelera.")
   })
 
-  test("a path of it pasted in the field opens the tree down to it, and the filter searches that machine", async () => {
+  test("a path of it pasted in the field opens the tree down to it, and the filter searches that folder of the machine", async () => {
     const w = world()
     await w.explorer.open("C:/")
     await w.explorer.goTo("mac:/Users")
@@ -318,9 +318,9 @@ describe("another machine's disk, reached by ssh", () => {
     expect(w.explorer.state().drive).toBe("mac:/")
     expect(w.rows()).toEqual(["mac:/", "  Users", "    ana", "  nota.md"])
     w.explorer.filter("*.pdf")
-    expect(w.searches.map(({ host, pattern, most }) => ({ host, pattern, most }))).toEqual([{ host: "mac", pattern: "*.pdf", most: 50000 }])
+    expect(w.searches.map(({ host, root, pattern, most }) => ({ host, root, pattern, most }))).toEqual([{ host: "mac", root: "/Users", pattern: "*.pdf", most: 50000 }])
     w.searches[0]?.say({ paths: ["mac:/Users/ana/informe.pdf"], seen: 12, done: true, cut: false })
-    expect(w.rows()).toEqual(["mac:/", "  Users", "    ana", "      informe.pdf"])
+    expect(w.rows()).toEqual(["Users", "  ana", "    informe.pdf"])
     // A search there is held by its token, through remote.py.
     w.explorer.filter("*.txt")
     w.explorer.pauseFilter()

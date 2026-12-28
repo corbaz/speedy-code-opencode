@@ -3,7 +3,7 @@
  * which stays while the tree scrolls: × to close the panel, on a row of its own; the disks as tabs, the one
  * shown filled, with ⊟ to collapse every disk and ↗ to open the system's file manager at their row's end; the
  * path, each folder from the disk down to the row selected, one pressed gone to; the one field, where a path
- * is gone to and anything else filters the disk shown, with ‖ and × at its right while a filter is on; and a
+ * is gone to and anything else filters the folder shown, with ‖ and × at its right while a filter is on; and a
  * rule, which says what a filter found. Under it the disk's tree, the session's folder marked ● and put in the
  * middle when the explorer opens.
  *
@@ -112,7 +112,7 @@ export interface ExplorerPanelApi {
   collapse(): void
   /** A folder of the path's row pressed: the tree opens down to it and marks it. */
   goTo(text: string): void
-  /** The one field's Enter: a path is gone to, anything else filters the disk shown. */
+  /** The one field's Enter: a path is gone to, anything else filters the folder shown. */
   submit(text: string): void
   /** ⏎ after the field's text: what the field holds is searched for, as Enter does, and ⏎ is green for a second. */
   search(text: string): void

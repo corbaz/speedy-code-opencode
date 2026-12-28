@@ -33,6 +33,17 @@ describe.skipIf(!python)("the search behind the explorer's filter", () => {
     }
   })
 
+  test("a folder of one's own called Windows is searched: only the disk's own is left unread", async () => {
+    const root = mkdtempSync(join(tmpdir(), "speedy-find-"))
+    try {
+      mkdirSync(join(root, "Windows"))
+      writeFileSync(join(root, "Windows", "a.pdf"), "")
+      expect(await find(root, "*.pdf")).toEqual(["Windows/a.pdf"])
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   test("patterns joined with && all match a name, with || either does, && first", async () => {
     const root = mkdtempSync(join(tmpdir(), "speedy-find-"))
     try {

@@ -11,8 +11,8 @@
  * 📋 took last, each of the last three after a dialog. 📥 is grey until 📋 took a file or a folder. ⊟ beside
  * the disks collapses every disk; the session's stays open down to its folder.
  *
- * Under the field for a path, the filter's: a pattern (`*.pdf`, `a*.docx`), Enter, and the disk shown is
- * searched; the tree holds only the files found, under their folders. × clears it and the whole tree is back.
+ * Under the field for a path, the filter's: a pattern (`*.pdf`, `a*.docx`), Enter, and the folder shown is
+ * searched with all under it; the tree holds only the files found, under their folders. × clears it and the whole tree is back.
  */
 
 import { newNameOf } from "./file-tools"
@@ -89,10 +89,12 @@ export interface ExplorerState {
   readonly viewed?: string
 }
 
-/** The explorer's filter: the files of the disk shown whose names match a pattern, as the search finds them. */
+/** The explorer's filter: the files of the folder shown, and of all under it, whose names match a pattern, as the search finds them. */
 export interface ExplorerFilter {
   /** As typed: `*.pdf`. */
   readonly pattern: string
+  /** The folder searched, with all under it, where its tree starts; absent, the disk shown. */
+  readonly folder?: string
   /** The files found so far, each path with `/` alone; a folder found by its name ends in `/`. */
   readonly paths: readonly string[]
   /** The entries the search looked at. */
@@ -107,6 +109,8 @@ export interface ExplorerFilter {
   readonly isPaused?: boolean
   /** The keys of the folders opened by hand that hold nothing found, shown with all they hold. */
   readonly opened?: readonly string[]
+  /** The key of the folder left selected as the popup of a file found closed: no place the person went to. */
+  readonly rests?: string | undefined
 }
 
 /** What the explorer reads and does outside itself. */
@@ -299,8 +303,8 @@ export interface TreeRow {
 }
 
 /**
- * The tree of a filter, flat: the disk, then only the folders that hold what was found, down to each one, all
- * open but those closed by hand. A path found that ends in `/` is a folder (every one, in a filter of folders):
+ * The tree of a filter, flat: the folder searched, then only the folders that hold what was found, down to each
+ * one, all open but those closed by hand. A path found that ends in `/` is a folder (every one, in a filter of folders):
  * it shows closed when it holds nothing found, and a press opens it there, with all it holds (`opened`), the
  * filter staying on. Folders first, then files, each by name, as the whole tree lists them; what was found is
  * `isMatch`, for its name to show what the pattern matched.
@@ -314,15 +318,15 @@ export function filterRows(state: ExplorerState, filter: ExplorerFilter): TreeRo
     if (!next) folder.folders.set(key, (next = make(joinPath(folder.path, name))))
     return next
   }
-  const root = make(state.drive)
-  const disk = pathKey(state.drive, state.caseless)
+  const root = make(filter.folder ?? state.drive)
+  const top = pathKey(root.path, state.caseless)
   // A filter of folders finds folders alone, whether or not their paths end in `/`.
   const isFolders = findsFoldersOnly(filter.pattern)
   for (const found of filter.paths) {
     const isDir = isFolders || found.endsWith("/")
     const path = found.endsWith("/") ? found.slice(0, -1) : found
-    if (!isUnder(pathKey(path, state.caseless), disk)) continue
-    const names = path.slice(state.drive.length).split("/").filter(Boolean)
+    if (!isUnder(pathKey(path, state.caseless), top)) continue
+    const names = path.slice(root.path.length).split("/").filter(Boolean)
     const file = isDir ? undefined : names.pop()
     if (isDir ? names.length === 0 : !file) continue
     let folder = root
@@ -355,9 +359,9 @@ export function filterRows(state: ExplorerState, filter: ExplorerFilter): TreeRo
       rows.push({ path: joinPath(folder.path, file), name: file, depth: depth + 1, kind: "file", isOpen: false, isHere: false, ...(isMatch ? { isMatch: true } : {}) })
     }
   }
-  const label = /^[A-Za-z]:\/$/.test(state.drive) ? `${driveLabel(state.drive)}\\` : state.drive
+  const label = top !== pathKey(state.drive, state.caseless) ? last(root.path) : /^[A-Za-z]:\/$/.test(state.drive) ? `${driveLabel(state.drive)}\\` : state.drive
   walk(root, label, 0)
-  const note = (name: string) => void rows.push({ path: `${state.drive}#${name}`, name, depth: 1, kind: "note", isOpen: false, isHere: false })
+  const note = (name: string) => void rows.push({ path: `${root.path}#${name}`, name, depth: 1, kind: "note", isOpen: false, isHere: false })
   if (rows.length === 1) note(filter.isBusy ? "buscando…" : !isFolders ? "(nada coincide)" : "(ninguna carpeta coincide)")
   else if (filter.isCut) note(`… hay más: son los primeros ${filter.paths.length}`)
   // The panel draws every row it is given, and thousands of them stall it: the tree shows the first ones,
@@ -365,7 +369,7 @@ export function filterRows(state: ExplorerState, filter: ExplorerFilter): TreeRo
   if (rows.length > FILTER_ROWS_MOST) {
     const shown = rows.slice(0, FILTER_ROWS_MOST)
     const left = filter.paths.length - shown.filter((row) => row.isMatch).length
-    shown.push({ path: `${state.drive}#más`, name: `… y ${left.toLocaleString("es-AR")} más: afiná el filtro para verlos`, depth: 1, kind: "note", isOpen: false, isHere: false })
+    shown.push({ path: `${root.path}#más`, name: `… y ${left.toLocaleString("es-AR")} más: afiná el filtro para verlos`, depth: 1, kind: "note", isOpen: false, isHere: false })
     return shown
   }
   return rows
@@ -454,14 +458,13 @@ export function filterLine(line: string): { paths: string[]; seen: number; isDon
   }
 }
 
-/** The explorer after a file or a folder was renamed (`to`) or sent to the trash: a filter's files follow it. */
+/** The explorer after a file or a folder was renamed (`to`) or sent to the trash: a filter's files, and the folder it searched, follow it. */
 export function filterMoved(state: ExplorerState, from: string, to?: string): ExplorerState {
   if (!state.filter) return state
   const key = pathKey(from, state.caseless)
-  const paths = state.filter.paths.flatMap((path) =>
-    !isUnder(pathKey(path, state.caseless), key) ? [path] : to ? [`${to}${path.slice(from.length)}`] : [],
-  )
-  return { ...state, filter: { ...state.filter, paths } }
+  const follow = (path: string) => (!isUnder(pathKey(path, state.caseless), key) ? [path] : to ? [`${to}${path.slice(from.length)}`] : [])
+  const [folder] = state.filter.folder === undefined ? [] : follow(state.filter.folder)
+  return { ...state, filter: { ...state.filter, paths: state.filter.paths.flatMap(follow), ...(folder === undefined ? {} : { folder }) } }
 }
 
 /** The tree of the disk shown, flat: the disk, then what each open folder holds under it; with a filter on, its tree. */
@@ -764,13 +767,14 @@ export function joinedField(text: string, operator: "&&" | "||"): string {
 
 /**
  * The explorer after a file (or a folder, `kind`) was pasted to `path`: with a filter on, it shows in the
- * filter's tree when its name matches; a folder (said with `/` at its end) in either filter, a file only in
- * one of files.
+ * filter's tree when its name matches and it is under the folder searched; a folder (said with `/` at its end)
+ * in either filter, a file only in one of files.
  */
 export function filterAdded(state: ExplorerState, path: string, kind: "file" | "dir" = "file"): ExplorerState {
   if (!state.filter) return state
   // A pattern of a kind (`*.videos`) finds files alone, one of folders (`videos/`) folders alone.
   if (!patternMatches(state.filter.pattern, path.split("/").pop() ?? path, kind === "dir")) return state
+  if (!isUnder(pathKey(path, state.caseless), pathKey(state.filter.folder ?? state.drive, state.caseless))) return state
   const found = kind === "dir" ? `${path}/` : path
   const key = pathKey(found, state.caseless)
   if (state.filter.paths.some(one => pathKey(one, state.caseless) === key)) return state
@@ -848,6 +852,23 @@ export function isPathText(text: string): boolean {
 export function crumbPath(state: ExplorerState): string {
   const disk = pathKey(state.drive, state.caseless)
   return [state.picked, state.here].find((one) => one !== undefined && one !== "" && isUnder(pathKey(one, state.caseless), disk)) ?? state.drive
+}
+
+/**
+ * The folder a filter searches, with all under it: the one the path's row shows, where the person stands; a file
+ * selected, the folder it is in. A file the filter that is on found, or the folder left selected as its popup
+ * closed (`rests`), is no place the person went to: the folder that filter searched stays.
+ */
+export function filterFolder(state: ExplorerState): string {
+  const shown = crumbPath(state)
+  const key = pathKey(shown, state.caseless)
+  if (key === pathKey(state.drive, state.caseless)) return state.drive
+  const searched = state.filter && (state.filter.folder ?? state.drive)
+  const isFound = state.filter?.rests === key || (state.filter?.paths ?? []).some((one) => pathKey(one, state.caseless) === key)
+  if (isFound && searched !== undefined && isUnder(key, pathKey(searched, state.caseless))) return searched
+  const around = state.listed[pathKey(folderOf(shown), state.caseless)]
+  const listed = around === undefined || around === "denied" ? undefined : around.entries.find((entry) => pathKey(joinPath(folderOf(shown), entry.name), state.caseless) === key)
+  return listed === undefined || listed.kind === "dir" ? shown : folderOf(shown)
 }
 
 /** A piece of the path's row: its text, its cells and the cell it starts at; `path`, on a folder alone. */
@@ -1147,15 +1168,16 @@ export interface Explorer {
    */
   goTo(text: string): Promise<void>
   /**
-   * A pattern typed in the filter's field, Enter: the disk shown is searched for the files whose names match,
-   * the session's folder first, and the tree holds those alone as they are found. An empty one clears it.
+   * A pattern typed in the filter's field, Enter: the folder shown (filterFolder) and all under it are searched
+   * for the files whose names match, the session's folder first, and the tree holds those alone as they are
+   * found. An empty one clears it.
    */
   filter(text: string): void
   /** The filter's ×: the search ends, the field empties and the whole tree is back. */
   clearFilter(): void
   /** ‖ pausar: a search that runs waits where it is, the tree keeping the files found; pressed again, it goes on. */
   pauseFilter(): void
-  /** The one field's Enter: a path (isPathText) is gone to, anything else filters the disk shown. */
+  /** The one field's Enter: a path (isPathText) is gone to, anything else filters the folder shown. */
   submit(text: string): Promise<void>
   /** A row selected in the tree, or let go of (`undefined`): the path's row shows it, or the session's folder. */
   pick(path: string | undefined): void
@@ -1187,11 +1209,12 @@ export function createExplorer(io: ExplorerIO, platform: string, onChange?: (sta
   const find = (pattern: string) => {
     endFinding()
     if (!state.drive) return
-    set((now) => ({ ...now, top: 0, found: undefined, turn: (now.turn ?? 0) + 1, filter: { pattern, paths: [], seen: 0, isBusy: true, isCut: false, closed: [] } }))
+    const root = filterFolder(state)
+    set((now) => ({ ...now, top: 0, found: undefined, turn: (now.turn ?? 0) + 1, filter: { pattern, folder: root, paths: [], seen: 0, isBusy: true, isCut: false, closed: [] } }))
     // The lines of a search another one took the place of are not heard.
     let isOver = false
     const stop = io.find(
-      { root: nativeOf(state.drive, platform), first: nativeOf(state.here, platform), pattern, most: FILTER_MOST },
+      { root: nativeOf(root, platform), first: nativeOf(state.here, platform), pattern, most: FILTER_MOST },
       (line) => {
         const said = filterLine(line)
         if (!said || isOver) return
@@ -1393,7 +1416,7 @@ export function createExplorer(io: ExplorerIO, platform: string, onChange?: (sta
       const onClosed = () => {
         over(false)
         if (turn !== viewTurn) return
-        set((now) => (now.viewed !== undefined && now.viewed === pathKey(showing, now.caseless) ? pickRow({ ...now, viewed: undefined }, folderOf(showing)) : now))
+        set((now) => (now.viewed !== undefined && now.viewed === pathKey(showing, now.caseless) ? pickRow({ ...now, viewed: undefined, ...(now.filter ? { filter: { ...now.filter, rests: pathKey(folderOf(showing), now.caseless) } } : {}) }, folderOf(showing)) : now))
       }
       // A file a filter found has arrows to the others it found in its folder, not to all the folder holds: the
       // filter's files there as they are when each popup opens. A file of a folder opened by hand has all of them.
@@ -1637,7 +1660,8 @@ export function createExplorer(io: ExplorerIO, platform: string, onChange?: (sta
       else explorer.filter(text)
     },
     pick(path) {
-      if (state.picked !== path) set((now) => ({ ...now, picked: path }))
+      // A press is where the person goes: the folder a popup left selected is one like any other from then on.
+      if (state.picked !== path || state.filter?.rests !== undefined) set((now) => ({ ...now, picked: path, ...(now.filter ? { filter: { ...now.filter, rests: undefined } } : {}) }))
     },
     pauseFilter() {
       const filter = state.filter
