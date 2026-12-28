@@ -2131,6 +2131,15 @@ export default Plugin.define({
     }
 
     /**
+     * Opens the host's side panel with the explorer. The host gives the keys to a panel it opens: its own command
+     * gives them back to the chat, so what is typed next goes to the prompt.
+     */
+    const openExplorerPanel = (): boolean => {
+      const isOpen = context.ui.panel.open(EXPLORER_PANEL)
+      if (isOpen) setTimeout(() => context.keymap.dispatch("pane.focus.left"), 50)
+      return isOpen
+    }
+    /**
      * Opens the explorer on `folder` (the session's, when none is given), read afresh down to it, its filter
      * off; open already, it is drawn again for that folder. On the home screen the mod draws it at the right.
      */
@@ -2140,7 +2149,7 @@ export default Plugin.define({
       const route = context.ui.router.current() as { type?: string; sessionID?: string } | undefined
       const panel = context.ui.panel.current()
       const isOpen = panel?.name === EXPLORER_PANEL && route?.type === "session" && panel.sessionID === route.sessionID
-      setHomeExplorer(!(isOpen || context.ui.panel.open(EXPLORER_PANEL)))
+      setHomeExplorer(!(isOpen || openExplorerPanel()))
     }
     const runControl = async (id: string): Promise<void> => {
       // 📋 and 📥 of the explorer go one right after the other: a control of the footer lets go of what 📋 took.
@@ -2910,7 +2919,7 @@ export default Plugin.define({
       const route = context.ui.router.current() as { type?: string } | undefined
       if (!homeExplorer() || route?.type === "home") return
       setHomeExplorer(false)
-      context.ui.panel.open(EXPLORER_PANEL)
+      openExplorerPanel()
     })
     // The explorer is open from the start, and again on each session shown (a new one, another one, one
     // moved), on that session's folder.
