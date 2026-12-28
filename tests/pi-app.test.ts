@@ -136,13 +136,13 @@ describe("speedy's app in Pi, a session after another", () => {
     const app = startApp(one.pi, one.ctx, { python: join(home, "no-python"), git: NO_GIT, openLink: (link) => opened.push(link) > 0 })
     try {
       await until(() => bar(one).plain.includes("⎇ arreglo"))
-      // Each one's name over it, by what a click would do.
+      // Each one's name over it, by what a click would do: the explorer is open from the start.
       const place = basename(folder)
       const before = bar(one).name(place)
       bar(one).click(place)
       await settle()
       const after = bar(one).name(place)
-      expect([before, after].sort()).toEqual([" Abrir Explorador ", " Cerrar Explorador "])
+      expect([before, after]).toEqual([" Cerrar Explorador ", " Abrir Explorador "])
       expect(bar(one).name("⎇ arreglo")).toBe(" Abrir Repo ")
       bar(one).click("⎇ arreglo")
       bar(one).click("⎇ arreglo")
