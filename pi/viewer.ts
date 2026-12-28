@@ -53,6 +53,10 @@ export interface PopupSound {
 
 export interface Viewers {
   readonly popup: PopupSound
+  /** Whether a sound or a video the person opened is listened to: until its end, or its popup's. */
+  readonly isSoundOpen: boolean
+  /** Who is told as one opens (or plays again), and as it is over. */
+  onSound(listener: () => void): void
   /** Shows `path` in a popup; `failure` is said when it cannot open. */
   view(path: string, script: ViewerScript, failure: string, options?: ViewOptions): void
   /**
@@ -92,6 +96,15 @@ export function createViewers(shell: Shell, onPopupState: (state: SpeechState) =
   let popupState: SpeechState = "idle"
   let popupControl = ""
   let hasEnded = false
+  /** The sound or video opened that is listened to now, by its view. */
+  let opened: object | undefined
+  let soundChanged = (): void => {}
+  const setOpened = (sound?: object): void => {
+    if (opened === sound) return
+    opened = sound
+    soundChanged()
+  }
+
   const setPopup = (state: SpeechState, isEnd = false): void => {
     popupState = state
     hasEnded = isEnd
@@ -161,8 +174,13 @@ export function createViewers(shell: Shell, onPopupState: (state: SpeechState) =
     const kind = popupKind(path, control)
     // A capture's preview is apart: it stands beside the others, a step aside from the last, and closes nothing.
     const shift = previews.size
+    // A sound or a video opened is listened to from now on, before what it takes the place of ends.
+    const mine = kind === "sound" && !control && !saveAs ? {} : undefined
     if (!saveAs) {
-      if (kind === "sound" && !control) endPopup()
+      if (mine) {
+        setOpened(mine)
+        endPopup()
+      } else if (kind === "sound") opened = undefined
       if (open[kind] !== replacing) close(kind)
     }
     const settings = shell.settings()
@@ -209,6 +227,7 @@ export function createViewers(shell: Shell, onPopupState: (state: SpeechState) =
       // Read by whole lines: one cut between two pieces of the output is still heard.
       const lines = createLines((line) => {
         if (line === "shown") tell(true)
+        if (mine && open.sound === child) for (const said of mediaSaid(line)) setOpened(said === "ended" ? undefined : mine)
         // `media playing`, `media paused`, `media ended`: the popup's own button, or its sound's end. The control file is set to match, so the
         // next pause or play asked from the bar is a change the popup sees.
         if (!control || popupControl !== control) return
@@ -238,6 +257,7 @@ export function createViewers(shell: Shell, onPopupState: (state: SpeechState) =
         closed()
         if (open[kind] === child) open[kind] = undefined
         previews.delete(child)
+        if (mine && opened === mine) setOpened()
         if (control && popupControl === control) endPopup()
       }
       child.on("error", () => {
@@ -251,6 +271,7 @@ export function createViewers(shell: Shell, onPopupState: (state: SpeechState) =
       // Never up: the popup it was to replace closes, and its opener is told.
       tell(false)
       onClosed?.()
+      if (mine && opened === mine) setOpened()
       if (control && popupControl === control) endPopup()
       shell.say(failure, "error")
     }
@@ -282,6 +303,12 @@ export function createViewers(shell: Shell, onPopupState: (state: SpeechState) =
 
   return {
     popup,
+    get isSoundOpen() {
+      return opened !== undefined
+    },
+    onSound(listener) {
+      soundChanged = listener
+    },
     view,
     play,
     hasPopup,

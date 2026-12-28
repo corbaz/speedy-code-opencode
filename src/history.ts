@@ -18,25 +18,48 @@ import { SpeechSession, type SpeakingProcess } from "./speech"
 /** How many of the newest narrations the history lists and plays. */
 export const HISTORY_LENGTH = 10
 
-/** How much of a project's path names its folder of audios: its end, which tells it from its neighbors. */
-const PROJECT_KEY_LENGTH = 100
+/** How much of a project's path is read in the name of its folder of audios: its end. */
+const PROJECT_KEY_LENGTH = 80
 
-/** The name a project's folder of audios has, from its path: `C:\\www\\Mi App` is `c-www-mi-app`, as Claude Code's speedy names it. */
+/**
+ * The name a project's folder of audios has: its path, to be read (`C:\\www\\Mi App` is `c-www-mi-app`), and a sum of
+ * it (FNV-1a), as `mi-app` and `mi\\app` read the same. Claude Code's speedy and agy's name it the same.
+ */
 export function projectKey(folder: string): string {
-  const name = folder.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "")
-  return name.slice(-PROJECT_KEY_LENGTH).replace(/^-+/, "") || "root"
+  const path = folder.normalize("NFC").toLowerCase().replace(/\\/g, "/").replace(/\/+$/, "")
+  const name = path.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "")
+  const end = [...name].slice(-PROJECT_KEY_LENGTH).join("").replace(/^-+/, "")
+  let sum = 0x811c9dc5
+  for (const char of path) sum = Math.imul(sum ^ (char.codePointAt(0) ?? 0), 0x01000193) >>> 0
+  return `${end || "root"}-${sum.toString(16).padStart(8, "0")}`
 }
 
-/** The repository `folder` is in (a worktree's is the one it came from), else `folder` itself. */
-export function projectFolder(folder: string): string {
-  for (let at = resolve(folder); ; at = dirname(at)) {
-    const mark = statSync(join(at, ".git"), { throwIfNoEntry: false })
-    if (mark?.isDirectory()) return at
-    if (mark) {
-      const kept = /^gitdir: (.+)[\\/]\.git[\\/]worktrees[\\/][^\\/]+$/.exec(readFileSync(join(at, ".git"), "utf8").trim())
-      return kept?.[1] ? resolve(at, kept[1]) : at
+/** What projectFolder reads of the disk, so a disk that fails is testable. */
+export interface GitMarks {
+  readonly stat: (path: string) => { isDirectory(): boolean } | undefined
+  readonly read: (path: string) => string
+}
+
+const diskMarks: GitMarks = {
+  stat: (path) => statSync(path, { throwIfNoEntry: false }),
+  read: (path) => readFileSync(path, "utf8"),
+}
+
+/** The repository `folder` is in (a worktree's is the one it came from), else `folder` itself, as when it cannot be told. */
+export function projectFolder(folder: string, marks: GitMarks = diskMarks): string {
+  try {
+    for (let at = resolve(folder); ; at = dirname(at)) {
+      const mark = marks.stat(join(at, ".git"))
+      if (mark?.isDirectory()) return at
+      if (mark) {
+        const kept = /^gitdir: (.+)[\\/]\.git[\\/]worktrees[\\/][^\\/]+$/.exec(marks.read(join(at, ".git")).trim())
+        return kept?.[1] ? resolve(at, kept[1]) : at
+      }
+      if (dirname(at) === at) return folder
     }
-    if (dirname(at) === at) return folder
+  } catch {
+    // A folder above that cannot be looked at, a disk of the network gone: the answers are read all the same.
+    return folder
   }
 }
 
@@ -196,14 +219,15 @@ export class ClipPlayer {
 }
 
 /**
- * The list with the narrations started and not yet on the disk on top, newest first: a selection read shows
- * in the history as it starts. One found on the disk is no longer waited for, and leaves `started`.
+ * The list of the audios of `folder` with the narrations started there and not yet on the disk on top, newest
+ * first: a selection read shows in the history as it starts. One found on the disk is no longer waited for, and
+ * leaves `started`.
  */
-export function withStarted(list: readonly HistoryClip[], started: Set<string>, limit = HISTORY_LENGTH): HistoryClip[] {
+export function withStarted(list: readonly HistoryClip[], started: Set<string>, folder: string, limit = HISTORY_LENGTH): HistoryClip[] {
   for (const clip of list) started.delete(clip.path)
-  const waiting = [...started].reverse().map((path) => ({
-    path,
-    name: (path.split(/[\\/]/).pop() ?? path).replace(/\.mp3$/i, ""),
-  }))
+  const waiting = [...started].reverse().flatMap((path) => {
+    const file = path.split(/[\\/]/).pop() ?? path
+    return path.slice(0, -file.length - 1) === folder ? [{ path, name: file.replace(/\.mp3$/i, "") }] : []
+  })
   return [...waiting, ...list].slice(0, limit)
 }

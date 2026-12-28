@@ -211,21 +211,33 @@ describe("ClipPlayer", () => {
 test("withStarted: a narration started is on top of the list before its file is written, and waited for no more once it is", () => {
   const started = new Set(["C:\\audio\\Hola-26-11-23_10-00-00.mp3"])
   const kept = [{ path: "C:\\audio\\Viejo-26-11-01_09-00-00.mp3", name: "Viejo-26-11-01_09-00-00" }]
-  expect(withStarted(kept, started)).toEqual([{ path: "C:\\audio\\Hola-26-11-23_10-00-00.mp3", name: "Hola-26-11-23_10-00-00" }, ...kept])
+  // Another project's is on that one's list.
+  expect(withStarted(kept, started, "C:\\audio-otro")).toEqual(kept)
+  expect(withStarted(kept, started, "C:\\audio")).toEqual([{ path: "C:\\audio\\Hola-26-11-23_10-00-00.mp3", name: "Hola-26-11-23_10-00-00" }, ...kept])
   // Found on the disk: listed once, from the disk.
   const found = [{ path: "C:\\audio\\Hola-26-11-23_10-00-00.mp3", name: "Hola-26-11-23_10-00-00" }, ...kept]
-  expect(withStarted(found, started)).toEqual(found)
+  expect(withStarted(found, started, "C:\\audio")).toEqual(found)
   expect(started.size).toBe(0)
 })
 
 describe("the project's own audios", () => {
   test("its folder is named as its path, as Claude Code's speedy and agy's name it", () => {
-    expect(projectKey("C:\\Users\\Sancho\\.claude\\local-mods")).toBe("c-users-sancho-claude-local-mods")
-    expect(projectKey("c:/users/sancho/.claude/local-mods/")).toBe("c-users-sancho-claude-local-mods")
-    expect(projectKey("/Users/ana/Canción nº 2")).toBe("users-ana-canción-nº-2")
-    expect(projectKey("/Users/ana/Cancio\u0301n")).toBe("users-ana-canción")
-    expect(projectKey("/")).toBe("root")
-    expect(projectKey(`/${"a".repeat(200)}/fin`)).toBe(`${"a".repeat(96)}-fin`)
+    expect(projectKey("C:\\Users\\Sancho\\.claude\\local-mods")).toBe("c-users-sancho-claude-local-mods-f46a23bd")
+    expect(projectKey("c:/users/sancho/.claude/local-mods/")).toBe("c-users-sancho-claude-local-mods-f46a23bd")
+    expect(projectKey("/Users/ana/Canción nº 2")).toBe("users-ana-canción-nº-2-8823bdf3")
+    expect(projectKey("/Users/ana/Cancio\u0301n")).toBe("users-ana-canción-e73dd9b7")
+    expect(projectKey("/")).toBe("root-811c9dc5")
+    expect(projectKey(`/${"a".repeat(200)}/fin`)).toBe(`${"a".repeat(76)}-fin-c163d3ac`)
+    // Two projects whose paths differ in their marks alone.
+    expect([projectKey("C:\\www\\mi-app"), projectKey("C:\\www\\mi\\app")]).toEqual(["c-www-mi-app-dd9bccbd", "c-www-mi-app-973f3c1b"])
+  })
+
+  test("a mark of a repository that cannot be read leaves the audios in the folder's own", () => {
+    const denied = () => {
+      throw new Error("EACCES")
+    }
+    expect(projectFolder("/srv/app", { stat: denied, read: () => "" })).toBe("/srv/app")
+    expect(projectFolder("/srv/app", { stat: () => ({ isDirectory: () => false }), read: denied })).toBe("/srv/app")
   })
 
   test("it is the repository the folder is in, a worktree's the one it came from, else the folder itself", async () => {
@@ -235,7 +247,7 @@ describe("the project's own audios", () => {
       for (const folder of [join(repo, ".git", "worktrees", "tree"), join(repo, "src", "deep"), join(repo, "module"), join(root, "tree", "src"), join(root, "other")]) await mkdir(folder, { recursive: true })
       await writeFile(join(root, "tree", ".git"), `gitdir: ${join(repo, ".git", "worktrees", "tree").replaceAll("\\", "/")}\n`)
       await writeFile(join(repo, "module", ".git"), "gitdir: ../.git/modules/module\n")
-      expect([repo, join(repo, "src", "deep"), join(root, "tree", "src"), join(repo, "module"), join(root, "other")].map(projectFolder)).toEqual([repo, repo, repo, join(repo, "module"), join(root, "other")])
+      expect([repo, join(repo, "src", "deep"), join(root, "tree", "src"), join(repo, "module"), join(root, "other")].map((folder) => projectFolder(folder))).toEqual([repo, repo, repo, join(repo, "module"), join(root, "other")])
       expect(projectAudios(root, join(repo, "src"))).toBe(join(root, "audio", projectKey(repo)))
     } finally {
       await rm(root, { recursive: true, force: true })

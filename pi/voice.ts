@@ -8,7 +8,7 @@ import type { ChildProcess } from "node:child_process"
 import { existsSync } from "node:fs"
 import { appendFile, mkdir, readdir, rm } from "node:fs/promises"
 import { homedir } from "node:os"
-import { basename, join } from "node:path"
+import { basename, dirname, join } from "node:path"
 
 import { createPlayer, createSpeaker } from "../src/engine"
 import type { SpeechState } from "../src/footer"
@@ -41,8 +41,8 @@ export interface Voice {
   heard(text: string): void
   /** The turn is over: its last words are read, once, when the narrator is on; while another audio sounds, after it. */
   settled(): void
-  /** The answers that wait for what sounds are not read. */
-  forgetWaiting(): void
+  /** Nothing more is read: what is made or sounds ends, and the answers waiting are forgotten. */
+  silence(): Promise<void>
   togglePlay(): Promise<void>
   toggleNarrator(): Promise<void>
   /** What sounds pauses: the microphone is about to listen. */
@@ -78,11 +78,16 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
   }
   /** The answers that ended while another audio was made or sounded: read one after another. */
   const answers = new AnswerQueue<string>({
-    isFree: () => state === "idle" || (state === "paused" && viewers.popup.hasEnded),
+    isFree: () => !viewers.isSoundOpen && (state === "idle" || (state === "paused" && viewers.popup.hasEnded)),
     read: (text) => narrate(text, true),
     onError: failed,
   })
   popupState.set(onSpeech)
+  // A sound or a video opened takes the place of what is read, or made to be read; the answers wait for its end.
+  viewers.onSound(() => {
+    if (viewers.isSoundOpen && state !== "idle") return aside(endReading(), failed)
+    answers.next()
+  })
 
   // The answer last narrated, its language, how it was told and the file it is kept in once it has played.
   let kept = { answer: "", lang: "", mode: "answer" as NarrationMode, file: "" }
@@ -110,7 +115,7 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
         if (!isAgain) startedClips.add(file)
         // A commit's row goes on showing the reading: its audio is in the history all the same.
         if (!source.startsWith("commit:")) source = file
-        clips = withStarted(clips, startedClips)
+        clips = withStarted(clips, startedClips, dirname(file))
         shell.redraw()
       }
       return isAgain ? undefined : file
@@ -341,7 +346,8 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
   // ---- 📎 The narrations kept
 
   const refreshClips = async (): Promise<void> => {
-    clips = withStarted(await listClips(audioDir()), startedClips)
+    const folder = audioDir()
+    clips = withStarted(await listClips(folder), startedClips, folder)
     shell.redraw()
   }
 
@@ -370,6 +376,8 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
     if (source === row && state !== "idle") return endReading()
     // ⏸ in yellow at once, from the press: the text is being read and its audio made, which takes a while.
     const mine = ++readRun
+    // A narration still being written drops its text: the row pressed took its place.
+    narrating += 1
     readingRow = row
     await clipPlayer.stop()
     await narration.stop()
@@ -443,6 +451,8 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
   const readCommit = (commit: Commit, waiting?: ChildProcess): Promise<void> => answers.hold(async () => {
     const key = commitKey(commit)
     const mine = ++readRun
+    // A narration still being written drops its text: the commit took its place.
+    narrating += 1
     readingRow = key
     const view: CommitView = { commit, waiting }
     await readRelayed({
@@ -533,7 +543,10 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
       const text = plain(reply).trim()
       if (settings().narrator && text) answers.add(text)
     },
-    forgetWaiting: () => answers.clear(),
+    async silence() {
+      answers.clear()
+      if (state !== "idle") await endReading()
+    },
     togglePlay,
     toggleNarrator,
     async quiet() {

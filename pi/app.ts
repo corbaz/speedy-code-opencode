@@ -719,7 +719,7 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext, deps: AppDeps = {}
         // 🧹: every popup and menu speedy has open goes.
         closeMenu()
         copies.closePopup()
-        voice.forgetWaiting()
+        left(voice.silence())
         return viewers.closeAll()
       case "exit":
         closeMenu()

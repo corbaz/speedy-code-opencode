@@ -409,7 +409,7 @@ export default Plugin.define({
           setMenus((draft) => {
             // A commit's row goes on showing the reading: its audio is in the history all the same.
             if (!draft.clipNow.startsWith("commit:")) draft.clipNow = file
-            draft.clips = withStarted(draft.clips, startedClips)
+            draft.clips = withStarted(draft.clips, startedClips, dirname(file))
           })
         }
         return isAgain ? undefined : file
@@ -469,10 +469,20 @@ export default Plugin.define({
       },
     }
 
+    // The sound or video the person opened that is listened to now, by its view: until its end, or its popup's.
+    let openedSound: object | undefined
+    /** One opened (or played again) takes the place of what is read, or made to be read; the answers wait for its end. */
+    const setOpenedSound = (sound?: object) => {
+      if (openedSound === sound) return
+      openedSound = sound
+      if (sound && speech.state !== "idle") void endReading()
+      else answers.next()
+    }
+
     // The pause, resume and stop commands drive whichever sound is playing.
     /** The answers that ended while another audio was made or sounded, each with where its audio goes: read one after another. */
     const answers = new AnswerQueue<{ text: string; folder: string }>({
-      isFree: () => speech.state === "idle" || (speech.state === "paused" && popup.hasEnded),
+      isFree: () => !openedSound && (speech.state === "idle" || (speech.state === "paused" && popup.hasEnded)),
       read: ({ text, folder }) => narrate(text, true, "answer", undefined, folder),
       onError: (message) => toast(message, "error"),
     })
@@ -935,9 +945,10 @@ export default Plugin.define({
     }
 
     const refreshClips = async () => {
-      const found = await listClips(audioDir())
+      const folder = audioDir()
+      const found = await listClips(folder)
       setMenus((draft) => {
-        draft.clips = withStarted(found, startedClips)
+        draft.clips = withStarted(found, startedClips, folder)
       })
     }
 
@@ -1208,6 +1219,8 @@ export default Plugin.define({
       if (menus.clipNow === row && speech.state !== "idle") return endReading()
       // ⏸ in yellow at once, from the press: the text is being read and its audio made, which takes a while.
       const mine = ++readRun
+      // A narration still being written drops its text: the row pressed took its place.
+      narrating += 1
       readingRow = row
       await clipPlayer.stop()
       await narration.stop()
@@ -1306,6 +1319,8 @@ export default Plugin.define({
     const readCommit = (commit: Commit, waiting?: ReturnType<typeof spawn>) => answers.hold(async () => {
       const key = commitKey(commit)
       const mine = ++readRun
+      // A narration still being written drops its text: the commit took its place.
+      narrating += 1
       readingRow = key
       const view: CommitView = { commit, waiting }
       await readRelayed({
@@ -1792,8 +1807,13 @@ export default Plugin.define({
       const kind = popupKind(path, control)
       // A capture's preview is apart: it stands beside the others, a step aside from the last, and closes nothing.
       const shift = capturePreviews.size
+      // Listened to from now on, before what it takes the place of ends.
+      const mine = kind === "sound" && !control && !saveAs ? {} : undefined
       if (!saveAs) {
-        if (kind === "sound" && !control) popup.end()
+        if (mine) {
+          setOpenedSound(mine)
+          popup.end()
+        } else if (kind === "sound") openedSound = undefined
         if (viewers[kind] !== replacing) closeViewer(kind)
       }
       // The narrator's voice, for a narration's Resumen read aloud there (Escuchar), at the speed narrations take.
@@ -1841,6 +1861,7 @@ export default Plugin.define({
         child.stdout?.on("data", (chunk: string) => {
           reader.push(chunk)
           if (/(^|\n)shown\r?\n/.test(chunk)) tell(true)
+          if (mine && viewers.sound === child) for (const said of mediaSaid(chunk)) setOpenedSound(said === "ended" ? undefined : mine)
           // `media playing`, `media paused`, `media ended`: the popup's own button, or its sound's end. The
           // control file is set to match, so the next pause or play asked from here is a change the popup sees.
           if (!control || popup.control !== control) return
@@ -1860,12 +1881,14 @@ export default Plugin.define({
         child.on("error", () => {
           tell(false)
           closed()
+          if (mine && openedSound === mine) setOpenedSound()
           toast(failure, "error")
         })
         child.on("exit", () => {
           tell(false)
           closed()
           if (viewers[kind] === child) viewers[kind] = undefined
+          if (mine && openedSound === mine) setOpenedSound()
           capturePreviews.delete(child)
           if (control && popup.control === control) popup.end()
         })
@@ -1875,6 +1898,7 @@ export default Plugin.define({
         // Never up: the popup it was to replace closes, and its opener is told.
         tell(false)
         onClosed?.()
+        if (mine && openedSound === mine) setOpenedSound()
         toast(failure, "error")
       }
     }
@@ -1886,7 +1910,9 @@ export default Plugin.define({
      */
     const closeAll = (): void => {
       closeMenu()
+      // What is made to be read ends too: its popup would come up after the others went.
       answers.clear()
+      if (speech.state !== "idle") void endReading()
       popup.end()
       closeViewer()
       const previews = [...capturePreviews]

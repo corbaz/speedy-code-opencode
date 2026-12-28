@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test"
+import { EventEmitter } from "node:events"
 import { existsSync } from "node:fs"
 import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -10,7 +11,7 @@ import { DEFAULT_SETTINGS } from "../src/settings"
 import type { MenuSpec } from "../pi/menu"
 import type { Shell } from "../pi/shell"
 import { DATA_ROOT } from "../pi/store"
-import type { Viewers } from "../pi/viewer"
+import { createViewers, type Viewers } from "../pi/viewer"
 import { createVoice } from "../pi/voice"
 
 const root = await mkdtemp(join(tmpdir(), "speedy-pi-voice-"))
@@ -66,6 +67,8 @@ function session(folder: string) {
       return true
     },
     close: () => {},
+    isSoundOpen: false,
+    onSound: () => {},
   } as unknown as Viewers
   const voice = createVoice(shell, viewers, { set: (listener) => void (hear = listener) })
   const answer = (text: string) => {
@@ -114,11 +117,71 @@ describe("the narrator of a session in Pi", () => {
     answer("Cuarta respuesta que no llega a leerse nunca.")
     await until(() => played.length > 1)
     expect(played.map(first)).toEqual(["Primera", "Tercera"])
-    voice.forgetWaiting()
+    await voice.silence()
     say("idle")
     await settle()
     expect(played.length).toBe(2)
     await voice.stop()
+  })
+
+  test("a sound or a video opened takes the voice: the answers wait for its end, or its popup's, and none closes it", async () => {
+    const folder = join(root, "tres")
+    await mkdir(folder)
+    const media = join(folder, "video.mp4")
+    await writeFile(media, "")
+    const popups: Array<{ name: string; say: (line: string) => void; end: () => void; isEnded: () => boolean }> = []
+    const start = ((_command: string, _args: string[], options: { env: Record<string, string> }) => {
+      let isEnded = false
+      const child = Object.assign(new EventEmitter(), { stdout: Object.assign(new EventEmitter(), { setEncoding() {} }), kill: () => (end(), true) })
+      const end = (): void => {
+        if (isEnded) return
+        isEnded = true
+        child.emit("exit", 0)
+      }
+      popups.push({ name: first(options.env.SPEEDY_FILE ?? options.env.SPEEDY_IMAGE) ?? "", say: (line) => void child.stdout.emit("data", `${line}\n`), end, isEnded: () => isEnded })
+      return child
+    }) as never
+    const settings = structuredClone(DEFAULT_SETTINGS)
+    settings.narrator = true
+    const shell = {
+      cwd: () => folder,
+      branch: () => "",
+      engine: { platform: "win32", root, python: process.execPath },
+      settings: () => settings,
+      update: () => {},
+      say: () => {},
+      redraw: () => {},
+      openMenu: () => {},
+    } as unknown as Shell
+    // The popups are Windows'; the engine that makes the audios is the stand-in above.
+    const viewers = createViewers(shell, (state) => hear(state), { start, controlRoot: folder })
+    let hear = (_state: SpeechState): void => {}
+    const voice = createVoice({ ...shell, engine: { platform: "linux", root, python: process.execPath } } as unknown as Shell, viewers, { set: (listener) => void (hear = listener) })
+    const answer = (text: string): void => {
+      voice.heard(text)
+      voice.settled()
+    }
+    const seen = () => popups.map((one) => `${one.name}${one.isEnded() ? " (closed)" : ""}`)
+    answer("Primera respuesta que se lee en voz alta por la voz.")
+    await until(() => popups.length > 0)
+    answer("Segunda respuesta que se lee cuando la de antes termina.")
+    viewers.view(media, "view_file.ps1", "no")
+    await settle()
+    expect([seen(), viewers.isSoundOpen]).toEqual([["Primera (closed)", "video.mp4"], true])
+    // Its end lets the next one be read, in its place; played again before, it would go on being listened to.
+    popups[1]?.say("media ended")
+    await until(() => popups.length > 2)
+    expect(seen()).toEqual(["Primera (closed)", "video.mp4 (closed)", "Segunda"])
+    // Closed by the person, the ones waiting go on too.
+    viewers.view(media, "view_file.ps1", "no")
+    answer("Tercera respuesta que se lee la última de las tres.")
+    await settle()
+    expect(popups.length).toBe(4)
+    popups[3]?.end()
+    await until(() => popups.length > 4)
+    expect(seen().slice(3)).toEqual(["video.mp4 (closed)", "Tercera"])
+    await voice.stop()
+    viewers.closeAll()
   })
 
   test("the audios are kept by project: 📎 lists the ones of the session's folder alone", async () => {
