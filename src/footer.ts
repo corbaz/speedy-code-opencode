@@ -158,7 +158,7 @@ export function folderCommand(
   return { argv: [platform === "darwin" ? "open" : "xdg-open", folder], env: {} }
 }
 
-/** How long a click on the folder opens nothing after one that opened it. */
+/** How long a click on the folder, or on the branch, opens nothing after one that opened it. */
 export const FOLDER_PAUSE_MS = 3000
 
 /**
@@ -416,6 +416,7 @@ const TIPS: Readonly<Record<string, string>> = {
   config: "configuración de OpenCode",
   closeall: "cerrar ventanas",
   exit: "salir",
+  branch: "abrir el repo",
 }
 
 /** The small words a label keeps in small letters, past its first word: articles, and what joins words. */
@@ -555,11 +556,11 @@ export function footerControls(input: FooterInput): FooterControl[] {
   if (input.folder) {
     const text = ` ${input.folder}${input.branch ? "" : " "}`
     controls.push(separator("place"))
-    // A click opens the folder in the system's file manager.
+    // A click opens the explorer, and one on the branch the repository's page.
     controls.push({ name: "place", id: "place", text, color: FOLDER_COLOR, width: cells(text), panel: text, bold: true })
     if (input.branch) {
       const branch = ` ⎇ ${input.branch} `
-      controls.push({ name: "branch", text: branch, color: BRANCH_COLOR, width: cells(branch), panel: branch })
+      controls.push({ name: "branch", id: "branch", text: branch, color: BRANCH_COLOR, width: cells(branch), panel: branch })
     }
   }
 

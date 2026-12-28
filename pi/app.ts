@@ -16,6 +16,7 @@ import { LANGUAGES, voiceFor, voiceShortName, type SpeedySettings } from "../src
 import { plain } from "../src/narration"
 import { SOCIALS, accountLabel, accountUrl, accountsOf } from "../src/socials"
 import { statusLine } from "../src/statusline"
+import { createRepoOpener } from "../src/repo-page"
 import { openLink, readClipboard, writeClipboard } from "../src/system"
 import { answerText } from "./answer"
 import { aside } from "./aside"
@@ -146,6 +147,8 @@ export interface AppDeps {
   readonly python?: string
   /** git in speedy's clone, as the update asks it; the machine's unless given. */
   readonly git?: Git
+  /** Opens a link in the browser; the system's way unless given. */
+  readonly openLink?: (link: string) => boolean
   /** The plan's windows, asked with the provider's key; OpenCode Go's own address unless given. */
   readonly limits?: (key: string) => Promise<Limits | undefined>
   /** Where the names of the models seen so far are kept; this program's own file unless given. */
@@ -661,12 +664,16 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext, deps: AppDeps = {}
 
   // ---- What each control does
 
+  const openRepo = createRepoOpener({ open: deps.openLink })
+
   const run = (id: string): void => {
     // 📋 and 📥 of the explorer go one right after the other: a control of the bar lets go of what 📋 took.
     explorer.dropClip()
     switch (id) {
       case "place":
         return left(explorer.toggle())
+      case "branch":
+        return left(openRepo(ctx.cwd, branch).then((problem) => problem ? say(problem, "warning") : undefined))
       case MORE_ID:
         return openMenu(moreMenu())
       case "copy":

@@ -490,7 +490,7 @@ describe("the version, and the place after the exit", () => {
     expect(versionLabel(0)).toBe("")
   })
 
-  test("the folder, home as ~, and the git branch are drawn right after the exit, each in its color, and run nothing", () => {
+  test("the folder, home as ~, and the git branch are drawn right after the exit, each in its color", () => {
     const controls = footerControls({ ...base, folder: "~\\.claude\\local-mods", branch: "main" })
     // A dim bar between × and the folder, as between the footer's other parts.
     expect(controls.map((control) => control.name).slice(-4)).toEqual(["exit", "sep:place", "place", "branch"])
@@ -500,9 +500,9 @@ describe("the version, and the place after the exit", () => {
     expect(place?.color).toBe("#5fd7ff")
     expect(branch?.text).toBe(" ⎇ main ")
     expect(branch?.color).toBe("#d787ff")
-    // A click on the folder opens it in the file manager; the branch runs nothing.
+    // A click on the folder opens the explorer; one on the branch, the repository's page.
     expect(place?.id).toBe("place")
-    expect(branch?.id).toBeUndefined()
+    expect([branch?.id, branch?.tip]).toEqual(["branch", "Abrir el Repo"])
     // No branch: the folder closes the row with its own blank.
     expect(footerControls({ ...base, folder: "~" }).at(-1)?.text).toBe(" ~ ")
     expect(controls.some((control) => control.name === "version")).toBe(false)

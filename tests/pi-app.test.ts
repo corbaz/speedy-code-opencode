@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -115,6 +115,41 @@ async function until(isSo: () => boolean): Promise<void> {
 const press = (x: number, y: number): string => `\x1b[<0;${x + 1};${y + 1}M`
 
 describe("speedy's app in Pi, a session after another", () => {
+  test.skipIf(!isOwnHome)("a click on the branch opens the repository's page, once for a double click; with no page it says so", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "speedy-repo-"))
+    const git = (...args: string[]) => expect(Bun.spawnSync(["git", "-C", folder, ...args]).exitCode).toBe(0)
+    git("init", "-q", "-b", "arreglo")
+    git("-c", "user.name=a", "-c", "user.email=a@b.c", "commit", "-q", "--allow-empty", "-m", "uno")
+    git("remote", "add", "origin", "git@github.com:ana/fotos.git")
+    const one = session()
+    Object.defineProperty(one.ctx, "cwd", { value: folder })
+    const opened: string[] = []
+    const app = startApp(one.pi, one.ctx, { python: join(home, "no-python"), git: NO_GIT, openLink: (link) => opened.push(link) > 0 })
+    try {
+      await until(() => bar(one).plain.includes("⎇ arreglo"))
+      bar(one).click("⎇ arreglo")
+      bar(one).click("⎇ arreglo")
+      await until(() => opened.length > 0)
+      await settle()
+      expect([opened, one.at.said]).toEqual([["https://github.com/ana/fotos"], []])
+    } finally {
+      app.stop()
+    }
+    git("remote", "remove", "origin")
+    const bare = session()
+    Object.defineProperty(bare.ctx, "cwd", { value: folder })
+    const again = startApp(bare.pi, bare.ctx, { python: join(home, "no-python"), git: NO_GIT, openLink: (link) => opened.push(link) > 0 })
+    try {
+      await until(() => bar(bare).plain.includes("⎇ arreglo"))
+      bar(bare).click("⎇ arreglo")
+      await until(() => bare.at.said.length > 0)
+      expect([opened.length, bare.at.said]).toEqual([1, ["speedy: este repo no tiene una página web"]])
+    } finally {
+      again.stop()
+      rmSync(folder, { recursive: true, force: true })
+    }
+  })
+
   test("the run's data folder is the tests' own: without it the app's test would be skipped, and say nothing", () => {
     expect(isOwnHome).toBe(true)
   })

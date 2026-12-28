@@ -143,7 +143,9 @@ Palette commands mirror the main ones: `speedy-code: configuración`, `voces`,
 - Every label (⚙ → Ver labels), every name in the ⋯ panel and every menu's title has each word starting with a capital, but for the small words after the first (de, del, el, la, las, los, lo, y, o, en, con, a, al, por, para): **Repetir Audio**, **Compactar Chat**, **Copiar Selección**, **Pegar del Portapapeles**, **Historial de Textos**, **Historial de Imágenes**, **Historial de Audios** (📎), **Recargar Plugins** (🔄), **Enviar Prompt**, **Historial de Chats**, **Nuevo Chat**, **Corregir Prompt**. Each menu is titled as its control's label reads (📎 **Historial de Audios**, **Micrófono**, **Redes Sociales**, **Modo de Permisos**), and so is the popup of the images copied (**Historial de Imágenes**).
 - A dim bar `│` sets the footer's parts off: before the model, between the agent and the narrator, between the microphone
   and 🖋️, between + and 🔄, and between × and the folder; each goes with the control after it, shed with it.
-- After the exit, the footer shows the folder, home as `~`, and its git branch; a click on the folder
+- After the exit, the footer shows the folder, home as `~`, and its git branch. A click on the
+  branch opens the repository's page in the browser: of the remote the branch follows, of `origin`, or of any other, the first that has a page (GitHub, GitLab, Bitbucket, Azure or a server of one's own, by https or by ssh); the second click of a double
+  click opens it no more, and with no page (no remote, a folder, a name of ssh's settings) a notice says so. Pi and Gentle Shell alike. A click on the folder
   opens the explorer in OpenCode's side panel, beside the chat, and another click closes it. On top
   are the disks (each lettered drive on Windows; `/` and each mounted volume on macOS); under them the
   chosen disk's tree, open down to the session's folder, which is marked `●` and put in the middle. A

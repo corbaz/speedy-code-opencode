@@ -33,6 +33,7 @@ import { dialogAnswer, dialogCommand, fileCopyCommand, findCommand, infoCommand,
 import { POWERSHELL } from "./powershell"
 import { SCREEN_ONLY, fromFolder, leaveOnExit, resumeCommand } from "./leave"
 import { watchModels } from "./models"
+import { createRepoOpener } from "./repo-page"
 import { openLink, readClipboard, run, writeClipboard } from "./system"
 import { FOCUS_TARGET, cliConfigPath, cyclesTo, focusOf, verbosityOf, type Focus, type Verbosity } from "./focus"
 import { shotCommand, shotName, shotSaid, shotTold } from "./shot"
@@ -2159,6 +2160,8 @@ export default Plugin.define({
       const isOpen = panel?.name === EXPLORER_PANEL && route?.type === "session" && panel.sessionID === route.sessionID
       setHomeExplorer(!(isOpen || openExplorerPanel()))
     }
+    const openRepo = createRepoOpener()
+
     const runControl = async (id: string): Promise<void> => {
       // 📋 and 📥 of the explorer go one right after the other: a control of the footer lets go of what 📋 took.
       explorer.dropClip()
@@ -2225,6 +2228,10 @@ export default Plugin.define({
         case "place":
           // The folder after the exit: the explorer beside the chat.
           return toggleExplorer()
+        case "branch": {
+          const problem = await openRepo(context.location?.directory ?? process.cwd(), context.data.location.vcs.info()?.branch?.current ?? "")
+          return problem ? toast(problem) : undefined
+        }
         case "voice":
           return openMenu("voices")
         case "narrator":
