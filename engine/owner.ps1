@@ -190,14 +190,6 @@ function Get-TerminalName {
 }
 $terminalName = Get-TerminalName
 
-# Whether the window is a terminal's own, not that of an editor with a terminal in it.
-function Test-TerminalProgram {
-  if (Test-ConsoleWindow $terminalWindow) { return $true }
-  $program = try { (Get-Process -Id $terminalId -ErrorAction Stop).ProcessName } catch { '' }
-  $program -in $terminalPrograms
-}
-$terminalIsOne = $terminalWindow -ne [IntPtr]::Zero -and (Test-TerminalProgram)
-
 # A popup's signature, at the right of its bottom line: the program it belongs to (Claude Code, OpenCode:
 # $env:SPEEDY_APP), the session's folder with its git branch after the branch mark, as the footer has them
 # ($env:SPEEDY_PLACE, $env:SPEEDY_BRANCH), the terminal's name and the time, hours and minutes. What is not
@@ -326,7 +318,7 @@ function Move-ToArea($form, $was, $now) {
 #
 # Some terminals (herdr) tell a session that its tab was left, but not that their window was: the popup sees that by
 # itself (Get-PopupSaid), and tells its session (`OnPlace`, with whether the person is out of the terminal's window).
-function New-PopupWatch { @{ Hidden = $false; Count = 0; Arrived = $false; Place = ''; Front = ''; OnHide = $null; OnShow = $null; OnPlace = $null; IsOut = $null; OutCount = 0; Looks = 0; OtherCount = 0; IsUnseen = $false; Timer = $null; Moved = @{} } }
+function New-PopupWatch { @{ Hidden = $false; Count = 0; Arrived = $false; Place = ''; Front = ''; OnHide = $null; OnShow = $null; OnPlace = $null; IsOut = $null; OutCount = 0; Looks = 0; Clients = $null; OtherCount = 0; IsUnseen = $false; Timer = $null; Moved = @{} } }
 $popupWatch = New-PopupWatch
 
 # Whether the popup can tell its terminal's window from the others. One closed since the popup was made is waited for
@@ -381,7 +373,7 @@ function Test-PopupAway {
   # From one window to another there is none in front for a moment.
   for ($try = 0; $try -lt 5 -and $ownerNative -and (Get-FrontWindow) -eq [IntPtr]::Zero; $try++) { Start-Sleep -Milliseconds 20 }
   $said = Read-PopupWord $env:SPEEDY_HERE
-  $place = try { Update-TerminalWindow $said 1; Get-PopupPlace $said } catch { '' }
+  $place = try { Update-TerminalWindow $said 1; Get-PopupPlace } catch { '' }
   if ((Get-PopupSaid $said $place (Test-TerminalKnown)) -ne 'away') { return $false }
   [bool]$env:SPEEDY_CAME -or $place -in @('terminal', 'other', 'gone')
 }
@@ -412,9 +404,8 @@ function Get-FrontWindow { $ownerNative::GetForegroundWindow() }
 # The window in front, or the one that owns it, all the way up.
 function Get-FrontRoot { $ownerNative::GetAncestor((Get-FrontWindow), 3) }
 $popupRoots = @{}
-# Whose window is in front (Step-PopupWatch). An editor with a terminal in it tells that the terminal was left for a
-# file of it too: that is no other terminal, so its window counts then as any other program's.
-function Get-PopupPlace([string]$said) {
+# Whose window is in front (Step-PopupWatch).
+function Get-PopupPlace {
   if ((Test-TerminalKnown) -and ($terminalLost -or -not (Test-TerminalShown))) { return 'gone' }
   $front = Get-FrontWindow
   if ($front -eq [IntPtr]::Zero) { return '' }
@@ -423,10 +414,12 @@ function Get-PopupPlace([string]$said) {
   if ([int]$id -eq $PID) { return 'own' }
   # Another popup is its terminal's window's, as this one is.
   $root = Get-FrontRoot
-  if ($terminalWindow -ne [IntPtr]::Zero -and $root -eq $terminalWindow) { return $(if ($said -eq 'away' -and -not $terminalIsOne) { '' } else { 'terminal' }) }
+  if ($terminalWindow -ne [IntPtr]::Zero -and $root -eq $terminalWindow) { return 'terminal' }
   if (-not $popupRoots.ContainsKey($root)) {
-    $program = try { (Get-Process -Id (Get-WindowProgram $root) -ErrorAction Stop).ProcessName } catch { '' }
-    $popupRoots[$root] = if ((Test-ConsoleWindow $root) -or $program -in $terminalPrograms) { 'other' } else { '' }
+    # Another window of its terminal's program (VS Code) has terminals of its own.
+    $id = Get-WindowProgram $root
+    $program = try { (Get-Process -Id $id -ErrorAction Stop).ProcessName } catch { '' }
+    $popupRoots[$root] = if (($id -and $id -eq $terminalId) -or (Test-ConsoleWindow $root) -or $program -in $terminalPrograms) { 'other' } else { '' }
   }
   $popupRoots[$root]
 }
@@ -461,7 +454,6 @@ function Set-TerminalWindow([IntPtr]$window) {
   $script:terminalWindow = $window
   $script:terminalId = Get-WindowProgram $window
   $script:terminalLost = $false
-  $script:terminalIsOne = Test-TerminalProgram
   $script:terminalName = Get-TerminalName
   foreach ($one in @([System.Windows.Forms.Application]::OpenForms)) {
     $one.TopMost = $false
@@ -484,12 +476,18 @@ function Update-TerminalWindow([string]$said, [int]$looks = 8) {
 }
 
 # herdr's window open again: the popups are its own from now on. herdr shown where no window is found: they are as any
-# other's there.
+# other's there. That one is a process of herdr's started since: the line of every process, slow to read, is read again
+# only then.
 function Find-LostTerminal {
-  if (-not (Get-Process -Name 'herdr-app', 'hc' -ErrorAction SilentlyContinue)) { return }
+  $clients = @(Get-Process -Name 'hc', 'herdr-core' -ErrorAction SilentlyContinue | ForEach-Object { $_.Id } | Sort-Object) -join ' '
+  $isSame = $clients -eq $popupWatch.Clients
+  if ($isSame -and -not (Get-Process -Name 'herdr-app', 'hc' -ErrorAction SilentlyContinue)) { return }
   $found = Find-HerdrWindow (Get-ProgramWindows)
   if ($found -ne [IntPtr]::Zero) { Set-TerminalWindow $found; return }
-  if (-not (Get-Process -Name 'hc' -ErrorAction SilentlyContinue) -or -not (Test-HerdrAttached (Get-ProcessTable))) { return }
+  if ($isSame) { return }
+  $isAttached = Test-HerdrAttached (Get-ProcessTable)
+  $popupWatch.Clients = $clients
+  if (-not $isAttached) { return }
   $script:terminalWindow = [IntPtr]::Zero
   $script:terminalId = 0
   $script:terminalLost = $false
@@ -502,7 +500,7 @@ function Update-PopupWatch {
   $said = Read-PopupWord $env:SPEEDY_HERE
   Update-TerminalWindow $said
   $file = "$($env:SPEEDY_HERE).front"
-  $place = Get-PopupPlace $said
+  $place = Get-PopupPlace
   $front = Read-PopupFront
   if ($place -eq 'own' -and $front -ne "$PID") { [IO.File]::WriteAllText($file, "$PID"); $front = "$PID" }
   elseif ($place -ne 'own' -and $front -eq "$PID") { [IO.File]::WriteAllText($file, ''); $front = '' }

@@ -270,6 +270,66 @@ describe("the popups belong to the terminal they were opened from", () => {
     expect(said.stdout.toString().split(/\r?\n/).filter(Boolean)).toEqual(["False", "False", "True", "False"])
   }, 20000)
 
+  test.skipIf(process.platform !== "win32")("herdr's window closed with its popup up: it waits, its session told, until herdr is open again", () => {
+    const folder = mkdtempSync(join(tmpdir(), "speedy-closed-"))
+    try {
+      // The session is told nothing: it goes on saying that they are here.
+      writeFileSync(join(folder, "here.txt"), "here")
+      const said = Bun.spawnSync(
+        [
+          POWERSHELL,
+          "-NoProfile",
+          "-NonInteractive",
+          "-Command",
+          // The windows are real ones, never shown.
+          `. '${join(engine, "owner.ps1")}'; Add-Type -AssemblyName System.Windows.Forms
+          $first = New-Object System.Windows.Forms.Form; $second = New-Object System.Windows.Forms.Form
+          $terminalWindow = $first.Handle; $terminalLost = $false; $open = $first.Handle; $places = @()
+          function Test-TerminalShown { $true }
+          function Get-FrontWindow { $terminalWindow }
+          function Get-FrontRoot { $terminalWindow }
+          function Get-ProgramWindows { @{} }
+          function Find-HerdrWindow { $open }
+          function Get-Process { [pscustomobject]@{ Id = 7; ProcessName = 'herdr-app' } }
+          function Test-HerdrAttached { $false }
+          function Get-ProcessTable { @{} }
+          $popupWatch.OnPlace = { param($isOut) $script:places += $isOut }
+          function Show-Looks([int]$count) { for ($i = 0; $i -lt $count; $i++) { Update-PopupWatch }; "$($popupWatch.Hidden) $terminalLost $places" }
+          Show-Looks 5
+          $first.Dispose(); $open = [IntPtr]::Zero; Show-Looks 15
+          $open = $second.Handle; Show-Looks 15
+          "$($terminalWindow -eq $second.Handle)"`,
+        ],
+        { env: { ...process.env, HC_TERMINAL_ID: "t1", SPEEDY_CAME: "", SPEEDY_HERE: join(folder, "here.txt") } },
+      )
+      expect([said.stderr.toString(), ...said.stdout.toString().split(/\r?\n/).filter(Boolean)]).toEqual(["", "False False False", "True True False True", "False False False True False", "True"])
+    } finally {
+      rmSync(folder, { recursive: true, force: true })
+    }
+  }, 20000)
+
+  test.skipIf(process.platform !== "win32")("with herdr closed the line of every process is read again only as a process of herdr's starts, by either name", () => {
+    const said = Bun.spawnSync([
+      POWERSHELL,
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      `. '${join(engine, "owner.ps1")}'; Add-Type -AssemblyName System.Windows.Forms
+      $running = @(@(7, 'hc'), @(8, 'herdr-core')); $tables = 0; $isAttached = $false; $terminalLost = $true
+      function Get-Process([string[]]$Name) { foreach ($one in $running) { if ($one[1] -in $Name) { [pscustomobject]@{ Id = $one[0] } } } }
+      function Get-ProgramWindows { @{} }
+      function Find-HerdrWindow { [IntPtr]::Zero }
+      function Get-ProcessTable { $script:tables++; @{} }
+      function Test-HerdrAttached { $isAttached }
+      function Show-Looks { for ($i = 0; $i -lt 5; $i++) { if ($terminalLost) { Find-LostTerminal } }; "$tables $terminalLost" }
+      Show-Looks
+      $running = @(, @(8, 'herdr-core')); Show-Looks
+      # Attached by herdr-core alone, with no hc.
+      $isAttached = $true; $running = @(@(8, 'herdr-core'), @(9, 'herdr-core')); Show-Looks`,
+    ])
+    expect([said.stderr.toString(), ...said.stdout.toString().split(/\r?\n/).filter(Boolean)]).toEqual(["", "1 True", "2 True", "3 False"])
+  }, 20000)
+
   test.skipIf(process.platform !== "win32")("the popups no one saw yet come up on their terminal's screen, every one of them, each in its place", () => {
     const said = Bun.spawnSync([
       POWERSHELL,
@@ -286,18 +346,23 @@ describe("the popups belong to the terminal they were opened from", () => {
     expect(said.stdout.toString().split(/\r?\n/).filter(Boolean)).toEqual(["2038,43", "2150,43"])
   }, 20000)
 
-  test.skipIf(process.platform !== "win32")("in an editor's window (VS Code) the terminal left for a file is no other terminal; in a terminal's own it is another tab", () => {
+  test.skipIf(process.platform !== "win32")("another terminal of the same program, in its window or in another one, is another terminal, in an editor (VS Code) too: the popup waits", () => {
     const said = Bun.spawnSync([
       POWERSHELL,
       "-NoProfile",
       "-NonInteractive",
       "-Command",
       `. '${join(engine, "owner.ps1")}'
-      function Test-TerminalShown { $true }; function Get-FrontWindow { [IntPtr]11 }; function Get-FrontRoot { [IntPtr]11 }; function Get-WindowProgram { 7 }
-      $terminalWindow = [IntPtr]11; $terminalId = 7; $terminalLost = $false
-      foreach ($isTerminal in $true, $false) { $terminalIsOne = $isTerminal; "$isTerminal [$(Get-PopupPlace 'here')] [$(Get-PopupPlace 'away')]" }`,
+      # Windows 11 and 12 are of one program (7), 13 of another (9).
+      function Test-TerminalShown { $true }; function Get-FrontWindow { [IntPtr]$front }; function Get-FrontRoot { [IntPtr]$front }
+      function Get-WindowProgram($window) { if ([int]$window -eq 13) { 9 } else { 7 } }
+      function Get-Process($Id) { [pscustomobject]@{ Id = $Id; ProcessName = $(if ($Id -eq 9) { 'chrome' } else { $program }) } }
+      foreach ($program in 'WindowsTerminal', 'Code') { foreach ($left in 11, 12, 13) {
+        Set-TerminalWindow ([IntPtr]11); $watch = New-PopupWatch; $popupRoots.Clear()
+        "$program $left $(@(foreach ($said in 'here', 'away', 'away', 'here') { $front = if ($said -eq 'here') { 11 } else { $left }; Step-PopupWatch $watch $said '' (Get-PopupPlace); [int]$watch.Hidden }))"
+      } }`,
     ])
-    expect(said.stdout.toString().split(/\r?\n/).filter(Boolean)).toEqual(["True [terminal] [terminal]", "False [terminal] []"])
+    expect(said.stdout.toString().split(/\r?\n/).filter(Boolean)).toEqual(["WindowsTerminal", "Code"].flatMap((program) => [`${program} 11 0 0 1 0`, `${program} 12 0 0 1 0`, `${program} 13 0 0 0 0`]))
   }, 20000)
 
   test("a popup opened while the person is elsewhere takes nothing and starts out of sight, on both systems", async () => {
