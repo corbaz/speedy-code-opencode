@@ -1,10 +1,13 @@
 import { CliRenderEvents } from "@opentui/core"
 import { expect, test } from "bun:test"
+import { EventEmitter } from "node:events"
 import { existsSync } from "node:fs"
 import { mkdir, mkdtemp, rm, symlink } from "node:fs/promises"
 import { homedir, tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
+
+import { followTerminalFocus } from "../src/here"
 
 /**
  * OpenCode's program: on the PATH, else where its installer and Bun put it. A shell that reads no profile
@@ -44,10 +47,18 @@ test("documents the composer boundary from the public TUI contract", async () =>
 test("the terminal's focus and the command that gives the keys back are told by the names the plugin uses", async () => {
   const entrypoint = fileURLToPath(import.meta.resolve("@opencode/plugin/tui"))
   const declarations = await Bun.file(join(dirname(entrypoint), "context.d.ts")).text()
-  const source = await Bun.file("src/tui.tsx").text()
+  const screen = new EventEmitter()
+  const told: boolean[] = []
+  const leave = followTerminalFocus(screen, (isFocused) => void told.push(isFocused))
 
-  expect([CliRenderEvents.FOCUS, CliRenderEvents.BLUR] as string[]).toEqual(["focus", "blur"])
-  for (const name of ["focus", "blur"]) expect(source).toContain(`screenFocus?.on?.("${name}"`)
+  screen.emit(CliRenderEvents.BLUR)
+  screen.emit(CliRenderEvents.FOCUS)
+  expect(told).toEqual([false, true])
+  leave()
+  screen.emit(CliRenderEvents.BLUR)
+  expect(told).toEqual([false, true])
+  // A host that tells of no focus is left as it is.
+  followTerminalFocus(undefined, () => {})()
   expect(declarations).toMatch(/\bdispatch\(/)
 })
 

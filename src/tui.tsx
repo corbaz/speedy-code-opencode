@@ -74,7 +74,7 @@ import {
 } from "./clipboard-history"
 import { Narration, SPEED, historyName, plain } from "./narration"
 import { createPolisher } from "./polish"
-import { Here } from "./here"
+import { Here, followTerminalFocus } from "./here"
 import { AnswerQueue, type ComingAnswer } from "./queue"
 import {
   DEFAULT_SETTINGS,
@@ -170,9 +170,6 @@ export const APP_NAME = "OpenCode"
 /** Where the popup of images standing by is kept for the whole process, so a plugin loaded again finds it. */
 const COPIES_STANDBY = Symbol.for("speedy-code.copies-standby")
 process.env.SPEEDY_APP = APP_NAME
-
-/** How the renderer is asked to tell when the terminal gets the focus and when it loses it. */
-type FocusListening = (event: "focus" | "blur", listener: () => void) => void
 
 /** Where the Claude Code plugin keeps the same environment: used when this one was never installed. */
 export const CLAUDE_ROOT = join(homedir(), ".claude", "speedy-code")
@@ -368,11 +365,7 @@ export default Plugin.define({
     // Every popup started from here is told whether the person is in this terminal, by its file.
     const here = new Here(join(DATA_ROOT, "control"))
     process.env.SPEEDY_HERE = here.file
-    const onFocus = () => here.tell(true)
-    const onBlur = () => here.tell(false)
-    const screenFocus = context.renderer as unknown as { on?: FocusListening; off?: FocusListening } | undefined
-    screenFocus?.on?.("focus", onFocus)
-    screenFocus?.on?.("blur", onBlur)
+    const leaveFocus = followTerminalFocus(context.renderer, (isFocused) => here.tell(isFocused))
 
     // A sound that ends leaves no row of the history menu marked as playing.
     // The 📎 row reading now, from its press until its narration is in the history, and the press last made:
@@ -2987,8 +2980,7 @@ export default Plugin.define({
       void dictation.stop()
       void popup.stop()
       void clipPlayer.stop()
-      screenFocus?.off?.("focus", onFocus)
-      screenFocus?.off?.("blur", onBlur)
+      leaveFocus()
       here.end()
       return narration.stop()
     }

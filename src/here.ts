@@ -9,6 +9,24 @@ import { randomUUID } from "node:crypto"
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 
+/** The renderer of a host, as far as it tells whether its terminal has the focus. */
+interface FocusTeller {
+  on?(event: "focus" | "blur", listener: () => void): unknown
+  off?(event: "focus" | "blur", listener: () => void): unknown
+}
+
+/** Tells `tell` as the terminal of `screen` gets the focus or loses it, until what it returns is called. */
+export function followTerminalFocus(screen: unknown, tell: (isFocused: boolean) => void): () => void {
+  const teller = screen as FocusTeller | undefined
+  const [onFocus, onBlur] = [() => tell(true), () => tell(false)]
+  teller?.on?.("focus", onFocus)
+  teller?.on?.("blur", onBlur)
+  return () => {
+    teller?.off?.("focus", onFocus)
+    teller?.off?.("blur", onBlur)
+  }
+}
+
 /** Whether a process goes on: a popup that ended in front left its own in the file. */
 function isAlive(id: number): boolean {
   try {
