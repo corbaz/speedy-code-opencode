@@ -71,7 +71,10 @@ Palette commands mirror the main ones: `speedy-code: configuración`, `voces`,
   once that one ends or its popup is closed. Several wait in order. ⏸ on one being made skips it, and what is
   pressed by hand (⏵, a row of the audio menu, a voice's ▶) sounds at once, the ones waiting after it. A
   sound or a video opened from the explorer counts as one: the replies wait for its end, or for its popup to be
-  closed. The narrator off, 🧹, the stop command and the session's end forget the ones waiting. Pi and Gentle Shell alike.
+  closed. A reply that ends, or whose audio is ready, while you are elsewhere (another terminal, another tab, a
+  browser) never sounds there: its popup waits in its own terminal, paused, and is there when you come back, for you
+  to press play. A reply that ends with you present takes the place of one that came late and nobody played; that one
+  stays in the audio menu. The narrator off, 🧹, the stop command and the session's end forget the ones waiting. Pi and Gentle Shell alike.
 - The audio menu has **≡ leer los últimos commits** after the rows that read: it shows the working folder's last 20
   commits instead of the audios, newest first, each with ▶, its subject, its short hash and its date;
   **‹ volver al historial** goes back. ▶ (or a press on the row) reads the whole message, subject then body, in
@@ -148,7 +151,7 @@ Palette commands mirror the main ones: `speedy-code: configuración`, `voces`,
   lists at most 500 entries, then `… y N más`. Each disk keeps the folders open in it.
   On the home screen, where OpenCode has no side panel, the mod draws the same explorer at the right
   of the screen, over it, above the footer; a session opened from there takes it to the side panel.
-  The explorer is open from the start, and each session shown (a new one, another one, or one moved
+  The explorer is open from the start (the keys stay in the prompt), and each session shown (a new one, another one, or one moved
   by 📍's **Seguir esta**) opens it again on that session's folder.
   Under the disks, the path: each folder from the disk down to the row selected, or to the session's folder while none is, the last one in bold; where they do not all fit, the disk, `…` and the last ones that do. A folder of the path pressed is gone to. Under the path, one field, marked with a yellow magnifier; a press on the magnifier or anywhere on its line gives it the keys: it takes a path pasted (`D:\Excel\rand.xlsx`, quoted or not; one not absolute, as `src/app.ts`,
   is taken from the session's folder) and, on Enter, opens the tree down to it and marks it in yellow
@@ -222,7 +225,7 @@ Palette commands mirror the main ones: `speedy-code: configuración`, `voces`,
   is written or copied. Gentle Shell adds its own `To resume in gentle-shell:` line below.
 - Preferences survive a restart in one durable store entry.
 - On Windows, OpenCode's service, which has no console of its own, no longer flashes a terminal window each time it runs git or another console program: the plugin gives it a console with no window as it loads, and the programs it starts share it.
-- The popups (the viewer, the player and its Resumen, the image, the dialogs of ✏ 🗑 📥 📁 ℹ) belong to the terminal they were opened from: they stand above its window and no other, open on its screen, and another program in front covers them. On Windows they are owned by the terminal's window, so they go and come back with it when it is minimized and restored; on macOS they hide while another program is in front and come back with the terminal. Where no terminal is found (over ssh, under tmux's server) they stay above every window, as before. At the right of its bottom line each popup says whose it is and the time: the program (`OpenCode`), the session's folder with its git branch as the footer has them, the terminal's name and the hour and minutes, by the system's clock: `OpenCode - ~\.claude\local-mods ⎇ main - Windows Terminal - 08:50`. Each part in its color: the program in orange, the folder in cyan and the branch in purple, as the footer has them, the terminal and the time in grey.
+- The popups (the viewer, the player and its Resumen, the image, the dialogs of ✏ 🗑 📥 📁 ℹ) belong to the terminal they were opened from: they stand above its window and no other, open on its screen, and another program in front covers them. On Windows they are owned by the terminal's window, so they go and come back with it when it is minimized and restored; on macOS they hide while another program is in front and come back with the terminal. Where no terminal is found (over ssh, under tmux's server) they stay above every window, as before. Several sessions open at once, each in its terminal or its terminal's tab, keep their popups apart: a popup is seen, and sounds, only while the person is in the terminal it belongs to. Going to another terminal hides it and pauses what it plays; coming back shows it again, and what was sounding goes on. A program that is no terminal (a browser, an editor) in front leaves a sound that was already playing go on. The program tells which terminal has the focus as the terminal itself reports it; one that never reports it (an old terminal, tmux without `focus-events on`) works as before. At the right of its bottom line each popup says whose it is and the time: the program (`OpenCode`), the session's folder with its git branch as the footer has them, the terminal's name and the hour and minutes, by the system's clock: `OpenCode - ~\.claude\local-mods ⎇ main - Windows Terminal - 08:50`. Each part in its color: the program in orange, the folder in cyan and the branch in purple, as the footer has them, the terminal and the time in grey.
 
 ## Known limitations
 
