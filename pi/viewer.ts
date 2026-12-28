@@ -16,7 +16,7 @@ import { run } from "../src/system"
 import { createViewerReader, mediaSaid, popupCheckCommand, popupKind, viewerCommand, type ViewerScript } from "../src/viewer"
 import { controlFile, removeControl, writeControl } from "./control"
 import { appName } from "./env"
-import { createLines } from "./lines"
+import { createLines } from "../src/lines"
 import type { Shell } from "./shell"
 
 export interface ViewOptions {

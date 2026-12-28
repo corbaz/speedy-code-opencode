@@ -43,6 +43,7 @@ import { remoteAnswer, remoteCommand, withRemotes } from "./remote"
 import { EXPLORER_PANEL, ExplorerPanel, type ExplorerPanelApi } from "./explorer-panel"
 import { behindOrigin, takeUpdate, type Git } from "./update"
 import { ClipPlayer, listClips, projectAudios, withStarted, type HistoryClip } from "./history"
+import { createLines } from "./lines"
 import {
   DESKTOP_FONT,
   DESKTOP_FONT_COPIED,
@@ -409,7 +410,7 @@ export default Plugin.define({
           setMenus((draft) => {
             // A commit's row goes on showing the reading: its audio is in the history all the same.
             if (!draft.clipNow.startsWith("commit:")) draft.clipNow = file
-            draft.clips = withStarted(draft.clips, startedClips, dirname(file))
+            draft.clips = withStarted(draft.clips, startedClips, audioDir())
           })
         }
         return isAgain ? undefined : file
@@ -1858,18 +1859,22 @@ export default Plugin.define({
           else void typeIntoPrompt(said.text)
         })
         child.stdout?.setEncoding("utf8")
-        child.stdout?.on("data", (chunk: string) => {
-          reader.push(chunk)
-          if (/(^|\n)shown\r?\n/.test(chunk)) tell(true)
-          if (mine && viewers.sound === child) for (const said of mediaSaid(chunk)) setOpenedSound(said === "ended" ? undefined : mine)
+        // Read by whole lines: one cut between two pieces of the output is still heard.
+        const lines = createLines((line) => {
+          if (line === "shown") tell(true)
+          if (mine && viewers.sound === child) for (const said of mediaSaid(line)) setOpenedSound(said === "ended" ? undefined : mine)
           // `media playing`, `media paused`, `media ended`: the popup's own button, or its sound's end. The
           // control file is set to match, so the next pause or play asked from here is a change the popup sees.
           if (!control || popup.control !== control) return
-          for (const said of mediaSaid(chunk)) {
+          for (const said of mediaSaid(line)) {
             const state = said === "playing" ? "playing" : "paused"
             void writeControl(control, state === "playing" ? "play" : "pause")
             popup.set(state, said === "ended")
           }
+        })
+        child.stdout?.on("data", (chunk: string) => {
+          reader.push(chunk)
+          lines.push(chunk)
         })
         // Ended or never started, it is closed: once.
         let isClosed = false

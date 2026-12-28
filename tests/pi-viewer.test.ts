@@ -6,7 +6,7 @@ import { join } from "node:path"
 
 import { DEFAULT_SETTINGS } from "../src/settings"
 import type { Shell } from "../pi/shell"
-import { createLines } from "../pi/lines"
+import { createLines } from "../src/lines"
 import { createViewers } from "../pi/viewer"
 
 /** A process as the popups hold one: what it says, and how it ends. */

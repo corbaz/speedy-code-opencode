@@ -25,6 +25,9 @@ await writeFile(
 const file = process.env.NARRATOR_SAVE_AS; mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, process.env.NARRATOR_TEXT)`,
 )
 
+// The model that translates or sums up, in place of polish.py: it takes a while.
+await writeFile(join(root, "engine", "polish.py"), `setTimeout(() => console.log(JSON.stringify({ text: "Resumida la respuesta larga." })), 700)`)
+
 const until = async (is: () => boolean | Promise<boolean>) => {
   for (let tries = 0; tries < 400 && !(await is()); tries += 1) await new Promise((resolve) => setTimeout(resolve, 10))
 }
@@ -76,7 +79,9 @@ function session(folder: string) {
     voice.settled()
   }
   const rows = () => (menu?.build(120) ?? []).map((row) => row.spans.map((span) => span.text).join(""))
-  return { voice, answer, played, say, rows, settings }
+  /** Presses the row of 📎 that has `text`. */
+  const press = (text: string) => (menu?.build(120) ?? []).find((row) => row.spans.some((span) => span.text.includes(text)))?.action?.()
+  return { voice, answer, played, say, rows, press, settings }
 }
 
 const first = (path: string | undefined) => path?.split(/[\\/]/).pop()?.split("-")[0]
@@ -121,6 +126,23 @@ describe("the narrator of a session in Pi", () => {
     say("idle")
     await settle()
     expect(played.length).toBe(2)
+    await voice.stop()
+  })
+
+  test("a narration still being written by the model never cuts the row pressed meanwhile", async () => {
+    const folder = join(root, "cuatro")
+    const { voice, answer, played, say, press } = session(folder)
+    answer("Primera respuesta que se lee en voz alta por la voz.")
+    await until(() => played.length > 0)
+    say("idle")
+    await voice.openHistory()
+    // Long, it is told short by the model; a row of 📎 is pressed before it answers.
+    answer("Una respuesta larga que el modelo resume antes de que se lea en voz alta. ".repeat(60))
+    await until(() => voice.state() === "thinking")
+    press("Primera")
+    await until(() => played.length > 1)
+    await new Promise((resolve) => setTimeout(resolve, 1200))
+    expect(played.map(first)).toEqual(["Primera", "Primera"])
     await voice.stop()
   })
 

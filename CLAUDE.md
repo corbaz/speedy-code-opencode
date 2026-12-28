@@ -54,6 +54,7 @@ other test framework in the project.
 | `src/speech.ts` | The one-sound-at-a-time contract narration and playback share |
 | `src/narration.ts` | Reading a reply aloud, saving it, pausing it |
 | `src/history.ts` | Each project's folder of kept narrations, listing them and playing one back |
+| `src/lines.ts` | A process's output line by whole line |
 | `src/queue.ts` | The answers that wait while another audio is made or sounds |
 | `src/dictation.ts` | The microphone contract of `engine/listen.py` |
 | `src/polish.ts` | The wand contract of `engine/polish.py` |
@@ -82,7 +83,7 @@ other test framework in the project.
 | `pi/menu.ts`, `pi/menus.ts`, `pi/settings-menu.ts`, `pi/config.ts` | The framed menus as overlays, each menu's rows, ⚙ and what it checks and runs |
 | `pi/voice.ts`, `pi/answer.ts`, `pi/control.ts`, `pi/ear.ts`, `pi/copies.ts`, `pi/viewer.ts` | The narrator, the dictation and the pen, the histories and 📸, the popups |
 | `pi/explorer.ts`, `pi/explorer-view.ts`, `pi/canvas.ts`, `pi/keys.ts` | The explorer as an overlay at the screen's right: its place, its drawing, a grid of cells, a key read for its field |
-| `pi/workspace.ts`, `pi/draft.ts`, `pi/gentle.ts`, `pi/aside.ts`, `pi/lines.ts` | The window's work moved to another folder, the prompt's draft kept across Pi's own commands, Gentle Shell's own status row hidden while speedy's is drawn, work a control does not wait for, a process's output line by whole line |
+| `pi/workspace.ts`, `pi/draft.ts`, `pi/gentle.ts`, `pi/aside.ts` | The window's work moved to another folder, the prompt's draft kept across Pi's own commands, Gentle Shell's own status row hidden while speedy's is drawn, work a control does not wait for |
 | `pi/store.ts`, `pi/env.ts` | What survives a restart in Pi (`~/.pi/speedy-code`), and where speedy's files are |
 | `setup/pi_extension.py` | Registers `pi/index.ts` in `extensions` of both homes' settings.json; `--check`, `--remove` |
 | `engine/` | The original scripts. `listen.py` differs only in where it finds its model |
