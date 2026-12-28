@@ -2,13 +2,14 @@
  * The narrations kept on disk, and playing one back.
  *
  * `engine/speak.ps1` and `speak.py` save every narration under the data root's
- * `audio` folder; `engine/play.ps1` and `play.py` play one back through the same
+ * `audio` folder, in one of its project's own; `engine/play.ps1` and `play.py` play one back through the same
  * control-file contract the narration uses. This module lists what was kept and
  * drives the player, so the history menu only chooses a clip.
  */
 
+import { readFileSync, statSync } from "node:fs"
 import { readdir, stat } from "node:fs/promises"
-import { join, posix, win32 } from "node:path"
+import { dirname, join, posix, resolve, win32 } from "node:path"
 
 import type { SpeechState } from "./footer"
 import { POWERSHELL } from "./powershell"
@@ -16,6 +17,33 @@ import { SpeechSession, type SpeakingProcess } from "./speech"
 
 /** How many of the newest narrations the history lists and plays. */
 export const HISTORY_LENGTH = 10
+
+/** How much of a project's path names its folder of audios: its end, which tells it from its neighbors. */
+const PROJECT_KEY_LENGTH = 100
+
+/** The name a project's folder of audios has, from its path: `C:\\www\\Mi App` is `c-www-mi-app`, as Claude Code's speedy names it. */
+export function projectKey(folder: string): string {
+  const name = folder.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "")
+  return name.slice(-PROJECT_KEY_LENGTH).replace(/^-+/, "") || "root"
+}
+
+/** The repository `folder` is in (a worktree's is the one it came from), else `folder` itself. */
+export function projectFolder(folder: string): string {
+  for (let at = resolve(folder); ; at = dirname(at)) {
+    const mark = statSync(join(at, ".git"), { throwIfNoEntry: false })
+    if (mark?.isDirectory()) return at
+    if (mark) {
+      const kept = /^gitdir: (.+)[\\/]\.git[\\/]worktrees[\\/][^\\/]+$/.exec(readFileSync(join(at, ".git"), "utf8").trim())
+      return kept?.[1] ? resolve(at, kept[1]) : at
+    }
+    if (dirname(at) === at) return folder
+  }
+}
+
+/** Where the narrations of the project `folder` is in are kept, under the data root. */
+export function projectAudios(root: string, folder: string): string {
+  return join(root, "audio", projectKey(projectFolder(folder)))
+}
 
 /** One kept narration. */
 export interface HistoryClip {

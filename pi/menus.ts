@@ -303,7 +303,7 @@ export function historyMenu(state: () => HistoryMenuInput): MenuSpec {
     }
     rows.push({ spans: [{ text: " ≡ ", color: CLIP_IDLE, bold: true }, { text: " leer los últimos commits", color: CLIPS_COLOR, bold: true }], action: () => input.on.openCommits() })
     if (input.clips.length === 0) {
-      rows.push({ spans: [{ text: "  Todavía no hay audios. Se guardan cada vez que se lee una respuesta o el portapapeles.", color: MUTED }] })
+      rows.push({ spans: [{ text: "  Todavía no hay audios de este proyecto. Se guardan cada vez que se lee una respuesta o el portapapeles.", color: MUTED }] })
     }
     for (const clip of input.clips) {
       const sign = signOf(clip.path, "▶")

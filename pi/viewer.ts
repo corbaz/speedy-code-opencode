@@ -43,6 +43,8 @@ export interface ViewOptions {
 /** A narration kept, sounding in the viewer's popup: driven by a control file the popup obeys. */
 export interface PopupSound {
   readonly state: SpeechState
+  /** Whether it came to its end: the popup stays up, paused there, and nothing is listened to. */
+  readonly hasEnded: boolean
   pause(): Promise<void>
   resume(): Promise<void>
   /** Ends the sound and its popup; `except` is a popup that stays up (the one a commit's arrow waits in). */
@@ -89,8 +91,10 @@ export function createViewers(shell: Shell, onPopupState: (state: SpeechState) =
 
   let popupState: SpeechState = "idle"
   let popupControl = ""
-  const setPopup = (state: SpeechState): void => {
+  let hasEnded = false
+  const setPopup = (state: SpeechState, isEnd = false): void => {
     popupState = state
+    hasEnded = isEnd
     onPopupState(state)
   }
   /** The popup closed, or was told to: its narration is over. */
@@ -99,11 +103,15 @@ export function createViewers(shell: Shell, onPopupState: (state: SpeechState) =
     const control = popupControl
     popupControl = ""
     setPopup("idle")
-    if (control) void removeControl(control)
+    // One that cannot be removed stays: nothing reads it any more.
+    if (control) removeControl(control).catch(() => undefined)
   }
   const popup: PopupSound = {
     get state() {
       return popupState
+    },
+    get hasEnded() {
+      return hasEnded
     },
     async pause() {
       if (popupState !== "playing") return
@@ -201,14 +209,14 @@ export function createViewers(shell: Shell, onPopupState: (state: SpeechState) =
       // Read by whole lines: one cut between two pieces of the output is still heard.
       const lines = createLines((line) => {
         if (line === "shown") tell(true)
-        // `media playing`, `media paused`: the popup's own button. The control file is set to match, so the
+        // `media playing`, `media paused`, `media ended`: the popup's own button, or its sound's end. The control file is set to match, so the
         // next pause or play asked from the bar is a change the popup sees.
         if (!control || popupControl !== control) return
         for (const said of mediaSaid(line)) {
           const state = said === "playing" ? "playing" : "paused"
           // A control file that cannot be written (its folder gone) changes nothing here: the bar says the state.
           writeControl(control, state === "playing" ? "play" : "pause").catch(() => undefined)
-          setPopup(state)
+          setPopup(state, said === "ended")
         }
       })
       child.stdout?.on("data", (chunk: string) => {

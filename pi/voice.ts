@@ -13,9 +13,10 @@ import { basename, join } from "node:path"
 import { createPlayer, createSpeaker } from "../src/engine"
 import type { SpeechState } from "../src/footer"
 import { CommitAudios, commitKey, readCommitKept, commitMessage, commitReading, commitTitle, readCommits, readRelayed, takeStep, waitingFrom, type Relay, shownFrom as rowSource, type Commit, type CommitList } from "../src/commits"
-import { ClipPlayer, listClips, withStarted, type HistoryClip } from "../src/history"
+import { ClipPlayer, listClips, projectAudios, withStarted, type HistoryClip } from "../src/history"
 import { Narration, historyName, plain } from "../src/narration"
 import { createPolisher } from "../src/polish"
+import { AnswerQueue } from "../src/queue"
 import { LANGUAGES, languageName, voiceFor } from "../src/settings"
 import { readClipboard, run } from "../src/system"
 import { cutWhole, narrationRequest, parseVoices, voiceSample, voicesDir, type NarrationMode, type Voice as EngineVoice } from "../src/voices"
@@ -38,8 +39,10 @@ export interface Voice {
   readonly state: () => SpeechState
   /** An answer ended: the text ⏵ reads again, and the one read when its turn is over. */
   heard(text: string): void
-  /** The turn is over: its last words are read, once, when the narrator is on. */
+  /** The turn is over: its last words are read, once, when the narrator is on; while another audio sounds, after it. */
   settled(): void
+  /** The answers that wait for what sounds are not read. */
+  forgetWaiting(): void
   togglePlay(): Promise<void>
   toggleNarrator(): Promise<void>
   /** What sounds pauses: the microphone is about to listen. */
@@ -53,7 +56,8 @@ export interface Voice {
 export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(listener: (state: SpeechState) => void): void }): Voice {
   const settings = shell.settings
   const failed = (message: string): void => shell.say(message, "error")
-  const audioDir = join(DATA_ROOT, "audio")
+  /** The folder of the audios of the project the session works in. */
+  const audioDir = (): string => projectAudios(DATA_ROOT, shell.cwd())
   let state: SpeechState = "idle"
   /** What sounds or is being made: a 📎 row, a narration's file, or nothing. */
   let source = ""
@@ -70,7 +74,14 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
     state = asked === "idle" && readingRow ? "thinking" : asked
     if (state === "idle") source = ""
     shell.redraw()
+    answers.next()
   }
+  /** The answers that ended while another audio was made or sounded: read one after another. */
+  const answers = new AnswerQueue<string>({
+    isFree: () => state === "idle" || (state === "paused" && viewers.popup.hasEnded),
+    read: (text) => narrate(text, true),
+    onError: failed,
+  })
   popupState.set(onSpeech)
 
   // The answer last narrated, its language, how it was told and the file it is kept in once it has played.
@@ -91,7 +102,7 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
     savePath: (input) => {
       // Said again, it is already kept: nothing is written twice, and its row is the one playing.
       const isAgain = kept.file !== ""
-      const file = isAgain ? kept.file : join(audioDir, historyName(input.text, new Date()))
+      const file = isAgain ? kept.file : join(audioDir(), historyName(input.text, new Date()))
       kept = { ...kept, file }
       if (rowNarration !== 0 && rowNarration === narrating) {
         rowNarration = 0
@@ -154,7 +165,7 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
    * model when it is in another language or long. `inPopup`: where there is the viewer's popup the narration is
    * made first, whole, and then played there, with its bar to seek and its speeds.
    */
-  const narrate = async (answer: string, inPopup = false, mode: NarrationMode = "answer", view?: CommitView): Promise<void> => {
+  const narrate = (answer: string, inPopup = false, mode: NarrationMode = "answer", view?: CommitView): Promise<void> => answers.hold(async () => {
     // A row's narration in the history is the one marked playing in the popup, as anywhere else. Taken as the
     // narration is asked for, before anything is waited for: it is this narration's, not the next one's.
     const isRow = isRowRead
@@ -198,14 +209,14 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
     const isOnlyMade = await narration.narrate({ text, voice, isOnlyMade: wantsPopup })
     // Made: it plays in the popup at once, unless another narration was asked meanwhile.
     if (isOnlyMade && mine === narrating) await playInViewer(kept.file, shownFrom(kept.file), view)
-  }
+  })
 
   // ---- The answer
 
   let reply = ""
   let isUnread = false
 
-  const togglePlay = async (): Promise<void> => {
+  const togglePlay = (): Promise<void> => answers.hold(async () => {
     const sound = activeSpeech()
     if (sound.state === "playing") return sound.pause()
     if (sound.state === "paused") return sound.resume()
@@ -216,7 +227,7 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
     // The answer already read and kept plays in the popup, where it can be sought; otherwise it is read again.
     if (kept.answer === text && kept.lang === (settings().picks.active || "es") && (await playInViewer(kept.file))) return
     await narrate(text, true)
-  }
+  })
 
   // Switching the narrator off while it speaks pauses it, so switching it on goes on from there.
   let pausedByOff = false
@@ -225,6 +236,8 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
     shell.update((draft) => {
       draft.narrator = on
     })
+    // Off, the answers are not read on their own: the ones waiting neither.
+    if (!on) answers.clear()
     if (!on && state === "playing") {
       await activeSpeech().pause()
       pausedByOff = true
@@ -260,7 +273,7 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
    * A voice's ▶: it says its sample with that voice, as a narration sounds, so ⏸ in the bar pauses it and
    * another narration ends it; no popup opens, nothing is kept in the history, and the voice narrating stays.
    */
-  const sampleVoice = async (voice: EngineVoice): Promise<void> => {
+  const sampleVoice = (voice: EngineVoice): Promise<void> => answers.hold(async () => {
     // Its ⏸, pressed while the sample is made or sounds, ends it.
     if (sampling === voice.value) {
       sampleRun += 1
@@ -285,7 +298,7 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
         shell.redraw()
       }
     }
-  }
+  })
 
   const pickVoice = (voice: EngineVoice): void => {
     shell.update((draft) => {
@@ -328,7 +341,7 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
   // ---- 📎 The narrations kept
 
   const refreshClips = async (): Promise<void> => {
-    clips = withStarted(await listClips(audioDir), startedClips)
+    clips = withStarted(await listClips(audioDir()), startedClips)
     shell.redraw()
   }
 
@@ -341,7 +354,7 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
   }
 
   /** Ends a 📎 row's narration while it is read, made or sounds: nothing more of it is made or played. */
-  const endReading = async (): Promise<void> => {
+  const endReading = (): Promise<void> => answers.hold(async () => {
     readRun += 1
     readingRow = ""
     isRowRead = false
@@ -349,10 +362,10 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
     await clipPlayer.stop()
     await narration.stop()
     onSpeech("idle")
-  }
+  })
 
   /** A row of 📎 that reads: the clipboard as it is now, whole or told short; with nothing to read, it says so. */
-  const readRow = async (row: ReadRow): Promise<void> => {
+  const readRow = (row: ReadRow): Promise<void> => answers.hold(async () => {
     // Its ⏸, pressed while its narration is being made or sounds, ends it.
     if (source === row && state !== "idle") return endReading()
     // ⏸ in yellow at once, from the press: the text is being read and its audio made, which takes a while.
@@ -380,19 +393,21 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
       }),
       failed,
     )
-  }
+  })
 
   /** A narration's row: the one playing pauses or goes on; another starts. */
-  const pressClip = async (clip: HistoryClip): Promise<void> => {
+  const pressClip = (clip: HistoryClip): Promise<void> => answers.hold(async () => {
     if (source === clip.path && state === "thinking") return endReading()
     if (source === clip.path && state === "playing") return activeSpeech().pause()
     if (source === clip.path && state === "paused") return activeSpeech().resume()
+    // A narration still being written drops its text: the row pressed took its place.
+    narrating += 1
     if (await playInViewer(clip.path, clip.path)) return
     await narration.stop()
     await stopClips()
     source = clip.path
     await clipPlayer.play(clip)
-  }
+  })
 
   /** The row that reads the commits: the working folder's last ones take the menu's place. */
   const openCommits = async (): Promise<void> => {
@@ -425,7 +440,7 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
    * that fails or comes to no popup closes it.
    */
   const commitAudios = new CommitAudios()
-  const readCommit = async (commit: Commit, waiting?: ChildProcess): Promise<void> => {
+  const readCommit = (commit: Commit, waiting?: ChildProcess): Promise<void> => answers.hold(async () => {
     const key = commitKey(commit)
     const mine = ++readRun
     readingRow = key
@@ -473,18 +488,19 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
         await refreshClips()
       },
     })
-  }
+  })
 
-  const clearClips = async (): Promise<void> => {
+  const clearClips = (): Promise<void> => answers.hold(async () => {
     await activeSpeech().stop()
-    const names = await readdir(audioDir).catch(() => [] as string[])
-    await Promise.all(names.filter((name) => /\.(mp3|txt)$/i.test(name)).map((name) => rm(join(audioDir, name), { force: true })))
+    const folder = audioDir()
+    const names = await readdir(folder).catch(() => [] as string[])
+    await Promise.all(names.filter((name) => /\.(mp3|txt)$/i.test(name)).map((name) => rm(join(folder, name), { force: true })))
     startedClips.clear()
     clearedClipboard = await readClipboard().catch(() => undefined)
     // The answer kept for the play button has no file any more.
     kept = { ...kept, file: "" }
     await refreshClips()
-  }
+  })
 
   const historySpec = historyMenu(() => ({
     clips,
@@ -515,8 +531,9 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
       if (!isUnread) return
       isUnread = false
       const text = plain(reply).trim()
-      if (settings().narrator && text) aside(narrate(text, true), failed)
+      if (settings().narrator && text) answers.add(text)
     },
+    forgetWaiting: () => answers.clear(),
     togglePlay,
     toggleNarrator,
     async quiet() {
@@ -529,6 +546,7 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
       await refreshClips()
     },
     async stop() {
+      answers.clear()
       readRun += 1
       narrating += 1
       readingRow = ""

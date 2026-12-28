@@ -76,6 +76,19 @@ describe("the popup a narration plays in", () => {
     })
   })
 
+  test("a sound that came to its end is told from one paused, until it plays again or its popup closes", async () => {
+    await sound(async ({ path, child, viewers }) => {
+      expect(await viewers.play(path)).toBe(true)
+      const says = (text: string) => (child.stdout.emit("data", text), [viewers.popup.state, viewers.popup.hasEnded])
+      expect(says("shown\nmedia paused\n")).toEqual(["paused", false])
+      expect(says("media playing\nmedia ended\n")).toEqual(["paused", true])
+      expect(says("media playing\n")).toEqual(["playing", false])
+      expect(says("media ended\n")).toEqual(["paused", true])
+      child.emit("exit", 0)
+      expect([viewers.popup.state, viewers.popup.hasEnded]).toEqual(["idle", false])
+    })
+  })
+
   test("lines come whole, each once, whatever the pieces", () => {
     const got: string[] = []
     const lines = createLines((line) => got.push(line))

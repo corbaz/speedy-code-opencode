@@ -53,7 +53,8 @@ other test framework in the project.
 | `src/footer.ts` | Pure footer layout: controls, cell widths, adaptive fit |
 | `src/speech.ts` | The one-sound-at-a-time contract narration and playback share |
 | `src/narration.ts` | Reading a reply aloud, saving it, pausing it |
-| `src/history.ts` | Listing kept narrations and playing one back |
+| `src/history.ts` | Each project's folder of kept narrations, listing them and playing one back |
+| `src/queue.ts` | The answers that wait while another audio is made or sounds |
 | `src/dictation.ts` | The microphone contract of `engine/listen.py` |
 | `src/polish.ts` | The wand contract of `engine/polish.py` |
 | `src/socials.ts` | The social table and its link templates |

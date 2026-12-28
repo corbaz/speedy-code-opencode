@@ -42,7 +42,7 @@ import { explorerIO as explorerIO_of } from "./explorer-io"
 import { remoteAnswer, remoteCommand, withRemotes } from "./remote"
 import { EXPLORER_PANEL, ExplorerPanel, type ExplorerPanelApi } from "./explorer-panel"
 import { behindOrigin, takeUpdate, type Git } from "./update"
-import { ClipPlayer, listClips, withStarted, type HistoryClip } from "./history"
+import { ClipPlayer, listClips, projectAudios, withStarted, type HistoryClip } from "./history"
 import {
   DESKTOP_FONT,
   DESKTOP_FONT_COPIED,
@@ -73,6 +73,7 @@ import {
 } from "./clipboard-history"
 import { Narration, SPEED, historyName, plain } from "./narration"
 import { createPolisher } from "./polish"
+import { AnswerQueue } from "./queue"
 import {
   DEFAULT_SETTINGS,
   SPEEDY_STORE_KEY,
@@ -375,7 +376,13 @@ export default Plugin.define({
           draft.clipNow = ""
         })
       }
+      answers.next()
     }
+
+    /** The folder of the audios of the project the session works in. */
+    const audioDir = () => projectAudios(DATA_ROOT, sessionFolder())
+    // The folder the narration being made is kept in.
+    let keptIn = ""
 
     // The answer last narrated, its language, how it was told and the file it is kept in once it has played.
     let kept = { answer: "", lang: "", mode: "answer" as NarrationMode, file: "" }
@@ -391,7 +398,7 @@ export default Plugin.define({
         // Where this narration is kept once it has played: the play button opens it from there.
         // Said again, it is already kept: nothing is written twice, and its row is the one playing.
         const isAgain = kept.file !== ""
-        const file = isAgain ? kept.file : join(DATA_ROOT, "audio", historyName(input.text, new Date()))
+        const file = isAgain ? kept.file : join(keptIn || audioDir(), historyName(input.text, new Date()))
         kept = { ...kept, file }
         // A selection read is in the history as it starts: its row there is the one playing, with ⏸ and ⏵,
         // and the selection's own row is free for the next text.
@@ -429,8 +436,11 @@ export default Plugin.define({
     const popup = {
       state: "idle" as SpeechState,
       control: "",
-      set(state: SpeechState) {
+      /** Whether it came to its end: the popup stays up, paused there, and nothing is listened to. */
+      hasEnded: false,
+      set(state: SpeechState, isEnd = false) {
         popup.state = state
+        popup.hasEnded = isEnd
         onSpeech(state)
       },
       async pause() {
@@ -460,6 +470,13 @@ export default Plugin.define({
     }
 
     // The pause, resume and stop commands drive whichever sound is playing.
+    /** The answers that ended while another audio was made or sounded, each with where its audio goes: read one after another. */
+    const answers = new AnswerQueue<{ text: string; folder: string }>({
+      isFree: () => speech.state === "idle" || (speech.state === "paused" && popup.hasEnded),
+      read: ({ text, folder }) => narrate(text, true, "answer", undefined, folder),
+      onError: (message) => toast(message, "error"),
+    })
+
     const activeSpeech = () => (popup.state !== "idle" ? popup : clipPlayer.state === "idle" ? narration : clipPlayer)
 
     /** Ends a kept narration sounding, in the popup or by the player. */
@@ -483,8 +500,9 @@ export default Plugin.define({
      * is, or translated or told short by a model when it is in another
      * language or long, as the original does. `inPopup`, for an answer: where there is the viewer's popup
      * the narration is made first, whole, and then played in the popup, with its bar to seek and its speeds.
+     * `folder`: where its audio is kept, the project's of the session on screen when none is given.
      */
-    const narrate = async (answer: string, inPopup = false, mode: NarrationMode = "answer", view?: CommitView) => {
+    const narrate = (answer: string, inPopup = false, mode: NarrationMode = "answer", view?: CommitView, folder = audioDir()): Promise<void> => answers.hold(async () => {
       // A commit is read in the language ⚙ → Commits says, with the voice the narrator would have in it.
       const reading = mode === "commit" ? commitReading(settings) : undefined
       const lang = reading?.lang ?? (settings.picks.active || "es")
@@ -525,10 +543,11 @@ export default Plugin.define({
         `${new Date().toISOString()} voice=${voice} active=${settings.picks.active} chars=${text.length}\n`,
       ).catch(() => {})
       await stopClips(view?.waiting)
+      keptIn = folder
       const isOnlyMade = await narration.narrate({ text, voice, isOnlyMade: wantsPopup })
       // Made: it plays in the popup at once, unless another narration was asked meanwhile.
       if (isOnlyMade && mine === narrating) await playInViewer(kept.file, shownFrom(kept.file), view)
-    }
+    })
 
     /** The prompt's text field, when it has the focus. */
     const editor = (): EditorShape | undefined => {
@@ -654,7 +673,9 @@ export default Plugin.define({
         draft.heard = ""
         draft.partial = ""
       })
-      await Promise.all([activeSpeech().stop(), dictation.stop()])
+      answers.clear()
+      await popup.stop()
+      await Promise.all([endReading(), dictation.stop()])
     }
 
     const copyText = async (text: string, label: string) => {
@@ -853,10 +874,12 @@ export default Plugin.define({
     }
 
     // The play control: pauses what sounds, or reads the last reply again.
-    const togglePlay = async () => {
+    const togglePlay = () => answers.hold(async () => {
       const sound = activeSpeech()
       if (sound.state === "playing") return sound.pause()
       if (sound.state === "paused") return sound.resume()
+      // Being made: its ⏸ ends it.
+      if (speech.state === "thinking") return endReading()
       const text = plain(reply.text).trim()
       if (!text) {
         toast("no hay respuesta para leer")
@@ -865,7 +888,7 @@ export default Plugin.define({
       // The answer already read and kept plays in the popup, where it can be sought; otherwise it is read again.
       if (kept.answer === text && kept.lang === (settings.picks.active || "es") && (await playInViewer(kept.file))) return
       await narrate(text, true)
-    }
+    })
 
     // Switching the narrator off while it speaks pauses it, so switching it on goes on from there.
     let pausedByOff = false
@@ -874,11 +897,13 @@ export default Plugin.define({
       await update((draft) => {
         draft.narrator = on
       })
+      // Off, the answers are not read on their own: the ones waiting neither.
+      if (!on) answers.clear()
       if (!on && speech.state === "playing") {
         await activeSpeech().pause()
         pausedByOff = true
       } else if (!on && speech.state === "thinking") {
-        await narration.stop()
+        await endReading()
       } else if (on && pausedByOff && speech.state === "paused") {
         await activeSpeech().resume()
       }
@@ -910,7 +935,7 @@ export default Plugin.define({
     }
 
     const refreshClips = async () => {
-      const found = await listClips(join(DATA_ROOT, "audio"))
+      const found = await listClips(audioDir())
       setMenus((draft) => {
         draft.clips = withStarted(found, startedClips)
       })
@@ -1141,7 +1166,7 @@ export default Plugin.define({
      * so ⏸ in the footer pauses it and another narration ends it; no popup opens, nothing is kept in the
      * history, and the voice narrating stays the one picked.
      */
-    const sampleVoice = async (voice: Voice) => {
+    const sampleVoice = (voice: Voice) => answers.hold(async () => {
       // Its ⏸, pressed while the sample is made or sounds, ends it.
       if (sampling() === voice.value) {
         sampleRun += 1
@@ -1161,7 +1186,7 @@ export default Plugin.define({
       } finally {
         if (mine === sampleRun) setSampling("")
       }
-    }
+    })
 
     const pickVoice = async (voice: Voice) => {
       await update((draft) => {
@@ -1178,7 +1203,7 @@ export default Plugin.define({
      * clipboard, whole or told short; with nothing to read, it says so. The clipboard as it is now, not as it was
      * when the menu opened: a text copied since is the one read.
      */
-    const readSelection = async (row: ReadRow) => {
+    const readSelection = (row: ReadRow) => answers.hold(async () => {
       // Its ⏸, pressed while its narration is being made or sounds, ends it.
       if (menus.clipNow === row && speech.state !== "idle") return endReading()
       // ⏸ in yellow at once, from the press: the text is being read and its audio made, which takes a while.
@@ -1215,10 +1240,10 @@ export default Plugin.define({
         if (mine === readRun) readingRow = ""
         return refreshClips()
       })
-    }
+    })
 
     /** Ends a 📎 row's narration while it is read, made or sounds: nothing more of it is made or played. */
-    const endReading = async () => {
+    const endReading = () => answers.hold(async () => {
       readRun += 1
       readingRow = ""
       isSelectionRead = false
@@ -1226,14 +1251,16 @@ export default Plugin.define({
       await clipPlayer.stop()
       await narration.stop()
       onSpeech("idle")
-    }
+    })
 
     /** A row's button: the narration playing from it pauses or goes on; another row starts. */
-    const pressClip = async (clip: HistoryClip) => {
+    const pressClip = (clip: HistoryClip) => answers.hold(async () => {
       // Being made: its ⏸ ends it.
       if (menus.clipNow === clip.path && speech.state === "thinking") return endReading()
       if (menus.clipNow === clip.path && speech.state === "playing") return activeSpeech().pause()
       if (menus.clipNow === clip.path && speech.state === "paused") return activeSpeech().resume()
+      // A narration still being written drops its text: the row pressed took its place.
+      narrating += 1
       if (await playInViewer(clip.path, clip.path)) return
       await narration.stop()
       await stopClips()
@@ -1241,7 +1268,7 @@ export default Plugin.define({
         draft.clipNow = clip.path
       })
       await clipPlayer.play(clip)
-    }
+    })
 
     /** The row that reads the commits: the working folder's last ones take the menu's place. */
     const openCommits = async () => {
@@ -1276,7 +1303,7 @@ export default Plugin.define({
      * reading that fails or comes to no popup closes it.
      */
     const commitAudios = new CommitAudios()
-    const readCommit = async (commit: Commit, waiting?: ReturnType<typeof spawn>) => {
+    const readCommit = (commit: Commit, waiting?: ReturnType<typeof spawn>) => answers.hold(async () => {
       const key = commitKey(commit)
       const mine = ++readRun
       readingRow = key
@@ -1331,11 +1358,11 @@ export default Plugin.define({
           await refreshClips().catch(() => {})
         },
       })
-    }
+    })
 
-    const clearClips = async () => {
+    const clearClips = () => answers.hold(async () => {
       await activeSpeech().stop()
-      const dir = join(DATA_ROOT, "audio")
+      const dir = audioDir()
       const names = await readdir(dir).catch(() => [] as string[])
       await Promise.all(
         names.filter((name) => /\.(mp3|txt)$/i.test(name)).map((name) => rm(join(dir, name), { force: true })),
@@ -1348,7 +1375,7 @@ export default Plugin.define({
       clearedClipboard = await readClipboard().catch(() => undefined)
       kept = { ...kept, file: "" }
       await refreshClips()
-    }
+    })
 
     const pickMic = async (name: string) => {
       const previous = settings.mic
@@ -1820,7 +1847,7 @@ export default Plugin.define({
           for (const said of mediaSaid(chunk)) {
             const state = said === "playing" ? "playing" : "paused"
             void writeControl(control, state === "playing" ? "play" : "pause")
-            popup.set(state)
+            popup.set(state, said === "ended")
           }
         })
         // Ended or never started, it is closed: once.
@@ -1859,6 +1886,7 @@ export default Plugin.define({
      */
     const closeAll = (): void => {
       closeMenu()
+      answers.clear()
       popup.end()
       closeViewer()
       const previews = [...capturePreviews]
@@ -2286,7 +2314,7 @@ export default Plugin.define({
       if (unread !== event.data.sessionID) return
       unread = ""
       const text = plain(reply.text).trim()
-      if (settings.narrator && text) void narrate(text, true)
+      if (settings.narrator && text) answers.add({ text, folder: audioDir() })
     })
     // A message sent takes its image chips with it.
     const disposeSent = context.data.on("session.execution.started", () => {
@@ -2879,6 +2907,7 @@ export default Plugin.define({
       copiesStandby?.end()
       copiesPopup?.end()
       explorer.clearFilter()
+      answers.clear()
       closeViewer()
       void dictation.stop()
       void popup.stop()

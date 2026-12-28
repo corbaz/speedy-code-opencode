@@ -62,8 +62,15 @@ Palette commands mirror the main ones: `speedy-code: configuración`, `voces`,
   The popup and the footer follow each other: ⏸ on the footer or on the row pauses the popup, and a pause
   pressed in the popup shows on both. Every narration is kept under
   `~/.config/opencode/speedy-code/audio` from the moment it starts, whole even when it is stopped halfway,
-  and the same text read again is kept once. A short text whose language cannot be told is read as it is,
+  and the same text read again is kept once. The history is each project's own (the git repository the session
+  works in, a worktree's being its repository's, else its folder): the last 10 of each are kept, in a folder
+  named as its path, and the audio menu lists and clears that project's alone. The audios kept before this, in
+  `audio` itself, say no project: they stay on disk and are not listed. A short text whose language cannot be told is read as it is,
   never sent to be translated.
+- A reply that ends while another audio is being made, sounds or is paused does not cut it: it waits, and is read
+  once that one ends or its popup is closed. Several wait in order. ⏸ on one being made skips it, and what is
+  pressed by hand (⏵, a row of the audio menu, a voice's ▶) sounds at once, the ones waiting after it. The
+  narrator off, 🧹, the stop command and the session's end forget the ones waiting. Pi and Gentle Shell alike.
 - The audio menu has **≡ leer los últimos commits** after the rows that read: it shows the working folder's last 20
   commits instead of the audios, newest first, each with ▶, its subject, its short hash and its date;
   **‹ volver al historial** goes back. ▶ (or a press on the row) reads the whole message, subject then body, in

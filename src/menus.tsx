@@ -498,7 +498,7 @@ function HistoryMenu(props: { api: MenuApi }) {
       <Show
         when={api.state.clips.length > 0}
         fallback={
-          <Label text="  Todavía no hay audios. Se guardan cada vez que se lee una respuesta o una selección." dim />
+          <Label text="  Todavía no hay audios de este proyecto. Se guardan cada vez que se lee una respuesta o una selección." dim />
         }
       >
         <For each={api.state.clips}>

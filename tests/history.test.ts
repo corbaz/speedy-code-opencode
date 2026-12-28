@@ -1,8 +1,11 @@
 import { describe, expect, test } from "bun:test"
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 
 import { POWERSHELL } from "../src/powershell"
 
-import { ClipPlayer, HISTORY_LENGTH, clipParts, listClips, playCommand, withStarted, type Directory } from "../src/history"
+import { ClipPlayer, HISTORY_LENGTH, clipParts, listClips, playCommand, projectAudios, projectFolder, projectKey, withStarted, type Directory } from "../src/history"
 import type { SpeakingProcess } from "../src/speech"
 
 /** A process the test drives by hand. */
@@ -213,4 +216,29 @@ test("withStarted: a narration started is on top of the list before its file is 
   const found = [{ path: "C:\\audio\\Hola-26-11-23_10-00-00.mp3", name: "Hola-26-11-23_10-00-00" }, ...kept]
   expect(withStarted(found, started)).toEqual(found)
   expect(started.size).toBe(0)
+})
+
+describe("the project's own audios", () => {
+  test("its folder is named as its path, as Claude Code's speedy and agy's name it", () => {
+    expect(projectKey("C:\\Users\\Sancho\\.claude\\local-mods")).toBe("c-users-sancho-claude-local-mods")
+    expect(projectKey("c:/users/sancho/.claude/local-mods/")).toBe("c-users-sancho-claude-local-mods")
+    expect(projectKey("/Users/ana/Canción nº 2")).toBe("users-ana-canción-nº-2")
+    expect(projectKey("/Users/ana/Cancio\u0301n")).toBe("users-ana-canción")
+    expect(projectKey("/")).toBe("root")
+    expect(projectKey(`/${"a".repeat(200)}/fin`)).toBe(`${"a".repeat(96)}-fin`)
+  })
+
+  test("it is the repository the folder is in, a worktree's the one it came from, else the folder itself", async () => {
+    const root = await mkdtemp(join(tmpdir(), "speedy-project-"))
+    try {
+      const repo = join(root, "repo")
+      for (const folder of [join(repo, ".git", "worktrees", "tree"), join(repo, "src", "deep"), join(repo, "module"), join(root, "tree", "src"), join(root, "other")]) await mkdir(folder, { recursive: true })
+      await writeFile(join(root, "tree", ".git"), `gitdir: ${join(repo, ".git", "worktrees", "tree").replaceAll("\\", "/")}\n`)
+      await writeFile(join(repo, "module", ".git"), "gitdir: ../.git/modules/module\n")
+      expect([repo, join(repo, "src", "deep"), join(root, "tree", "src"), join(repo, "module"), join(root, "other")].map(projectFolder)).toEqual([repo, repo, repo, join(repo, "module"), join(root, "other")])
+      expect(projectAudios(root, join(repo, "src"))).toBe(join(root, "audio", projectKey(repo)))
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
 })

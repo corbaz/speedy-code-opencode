@@ -1,0 +1,143 @@
+import { afterAll, describe, expect, test } from "bun:test"
+import { existsSync } from "node:fs"
+import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+
+import type { SpeechState } from "../src/footer"
+import { projectKey } from "../src/history"
+import { DEFAULT_SETTINGS } from "../src/settings"
+import type { MenuSpec } from "../pi/menu"
+import type { Shell } from "../pi/shell"
+import { DATA_ROOT } from "../pi/store"
+import type { Viewers } from "../pi/viewer"
+import { createVoice } from "../pi/voice"
+
+const root = await mkdtemp(join(tmpdir(), "speedy-pi-voice-"))
+afterAll(() => rm(root, { recursive: true, force: true }))
+
+// The voice's engine, in place of speak.py: it writes the audio it was asked to make.
+await mkdir(join(root, "engine"))
+await writeFile(
+  join(root, "engine", "speak.py"),
+  `const { mkdirSync, writeFileSync } = require("node:fs"); const { dirname } = require("node:path")
+const file = process.env.NARRATOR_SAVE_AS; mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, process.env.NARRATOR_TEXT)`,
+)
+
+const until = async (is: () => boolean | Promise<boolean>) => {
+  for (let tries = 0; tries < 400 && !(await is()); tries += 1) await new Promise((resolve) => setTimeout(resolve, 10))
+}
+const settle = () => new Promise((resolve) => setTimeout(resolve, 60))
+
+/** The voice of a session in `folder`, its popup played by the test: `played` is each audio it opened with. */
+function session(folder: string) {
+  const played: string[] = []
+  const popup = { state: "idle" as SpeechState, ended: false }
+  let hear = (_state: SpeechState): void => {}
+  const say = (state: SpeechState, ended = false) => {
+    popup.state = state
+    popup.ended = ended
+    hear(state)
+  }
+  let menu: MenuSpec | undefined
+  const settings = structuredClone(DEFAULT_SETTINGS)
+  settings.narrator = true
+  const shell = {
+    cwd: () => folder,
+    engine: { platform: "linux", root, python: process.execPath },
+    settings: () => settings,
+    update: (change: (draft: typeof settings) => void) => change(settings),
+    say: () => {},
+    redraw: () => {},
+    openMenu: (spec: MenuSpec) => void (menu = spec),
+  } as unknown as Shell
+  const viewers = {
+    popup: {
+      get state() { return popup.state },
+      get hasEnded() { return popup.ended },
+      pause: async () => say("paused"),
+      resume: async () => say("playing"),
+      stop: async () => void (popup.state !== "idle" && say("idle")),
+    },
+    hasPopup: async () => true,
+    play: async (path: string) => {
+      played.push(path)
+      say("playing")
+      return true
+    },
+    close: () => {},
+  } as unknown as Viewers
+  const voice = createVoice(shell, viewers, { set: (listener) => void (hear = listener) })
+  const answer = (text: string) => {
+    voice.heard(text)
+    voice.settled()
+  }
+  const rows = () => (menu?.build(120) ?? []).map((row) => row.spans.map((span) => span.text).join(""))
+  return { voice, answer, played, say, rows, settings }
+}
+
+const first = (path: string | undefined) => path?.split(/[\\/]/).pop()?.split("-")[0]
+
+describe("the narrator of a session in Pi", () => {
+  test("an answer that ends while another sounds is read once that one is over, or its popup closed", async () => {
+    const { voice, answer, played, say } = session(join(root, "uno"))
+    answer("Primera respuesta que se lee en voz alta por la voz.")
+    answer("Segunda respuesta que se lee cuando la de antes termina.")
+    await until(() => played.length > 0)
+    answer("Tercera respuesta que se lee la última de las tres.")
+    await settle()
+    expect(played.map(first)).toEqual(["Primera"])
+    // Paused it is still being listened to; its sound over, the next one takes its place.
+    say("paused")
+    await settle()
+    expect(played.length).toBe(1)
+    say("paused", true)
+    await until(() => played.length > 1)
+    expect(played.map(first)).toEqual(["Primera", "Segunda"])
+    say("idle")
+    await until(() => played.length > 2)
+    expect(played.map(first)).toEqual(["Primera", "Segunda", "Tercera"])
+    await voice.stop()
+  })
+
+  test("the narrator switched off, and the session's end, forget the answers waiting", async () => {
+    const { voice, answer, played, say, settings } = session(join(root, "dos"))
+    answer("Primera respuesta que se lee en voz alta por la voz.")
+    answer("Segunda respuesta que se lee cuando la de antes termina.")
+    await until(() => played.length > 0)
+    await voice.toggleNarrator()
+    expect(settings.narrator).toBe(false)
+    say("idle")
+    await settle()
+    await voice.toggleNarrator()
+    answer("Tercera respuesta que se lee la última de las tres.")
+    answer("Cuarta respuesta que no llega a leerse nunca.")
+    await until(() => played.length > 1)
+    expect(played.map(first)).toEqual(["Primera", "Tercera"])
+    voice.forgetWaiting()
+    say("idle")
+    await settle()
+    expect(played.length).toBe(2)
+    await voice.stop()
+  })
+
+  test("the audios are kept by project: 📎 lists the ones of the session's folder alone", async () => {
+    const [one, two] = [join(root, "Mi App"), join(root, "otra")]
+    await mkdir(join(one, ".git"), { recursive: true })
+    await mkdir(join(one, "src"))
+    const here = session(join(one, "src"))
+    here.answer("Hecho aquí, en este repositorio, lo que se pidió.")
+    await until(() => here.played.length > 0)
+    const folder = join(DATA_ROOT, "audio", projectKey(one))
+    expect(here.played[0]?.startsWith(folder)).toBe(true)
+    expect((await readdir(folder)).length).toBe(1)
+    await here.voice.openHistory()
+    expect(here.rows().some((row) => row.includes("Hecho-aquí"))).toBe(true)
+    const there = session(two)
+    await there.voice.openHistory()
+    expect(there.rows().some((row) => row.includes("Hecho-aquí"))).toBe(false)
+    expect(there.rows().some((row) => row.includes("Todavía no hay audios de este proyecto."))).toBe(true)
+    expect(existsSync(here.played[0] ?? "")).toBe(true)
+    await Promise.all([here.voice.stop(), there.voice.stop()])
+  })
+})
