@@ -64,13 +64,14 @@ const askGit = async (args: readonly string[]): Promise<string | undefined> => {
  */
 export function createRepoOpener({ git = askGit, open = openLink, now = Date.now }: RepoDeps = {}): (folder: string, branch: string) => Promise<string> {
   let last = { folder: "", at: 0 }
-  const failed = (problem: string): string => {
-    last = { folder: "", at: 0 }
-    return problem
-  }
   return async (folder, branch) => {
     if (folder === last.folder && !opensFolder(last.at, now())) return ""
-    last = { folder, at: now() }
+    const mine = (last = { folder, at: now() })
+    // The next click asks again at once, unless a newer one, on another folder, has the pause by now.
+    const failed = (problem: string): string => {
+      if (last === mine) last = { folder: "", at: 0 }
+      return problem
+    }
     const [listed, followed] = await Promise.all([git(["-C", folder, "remote", "-v"]), git(["-C", folder, "config", "--get", `branch.${branch}.remote`])])
     if (listed === undefined) return failed("no pude leer los remotos de este repo")
     // Git fails for a branch that follows nothing too.

@@ -92,4 +92,26 @@ describe("the repository's page on the web, by its remote", () => {
     await openRepo("C:/otra", "main")
     expect(opened).toHaveLength(3)
   })
+
+  test("after a failure the next click asks again at once, and one that fails late leaves another folder's pause alone", async () => {
+    const opened: string[] = []
+    const answers: ((listed: string | undefined) => void)[] = []
+    const git = (args: readonly string[]) => (args.includes("remote") ? new Promise<string | undefined>((done) => answers.push(done)) : Promise.resolve(undefined))
+    const openRepo = createRepoOpener({ git, open: (link) => opened.push(link) > 0, now: () => 50_000 })
+    const listed = "origin\tgit@github.com:ana/fotos.git (fetch)"
+    const late = openRepo("C:/fotos", "main")
+    const other = openRepo("C:/otra", "main")
+    answers[0]?.(undefined)
+    expect(await late).toBe("no pude leer los remotos de este repo")
+    // The second of a double click on the other folder, still its own pause's.
+    expect(await openRepo("C:/otra", "main")).toBe("")
+    answers[1]?.(listed)
+    expect([await other, answers.length, opened.length]).toEqual(["", 2, 1])
+    const again = openRepo("C:/fotos", "main")
+    answers[2]?.(undefined)
+    await again
+    const third = openRepo("C:/fotos", "main")
+    answers[3]?.(listed)
+    expect([await third, opened.length]).toEqual(["", 2])
+  })
 })
