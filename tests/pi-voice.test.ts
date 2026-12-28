@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test"
 import { EventEmitter } from "node:events"
 import { existsSync } from "node:fs"
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises"
+import { access, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -25,12 +25,18 @@ await writeFile(
 const file = process.env.NARRATOR_SAVE_AS; mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, process.env.NARRATOR_TEXT)`,
 )
 
-// The model that translates or sums up, in place of polish.py: it takes a while.
-await writeFile(join(root, "engine", "polish.py"), `setTimeout(() => console.log(JSON.stringify({ text: "Resumida la respuesta larga." })), 700)`)
+// The model that translates or sums up, in place of polish.py: it takes a while, and leaves `summed` as it ends.
+const summed = join(root, "summed")
+await writeFile(
+  join(root, "engine", "polish.py"),
+  `setTimeout(() => console.log(JSON.stringify({ text: "Resumida la respuesta larga." })), 700)
+process.on("exit", () => require("node:fs").writeFileSync(${JSON.stringify(summed)}, ""))`,
+)
 
 const until = async (is: () => boolean | Promise<boolean>) => {
   for (let tries = 0; tries < 400 && !(await is()); tries += 1) await new Promise((resolve) => setTimeout(resolve, 10))
 }
+const exists = (path: string) => access(path).then(() => true, () => false)
 const settle = () => new Promise((resolve) => setTimeout(resolve, 60))
 
 /** The voice of a session in `folder`, its popup played by the test: `played` is each audio it opened with. */
@@ -141,7 +147,11 @@ describe("the narrator of a session in Pi", () => {
     await until(() => voice.state() === "thinking")
     press("Primera")
     await until(() => played.length > 1)
-    await new Promise((resolve) => setTimeout(resolve, 1200))
+    expect(await exists(summed)).toBe(false)
+    await until(() => exists(summed))
+    expect(await exists(summed)).toBe(true)
+    // Its text came, late: time enough for the audio of it to be made and opened, were it read.
+    await new Promise((resolve) => setTimeout(resolve, 600))
     expect(played.map(first)).toEqual(["Primera", "Primera"])
     await voice.stop()
   })
