@@ -238,8 +238,11 @@ describe("footerControls", () => {
       closeall: "Cerrar Ventanas",
       shot: "Captura de Pantalla",
       exit: "Salir",
-      place: undefined,
+      place: "Abrir Explorador",
     })
+    // By what a click would do: open already, it closes it.
+    const placed = { ...base, folder: "~", branch: "main" }
+    expect([tips(placed).branch, tips({ ...placed, exploring: true }).place]).toEqual(["Abrir Repo", "Cerrar Explorador"])
     const busy = tips({ narrator: true, speech: "playing", listening: "on", polishing: true, icons: "nerd" })
     expect([busy.narrator, busy.play, busy.mic, busy.polish, busy.copy]).toEqual([
       "Apagar el Narrador",
@@ -502,7 +505,7 @@ describe("the version, and the place after the exit", () => {
     expect(branch?.color).toBe("#d787ff")
     // A click on the folder opens the explorer; one on the branch, the repository's page.
     expect(place?.id).toBe("place")
-    expect([branch?.id, branch?.tip]).toEqual(["branch", "Abrir el Repo"])
+    expect([branch?.id, branch?.tip]).toEqual(["branch", "Abrir Repo"])
     // No branch: the folder closes the row with its own blank.
     expect(footerControls({ ...base, folder: "~" }).at(-1)?.text).toBe(" ~ ")
     expect(controls.some((control) => control.name === "version")).toBe(false)

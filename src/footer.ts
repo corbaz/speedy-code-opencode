@@ -354,6 +354,8 @@ export interface FooterInput {
   readonly folder?: string
   /** Its git branch, beside it. */
   readonly branch?: string
+  /** Whether the explorer is open: a click on the folder closes it then. */
+  readonly exploring?: boolean
 }
 
 /** The family of a model id, for the short footer label. */
@@ -416,7 +418,7 @@ const TIPS: Readonly<Record<string, string>> = {
   config: "configuración de OpenCode",
   closeall: "cerrar ventanas",
   exit: "salir",
-  branch: "abrir el repo",
+  branch: "abrir repo",
 }
 
 /** The small words a label keeps in small letters, past its first word: articles, and what joins words. */
@@ -446,6 +448,7 @@ function tipText(name: string, input: FooterInput): string | undefined {
   if (name === "narrator") return input.narrator ? "apagar el narrador" : "encender el narrador"
   if (name === "play") return input.speech === "playing" ? "pausar" : "Repetir Audio"
   if (name === "mic") return input.listening === "off" ? "dictar" : "dejar de dictar"
+  if (name === "place") return input.exploring ? "cerrar explorador" : "abrir explorador"
   if (name === "polish") return input.polishing ? "corrigiendo…" : "Corregir Prompt"
   // None while the capture is marked: the pointer stays on 📸 and its name would be taken in the capture.
   if (name === "shot") return input.shooting ? undefined : "captura de pantalla"

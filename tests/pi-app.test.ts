@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { basename, join } from "node:path"
 
 import { cells } from "../src/footer"
 import { loadModels, saveModels } from "../src/models"
@@ -31,6 +31,8 @@ function session(model: { id: string; provider?: string; contextWindow?: number 
     said: [] as string[],
     /** What was laid over the screen: a menu's name shown, the explorer's panel. */
     layers: [] as PiOverlayOptions[],
+    /** The last thing laid over it, as it is drawn. */
+    over: undefined as PiComponent | undefined,
     model,
     keysAsked: [] as string[],
     editor: "",
@@ -43,8 +45,9 @@ function session(model: { id: string; provider?: string; contextWindow?: number 
   const tui = {
     terminal: { columns: 200, rows: 40 },
     requestRender() {},
-    showOverlay: (_component: PiComponent, options: PiOverlayOptions = {}) => {
+    showOverlay: (component: PiComponent, options: PiOverlayOptions = {}) => {
       at.layers.push(options)
+      at.over = component
       return handle(() => undefined)
     },
     inputListeners: at.listeners,
@@ -93,14 +96,20 @@ function bar(one: ReturnType<typeof session>) {
   const lines = widget.render(200)
   const row = lines.length - 1
   const plain = plainOf(lines[row] as string)
+  const point = (type: "click" | "move", label: string): void => {
+    const x = cells(plain.slice(0, plain.indexOf(label))) + 1
+    expect(plain).toContain(label)
+    widget.handleMouse?.({ type, button: "left", x, y: row, screenX: x, screenY: 38, ctrl: false })
+  }
   return {
     plain,
     /** The status line over the controls. */
     status: lines.length > 1 ? plainOf(lines[0] as string) : "",
-    click(label: string): void {
-      const x = cells(plain.slice(0, plain.indexOf(label))) + 1
-      expect(plain).toContain(label)
-      widget.handleMouse?.({ type: "click", button: "left", x, y: row, screenX: x, screenY: 38, ctrl: false })
+    click: (label: string) => point("click", label),
+    /** The name shown over a control with the pointer on it. */
+    name(label: string): string {
+      point("move", label)
+      return plainOf(one.at.over?.render(200)[0] ?? "")
     },
   }
 }
@@ -127,6 +136,14 @@ describe("speedy's app in Pi, a session after another", () => {
     const app = startApp(one.pi, one.ctx, { python: join(home, "no-python"), git: NO_GIT, openLink: (link) => opened.push(link) > 0 })
     try {
       await until(() => bar(one).plain.includes("⎇ arreglo"))
+      // Each one's name over it, by what a click would do.
+      const place = basename(folder)
+      const before = bar(one).name(place)
+      bar(one).click(place)
+      await settle()
+      const after = bar(one).name(place)
+      expect([before, after].sort()).toEqual([" Abrir Explorador ", " Cerrar Explorador "])
+      expect(bar(one).name("⎇ arreglo")).toBe(" Abrir Repo ")
       bar(one).click("⎇ arreglo")
       bar(one).click("⎇ arreglo")
       await until(() => opened.length > 0)

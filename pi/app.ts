@@ -380,6 +380,7 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext, deps: AppDeps = {}
         icons: settings.icons,
         folder: folderLabel(ctx.cwd, homedir(), sep === "\\" ? "\\" : "/"),
         branch,
+        exploring: explorer.isOpen(),
         focus: focusNow(),
       }),
       settings.icons,

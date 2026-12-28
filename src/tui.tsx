@@ -2124,6 +2124,9 @@ export default Plugin.define({
      * folder; clicked while it is open, it closes it. On the home screen, where the host has no side panel
      * to open, the mod draws the same explorer at the right of the screen.
      */
+    /** Whether the explorer is open: in the host's side panel, or the mod's own on the home screen. */
+    const isExploring = (): boolean => context.ui.panel.current()?.name === EXPLORER_PANEL || homeExplorer()
+
     const toggleExplorer = async (): Promise<void> => {
       // Closed, a filter's search ends with it.
       if (context.ui.panel.current()?.name === EXPLORER_PANEL) {
@@ -2614,6 +2617,7 @@ export default Plugin.define({
           icons: settings.icons,
           folder: folderLabel(context.location?.directory ?? process.cwd(), homedir(), sep === "\\" ? "\\" : "/"),
           branch: context.data.location.vcs.info()?.branch?.current,
+          exploring: isExploring(),
           focus: focusNow(),
         })
         const result = footerFit(controls, footerRoom(columnsNow()))
