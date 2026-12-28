@@ -139,6 +139,109 @@ describe("the popups belong to the terminal they were opened from", () => {
     }
   })
 
+  test.skipIf(process.platform !== "win32")("a Windows popup's sound: it waits for a person who left as it opened, and goes on by itself; one that came late waits for their press", () => {
+    const folder = mkdtempSync(join(tmpdir(), "speedy-start-"))
+    try {
+      const start = (here: string, word: string) => {
+        writeFileSync(join(folder, "here.txt"), here)
+        const said = Bun.spawnSync(
+          [POWERSHELL, "-NoProfile", "-NonInteractive", "-Command", `. '${join(engine, "owner.ps1")}'; "$(Get-PopupStart '${word}') $($popupWatch.Hidden)"; $popupWatch.Hidden = $true; Get-PopupStart '${word}'`],
+          { env: { ...process.env, SPEEDY_HERE: join(folder, "here.txt"), SPEEDY_CAME: "1" } },
+        )
+        return said.stdout.toString().split(/\r?\n/).filter(Boolean)
+      }
+      // The second of each: its form was made for a person elsewhere, who may be back by now.
+      expect(start("here", "play")).toEqual(["play False", "wait"])
+      expect(start("away", "play")).toEqual(["wait True", "wait"])
+      expect(start("away", "pause")).toEqual(["pause False", "pause"])
+      expect(start("here", "pause")).toEqual(["pause False", "pause"])
+    } finally {
+      rmSync(folder, { recursive: true, force: true })
+    }
+  }, 20000)
+
+  /** popup.py's watch over a window of the test's: its terminal is in front, `back` says when the person is back in it. */
+  const MAC_WATCH = `
+import os, sys, time, types
+sys.path.insert(0, sys.argv[1])
+folder, back = sys.argv[2], sys.argv[3]
+here = os.path.join(folder, 'here.txt'); os.environ['SPEEDY_HERE'] = here
+def said(word):
+    with open(here, 'w') as file: file.write(word)
+class Window:
+    alpha, visible = 1, True
+    def setAlphaValue_(self, alpha): self.alpha = alpha
+    def isVisible(self): return self.visible
+    def setAnimationBehavior_(self, how): pass
+    def orderOut_(self, by): self.visible = False
+    def orderFrontRegardless(self): self.visible = True
+window = Window()
+def module(name, **all):
+    one = types.ModuleType(name); one.__dict__.update(all); sys.modules[name] = one
+module('AppKit', NSApp=types.SimpleNamespace(isActive=lambda: False))
+module('PyObjCTools', AppHelper=types.SimpleNamespace(callAfter=lambda work, *all: work(*all)))
+module('webview'); module('webview.platforms')
+module('webview.platforms.cocoa', BrowserView=types.SimpleNamespace(instances={'u': types.SimpleNamespace(window=window)}))
+import popup
+popup.terminal_app = lambda: types.SimpleNamespace(processIdentifier=lambda: 111)
+popup.screen_windows = lambda: []
+popup.popups_wanted = lambda *all: True
+popup.front_place = lambda *all: 'terminal'
+told = []
+popup.on_away.append(told.append)
+said('away'); popup.veil(types.SimpleNamespace(uid='u'))
+if back == 'before': said('here')
+popup.follow_terminal(); time.sleep(0.5)
+if back == 'after':
+    print(window.alpha, window.visible, told); said('here'); time.sleep(0.5)
+print(window.alpha, window.visible, told)
+`
+  test("a macOS popup made while the person was elsewhere is seen as they are back, before its first look too", () => {
+    const folder = mkdtempSync(join(tmpdir(), "speedy-veil-"))
+    try {
+      const run = (back: string) => {
+        const said = Bun.spawnSync([python ?? "python", "-c", MAC_WATCH, engine, folder, back])
+        return [said.stderr.toString(), ...said.stdout.toString().split(/\r?\n/).filter(Boolean)]
+      }
+      expect(run("before")).toEqual(["", "1 True [False]"])
+      expect(run("after")).toEqual(["", "1 False [True]", "1 True [True, False]"])
+    } finally {
+      rmSync(folder, { recursive: true, force: true })
+    }
+  }, 20000)
+
+  test("a macOS popup's sound: it waits for a person who left as it opened, and goes on by itself; one that came late waits for their press", () => {
+    const folder = mkdtempSync(join(tmpdir(), "speedy-start-"))
+    try {
+      const script = `
+import os, sys
+sys.path.insert(0, sys.argv[1])
+import popup, view_file
+os.environ.update(SPEEDY_HERE=os.path.join(sys.argv[2], 'here.txt'), SPEEDY_CONTROL=os.path.join(sys.argv[2], 'control.txt'), SPEEDY_CAME='1')
+for here, word in (('here', 'play'), ('away', 'play'), ('away', 'pause')):
+    for name, text in (('here.txt', here), ('control.txt', word)):
+        with open(os.path.join(sys.argv[2], name), 'w') as file: file.write(text)
+    one = view_file.Popup.__new__(view_file.Popup)
+    one._doc, one._window, news = {'kind': 'audio'}, None, []
+    one._news = news.append
+    popup.on_away.clear(); one._start()
+    started = (one._doc['paused'], one._doc['away'])
+    # Told before the page asked, it finds it in what it asks for; after, it is told.
+    popup.on_away[0](not one._doc['away']); before = (one.asked()['away'], list(news))
+    popup.on_away[0](not one._doc['away']); print(started, before, news)
+`
+      const said = Bun.spawnSync([python ?? "python", "-c", script, engine, folder])
+      expect([said.stderr.toString(), ...said.stdout.toString().split(/\r?\n/).filter(Boolean)]).toEqual([
+        "",
+        "(False, False) (True, []) [{'away': False}]",
+        "(False, True) (False, []) [{'away': True}]",
+        "(True, True) (False, []) [{'away': True}]",
+      ])
+    } finally {
+      rmSync(folder, { recursive: true, force: true })
+    }
+  }, 20000)
+
   test("the first popup up sweeps what killed sessions left beside its own file: the mod's own names, a week old, and nothing else", () => {
     const folder = mkdtempSync(join(tmpdir(), "speedy-sweep-"))
     const id = "0a1b2c3d-1111-2222-3333-444455556666"

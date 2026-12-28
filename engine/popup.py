@@ -285,7 +285,7 @@ def front_place(windows, terminal_pid, own_pid, is_own):
     return 'other' if owner and names & TERMINALS else ''
 
 
-# Told as the popups go out of sight for the person being elsewhere (True), and as they are back (False).
+# Told whether the person is elsewhere, and the popups out of sight: at the first look, and each time it changes.
 on_away = []
 
 _watching = []
@@ -360,12 +360,7 @@ def follow_terminal():
         elif place != 'own' and front == own:
             write_word(here + '.front', '')
             front = ''
-        before = looked.hidden
-        looked.step(read_word(here), front, place)
-        if looked.hidden != before:
-            for tell in on_away:
-                tell(looked.hidden)
-        return wanted and not looked.hidden
+        return wanted and not looked.step(read_word(here), front, place)
 
     def watch():
         if here:
@@ -373,11 +368,9 @@ def follow_terminal():
                 clear_stale_files(os.path.dirname(here))
             except OSError:
                 pass
-        shown = True
-        # Opened with the person here, gone before it was up: what it plays waits too.
-        if looked.hidden:
-            for tell in on_away:
-                tell(True)
+        # A popup made for a person elsewhere is still clear (veil): the first look shows it or hides it. Where the
+        # person is, is told from the first look on: they may have gone, or come back, since it was made.
+        shown, told = None if looked.hidden else True, None
         while True:
             try:
                 wanted = is_wanted()
@@ -386,6 +379,10 @@ def follow_terminal():
             if wanted != shown:
                 shown = wanted
                 AppHelper.callAfter(apply, wanted)
+            if looked.hidden != told:
+                told = looked.hidden
+                for tell in on_away:
+                    tell(told)
             time.sleep(LOOK_EVERY)
 
     threading.Thread(target=watch, daemon=True).start()

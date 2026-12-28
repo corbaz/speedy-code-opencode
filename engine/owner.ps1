@@ -231,6 +231,16 @@ function Test-PopupAway {
   try { (Get-PopupPlace) -in @('terminal', 'other') } catch { $false }
 }
 
+# How the sound of a popup starts, by what its control file says ($word): `pause`, for the person to press play, when
+# they were not there for it; `wait` while they are elsewhere: it goes on by itself once they are back; else `play`.
+function Get-PopupStart([string]$word) {
+  if ($word -eq 'pause') { return 'pause' }
+  if (-not $popupWatch.Hidden -and -not (Test-PopupAway)) { return 'play' }
+  # Gone since the popup's form was made: out of sight from the first look on, until they are back.
+  $popupWatch.Hidden = $true
+  'wait'
+}
+
 # The programs whose windows are terminals, by their process; the old console's, by its window's class.
 $terminalPrograms = @('WindowsTerminal', 'conhost', 'OpenConsole', 'alacritty', 'wezterm-gui', 'mintty', 'ghostty', 'kitty', 'rio', 'warp', 'Hyper', 'Tabby', 'ConEmu', 'ConEmu64', 'putty', 'MobaXterm', 'FluentTerminal.App')
 $popupRoots = @{}

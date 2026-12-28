@@ -535,6 +535,7 @@ export default Plugin.define({
      * is an answer read by itself, not one the person asked for.
      */
     const narrate = (answer: string, inPopup = false, mode: NarrationMode = "answer", view?: CommitView, folder = audioDir(), coming?: ComingAnswer): Promise<void> => answers.hold(async () => {
+      if (!coming) answers.taken()
       // A commit is read in the language ⚙ → Commits says, with the voice the narrator would have in it.
       const reading = mode === "commit" ? commitReading(settings) : undefined
       const lang = reading?.lang ?? (settings.picks.active || "es")
@@ -1207,6 +1208,7 @@ export default Plugin.define({
         await narration.stop()
         return
       }
+      answers.taken()
       const mine = ++sampleRun
       // A narration still being written drops its text: the sample took its place.
       narrating += 1
@@ -2024,6 +2026,7 @@ export default Plugin.define({
      * and a late one waits there, paused.
      */
     const playInViewer = async (path: string, source = "", view?: CommitView, coming?: ComingAnswer): Promise<boolean> => {
+      if (!coming) answers.taken()
       if (!path || !existsSync(path) || !(await hasPopup())) return false
       await narration.stop()
       await stopClips(view?.waiting)

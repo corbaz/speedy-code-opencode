@@ -155,6 +155,7 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
 
   /** A narration kept, played in the popup, its row `from` the one marked; false where it cannot open. */
   const playInViewer = async (path: string, from = "", view?: CommitView, coming?: ComingAnswer): Promise<boolean> => {
+    if (!coming) answers.taken()
     if (!path || !existsSync(path) || !(await viewers.hasPopup())) return false
     await narration.stop()
     await stopClips(view?.waiting)
@@ -180,6 +181,7 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
    * read by itself, not one the person asked for.
    */
   const narrate = (answer: string, inPopup = false, mode: NarrationMode = "answer", view?: CommitView, coming?: ComingAnswer): Promise<void> => answers.hold(async () => {
+    if (!coming) answers.taken()
     // A row's narration in the history is the one marked playing in the popup, as anywhere else. Taken as the
     // narration is asked for, before anything is waited for: it is this narration's, not the next one's.
     const isRow = isRowRead
@@ -296,6 +298,7 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
       await narration.stop()
       return
     }
+    answers.taken()
     const mine = ++sampleRun
     // A narration still being written drops its text: the sample took its place.
     narrating += 1

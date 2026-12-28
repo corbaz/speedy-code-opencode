@@ -2707,11 +2707,13 @@ try {
       } catch { }
     })
     if ($kind -eq 'audio') { $player.Source = New-Object System.Uri($path) }
-    # Paused when the person is elsewhere (Test-PopupAway), or when what they were not there for is shown them later
-    # (SPEEDY_CONTROL says `pause` from the start): seen when they come, and heard when they press play.
+    # What the person was not there for (SPEEDY_CONTROL says `pause` from the start) is heard when they press play;
+    # what they left as it opened, once they are back.
     $firstWord = Read-PopupWord $env:SPEEDY_CONTROL
-    if ($firstWord -eq 'pause') { $mediaParts.Media.Asked = 'pause' }
-    if ($firstWord -eq 'pause' -or (Test-PopupAway)) { $mediaParts.Media.Playing = $false }
+    switch (Get-PopupStart $firstWord) {
+      'pause' { $mediaParts.Media.Asked = 'pause'; $mediaParts.Media.Playing = $false }
+      'wait' { $mediaParts.Media.Playing = $false; $mediaParts.Media.Resumes = $true }
+    }
     Start-Player
   } else {
     $bytes = Read-Bytes $path

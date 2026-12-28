@@ -138,6 +138,9 @@ def to_trash(path):
 class Popup:
     """What the popup shows of one file, and the page's side of it: what view_file.html asks and says."""
 
+    # Whether the page asked for what it shows: from then on, what changes is told to it.
+    _is_asked = False
+
     def __init__(self, path, room):
         self._path = path
         self._room = room
@@ -548,13 +551,20 @@ class Popup:
                 self._news({'control': now})
 
     def _start(self):
-        """How a sound or a video starts: paused when the person is elsewhere (popup.is_away), or when what they were
-        not there for is shown them later (SPEEDY_CONTROL says `pause` from the start). It waits, too, while they
-        are in another terminal, and goes on once they are back."""
+        """How a sound or a video starts: paused, for the person to press play, when they were not there for it
+        (SPEEDY_CONTROL says `pause` from the start). While they are elsewhere it waits for them, from the start too
+        (popup.is_away), and goes on by itself once they are back."""
         self._first = 'pause' if popup.read_word(os.environ.get('SPEEDY_CONTROL', '')) == 'pause' else 'play'
         if self._doc['kind'] in ('audio', 'video'):
-            self._doc['paused'] = self._first == 'pause' or popup.is_away()
-            popup.on_away.append(lambda away: self._news({'away': away}))
+            self._doc['paused'] = self._first == 'pause'
+            self._doc['away'] = popup.is_away()
+            popup.on_away.append(self._went)
+
+    def _went(self, away):
+        """The person went elsewhere, or is back: the page is told, or finds it in what it asks for as it loads."""
+        self._doc['away'] = away
+        if self._is_asked:
+            self._news({'away': away})
 
     def _dots(self):
         while True:
@@ -564,6 +574,7 @@ class Popup:
     # ---- What the page asks and says ------------------------------------------------------------------------
 
     def asked(self):
+        self._is_asked = True
         return self._doc
 
     def shown(self):

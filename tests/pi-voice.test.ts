@@ -158,6 +158,26 @@ describe("the narrator of a session in Pi", () => {
     await voice.stop()
   })
 
+  test("an audio of the history played in place of a late answer nobody played: the late one after it still comes paused", async () => {
+    const { voice, answer, played, person, say, press } = session(join(root, "historial"))
+    answer("Vieja respuesta que ya se leyó y quedó guardada.")
+    await until(() => played.length > 0)
+    say("idle")
+    person.isAway = true
+    answer("Primera respuesta que se lee en voz alta por la voz.")
+    answer("Segunda respuesta que se lee cuando la de antes termina.")
+    await until(() => played.length > 1)
+    person.isAway = false
+    await voice.openHistory()
+    press("Vieja")
+    await until(() => played.length > 2)
+    expect([played.map(first), person.waits]).toEqual([["Vieja", "Primera", "Vieja"], false])
+    say("paused", true)
+    await until(() => played.length > 3)
+    expect([played.map(first), person.waits]).toEqual([["Vieja", "Primera", "Vieja", "Segunda"], true])
+    await voice.stop()
+  })
+
   test("the narrator switched off, and the session's end, forget the answers waiting", async () => {
     const { voice, answer, played, say, settings } = session(join(root, "dos"))
     answer("Primera respuesta que se lee en voz alta por la voz.")

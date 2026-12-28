@@ -23,7 +23,7 @@ export interface AnswerQueueOptions<Answer extends ComingAnswer> {
 export class AnswerQueue<Answer extends ComingAnswer> {
   readonly #options: AnswerQueueOptions<Answer>
   #waiting: Answer[] = []
-  /** The answer read last. */
+  /** The answer read last, while nothing the person pressed took its place. */
   #current: Answer | undefined
   /** The presses and readings under way: between the sound one ends and the one it starts, the voice is not free. */
   #held = 0
@@ -49,6 +49,11 @@ export class AnswerQueue<Answer extends ComingAnswer> {
     if (!this.#current?.isLate) return
     this.#current.isLate = false
     for (const answer of this.#waiting) answer.isLate = false
+  }
+
+  /** The person plays something else: a late answer left its place to it, and what sounds is no press on that one. */
+  taken(): void {
+    this.#current = undefined
   }
 
   /** Runs what ends a sound or puts another in its place: the answers waiting are looked at once it is done. */
