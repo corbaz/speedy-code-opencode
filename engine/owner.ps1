@@ -219,14 +219,26 @@ function Step-PopupWatch($watch, [string]$said, [string]$front, [string]$place) 
   if ($watch.Count -ge $(if ($watch.Arrived) { 8 } else { 2 })) { $watch.Hidden = $true }
 }
 
+# What a small file says, '' when there is none. Its session writes it at any moment: it is read with the file open
+# to whoever writes it (File.ReadAllText refuses them, and a pause or a focus said right then would be lost).
 function Read-PopupWord([string]$file) {
   if (-not $file) { return '' }
-  try { ([IO.File]::ReadAllText($file)).Trim() } catch { '' }
+  try {
+    $stream = New-Object IO.FileStream $file, 'Open', 'Read', 'ReadWrite, Delete'
+    try { (New-Object IO.StreamReader $stream).ReadToEnd().Trim() } finally { $stream.Dispose() }
+  } catch { '' }
+}
+
+# The process of the session's popup in front, '' with none: one that ended there left its own behind.
+function Read-PopupFront {
+  $front = Read-PopupWord "$($env:SPEEDY_HERE).front"
+  if ($front -and $front -ne "$PID" -and -not (Get-Process -Id $front -ErrorAction SilentlyContinue)) { return '' }
+  $front
 }
 
 # Whether a popup made now is for a person who is elsewhere.
 function Test-PopupAway {
-  if (-not $env:SPEEDY_HERE -or (Read-PopupWord $env:SPEEDY_HERE) -ne 'away' -or (Read-PopupWord "$($env:SPEEDY_HERE).front")) { return $false }
+  if (-not $env:SPEEDY_HERE -or (Read-PopupWord $env:SPEEDY_HERE) -ne 'away' -or (Read-PopupFront)) { return $false }
   if ($env:SPEEDY_CAME) { return $true }
   try { (Get-PopupPlace) -in @('terminal', 'other') } catch { $false }
 }
@@ -285,7 +297,7 @@ function Show-Popups {
 function Update-PopupWatch {
   $file = "$($env:SPEEDY_HERE).front"
   $place = Get-PopupPlace
-  $front = Read-PopupWord $file
+  $front = Read-PopupFront
   if ($place -eq 'own' -and $front -ne "$PID") { [IO.File]::WriteAllText($file, "$PID"); $front = "$PID" }
   elseif ($place -ne 'own' -and $front -eq "$PID") { [IO.File]::WriteAllText($file, ''); $front = '' }
   $before = $popupWatch.Hidden

@@ -1,4 +1,8 @@
 import { describe, expect, test } from "bun:test"
+import { createHash } from "node:crypto"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 
 import { POWERSHELL } from "../src/powershell"
 
@@ -480,4 +484,45 @@ describe("Narration output", () => {
     expect(spawns).toBe(1)
     expect(speaker.state.request?.text).toBe("dos")
   })
+})
+
+describe("the real engine", () => {
+  // One frame of silence of an MP3 of 8 kHz: 72 ms.
+  const SILENCE = Buffer.from(`/+MYxMQAAANIAAAAAF${"V".repeat(78)}`, "base64")
+
+  test.skipIf(process.platform === "linux")("told to pause from the start it is there, silent, and sounds once it is told to play", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "speedy-engine-"))
+    const control = join(folder, "control-test.txt")
+    // Made before, and kept: nothing is asked of the network.
+    const key = createHash("sha256").update("voz|+0%|Hola").digest("hex").slice(0, 16).toUpperCase()
+    writeFileSync(join(folder, `speedy-code-${key}-0.mp3`), Buffer.concat(Array(8).fill(SILENCE)))
+    writeFileSync(control, "pause")
+    const { argv, env } = speakCommand({
+      platform: process.platform,
+      root: join(import.meta.dir, ".."),
+      python: Bun.which("python3") ?? Bun.which("python") ?? "python3",
+      request: { text: "Hola", voice: "voz", speed: 1, controlPath: control, keepIn: folder },
+    })
+    const engine = Bun.spawn(argv, { env: { ...process.env, ...env }, stdout: "pipe" })
+    try {
+      const said: string[] = []
+      const reading = (async () => {
+        const decoder = new TextDecoder()
+        for await (const chunk of engine.stdout) said.push(...decoder.decode(chunk).split(/\r?\n/).filter(Boolean))
+      })()
+      for (let tries = 0; tries < 1000 && !said.some((line) => line.startsWith("voice")); tries += 1) await Bun.sleep(10)
+      expect(said.find((line) => line !== ".")).toBe("voice voz")
+      // Twice its half second goes by: paused, it does not end.
+      await Bun.sleep(1200)
+      expect(engine.exitCode).toBeNull()
+      writeFileSync(control, "play")
+      expect(await Promise.race([engine.exited, Bun.sleep(5000).then(() => "still there")])).toBe(0)
+      await reading
+      expect(said.filter((line) => line !== ".")).toEqual(["voice voz"])
+    } finally {
+      engine.kill()
+      await engine.exited
+      rmSync(folder, { recursive: true, force: true })
+    }
+  }, 20000)
 })

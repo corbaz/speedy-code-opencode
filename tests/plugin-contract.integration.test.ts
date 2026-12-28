@@ -1,3 +1,4 @@
+import { CliRenderEvents } from "@opentui/core"
 import { expect, test } from "bun:test"
 import { existsSync } from "node:fs"
 import { mkdir, mkdtemp, rm, symlink } from "node:fs/promises"
@@ -38,6 +39,16 @@ test("documents the composer boundary from the public TUI contract", async () =>
   expect(declarations).toContain('"session.composer.top"')
   expect(ui).not.toContain("readonly composer")
   expect(ui).not.toContain("draft")
+})
+
+test("the terminal's focus and the command that gives the keys back are told by the names the plugin uses", async () => {
+  const entrypoint = fileURLToPath(import.meta.resolve("@opencode/plugin/tui"))
+  const declarations = await Bun.file(join(dirname(entrypoint), "context.d.ts")).text()
+  const source = await Bun.file("src/tui.tsx").text()
+
+  expect([CliRenderEvents.FOCUS, CliRenderEvents.BLUR] as string[]).toEqual(["focus", "blur"])
+  for (const name of ["focus", "blur"]) expect(source).toContain(`screenFocus?.on?.("${name}"`)
+  expect(declarations).toMatch(/\bdispatch\(/)
 })
 
 test(

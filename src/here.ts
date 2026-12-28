@@ -9,10 +9,20 @@ import { randomUUID } from "node:crypto"
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 
+/** Whether a process goes on: a popup that ended in front left its own in the file. */
+function isAlive(id: number): boolean {
+  try {
+    return process.kill(id, 0)
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM"
+  }
+}
+
 export class Here {
   /** The file the popups read. */
   readonly file: string
   #said = ""
+  #again: ReturnType<typeof setTimeout> | undefined
 
   constructor(folder: string) {
     this.file = join(folder, `here-${randomUUID()}.txt`)
@@ -29,12 +39,20 @@ export class Here {
     const said = isFocused ? "here" : "away"
     if (said === this.#said) return
     this.#said = said
+    this.#write()
+  }
+
+  /** Puts what was said last in the file. One that something else has open is tried again in a moment, for a second. */
+  #write(tries = 0): void {
+    clearTimeout(this.#again)
     try {
-      writeFileSync(this.file, said, "utf8")
+      writeFileSync(this.file, this.#said, "utf8")
       // The terminal has the focus: no popup is in front.
-      if (isFocused) writeFileSync(`${this.file}.front`, "", "utf8")
+      if (this.#said === "here") writeFileSync(`${this.file}.front`, "", "utf8")
     } catch {
-      // As above.
+      if (tries >= 20) return
+      this.#again = setTimeout(() => this.#write(tries + 1), 50)
+      this.#again.unref()
     }
   }
 
@@ -42,14 +60,17 @@ export class Here {
   get isAway(): boolean {
     if (this.#said !== "away") return false
     try {
-      return readFileSync(`${this.file}.front`, "utf8").trim() === ""
+      const front = readFileSync(`${this.file}.front`, "utf8").trim()
+      return front === "" || !isAlive(Number(front))
     } catch {
-      return true
+      // Where nothing can be written, as if they never left.
+      return false
     }
   }
 
   /** The session is over: its files go. */
   end(): void {
+    clearTimeout(this.#again)
     for (const file of [this.file, `${this.file}.front`]) {
       try {
         rmSync(file, { force: true })

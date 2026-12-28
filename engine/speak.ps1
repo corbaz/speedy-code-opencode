@@ -78,6 +78,16 @@ function Start-Apart($arguments) {
   Get-Process -Id $made.ProcessId -ErrorAction SilentlyContinue
 }
 
+# What the mod asks, by its file: read open to whoever writes it (File.ReadAllText refuses them, and a pause said
+# right then would be lost).
+function Read-Asked {
+  if (-not $control) { return '' }
+  try {
+    $stream = New-Object IO.FileStream $control, 'Open', 'Read', 'ReadWrite, Delete'
+    try { (New-Object IO.StreamReader $stream).ReadToEnd().Trim() } finally { $stream.Dispose() }
+  } catch { '' }
+}
+
 $maker = $null
 $textFiles = @()
 try {
@@ -117,8 +127,7 @@ try {
   $players = @((New-Object System.Windows.Media.MediaPlayer), (New-Object System.Windows.Media.MediaPlayer))
   $opened = -1
   # Told to wait from the start: what ended while the person was elsewhere sounds when they press play.
-  $isPaused = $false
-  if ($control) { try { $isPaused = ([IO.File]::ReadAllText($control)).Trim() -eq 'pause' } catch { } }
+  $isPaused = (Read-Asked) -eq 'pause'
   $isTold = $false
   for ($i = 0; $i -lt $parts.Count; $i++) {
     $audio = $audios[$i]
@@ -146,8 +155,7 @@ try {
         $players[$next % 2].Open([Uri]$audios[$next]); $opened = $next
       }
       # A read that meets the mod writing the file fails: it is read again on the next tick.
-      $asked = ''
-      if ($control) { try { $asked = ([IO.File]::ReadAllText($control)).Trim() } catch { $asked = '' } }
+      $asked = Read-Asked
       if ($asked -eq 'pause' -and -not $isPaused) { $player.Pause(); $isPaused = $true }
       elseif ($asked -eq 'play' -and $isPaused) {
         $player.Play(); $isPaused = $false

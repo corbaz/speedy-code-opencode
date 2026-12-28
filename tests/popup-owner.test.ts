@@ -160,6 +160,51 @@ describe("the popups belong to the terminal they were opened from", () => {
     }
   }, 20000)
 
+  test("a popup that ended in front, its process left beside the session's file, holds no other one in sight", () => {
+    const folder = mkdtempSync(join(tmpdir(), "speedy-front-"))
+    try {
+      const here = join(folder, "here.txt")
+      const read = (front: number) => {
+        writeFileSync(`${here}.front`, String(front))
+        const argv = process.platform === "win32"
+          ? [POWERSHELL, "-NoProfile", "-NonInteractive", "-Command", `. '${join(engine, "owner.ps1")}'; "[$(Read-PopupFront)]"`]
+          : [python ?? "python", "-c", "import sys; sys.path.insert(0, sys.argv[1]); import popup; print('[%s]' % popup.read_front())", engine]
+        const said = Bun.spawnSync(argv, { env: { ...process.env, SPEEDY_HERE: here } })
+        return said.stdout.toString().trim() + said.stderr.toString()
+      }
+      expect(read(process.pid)).toBe(`[${process.pid}]`)
+      expect(read(Bun.spawnSync([process.execPath, "--version"]).pid)).toBe("[]")
+    } finally {
+      rmSync(folder, { recursive: true, force: true })
+    }
+  }, 20000)
+
+  test.skipIf(process.platform !== "win32")("a Windows popup that reads its session's file never keeps the session from writing it", async () => {
+    const folder = mkdtempSync(join(tmpdir(), "speedy-read-"))
+    const here = join(folder, "here.txt")
+    writeFileSync(here, "here")
+    const reader = Bun.spawn(
+      [POWERSHELL, "-NoProfile", "-NonInteractive", "-Command", `. '${join(engine, "owner.ps1")}'; 'up'; while (-not (Test-Path '${folder}\\over')) { [void](Read-PopupWord '${here}') }`],
+      { stdout: "pipe" },
+    )
+    try {
+      await reader.stdout.getReader().read()
+      let refused = 0
+      for (let times = 0; times < 5000; times += 1) {
+        try {
+          writeFileSync(here, times % 2 ? "here" : "away")
+        } catch {
+          refused += 1
+        }
+      }
+      expect(refused).toBe(0)
+    } finally {
+      writeFileSync(join(folder, "over"), "")
+      await reader.exited
+      rmSync(folder, { recursive: true, force: true })
+    }
+  }, 20000)
+
   /** popup.py's watch over a window of the test's: its terminal is in front, `back` says when the person is back in it. */
   const MAC_WATCH = `
 import os, sys, time, types

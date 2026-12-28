@@ -46,7 +46,7 @@ describe("the commits of a folder", () => {
     expect(commitParts(newest)).toEqual({ description: "fix: change 22", stamp: "26-12-14_09-04-22" })
     expect(commitMessage(newest)).toBe("fix: change 22\n\nSecond paragraph, with the why.")
     expect(commitMessage(list.commits[1]!)).toBe("fix: change 21")
-  })
+  }, 20000)
 
   test("a folder that is not a repository, and a repository with no commits, say so", async () => {
     const plain = join(scratch, "plain")

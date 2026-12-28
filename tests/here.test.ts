@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test"
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { basename, join } from "node:path"
 
 import { Here } from "../src/here"
 
@@ -25,12 +25,36 @@ describe("whether the person is in this terminal", () => {
   test("in a popup of this session's the person has not left; the terminal's focus says it is no longer in front", () => {
     const here = new Here(join(root, "two"))
     here.tell(false)
-    writeFileSync(`${here.file}.front`, "4321")
+    writeFileSync(`${here.file}.front`, String(process.pid))
     expect(here.isAway).toBe(false)
     here.tell(true)
     expect(readFileSync(`${here.file}.front`, "utf8")).toBe("")
     here.tell(false)
     expect(here.isAway).toBe(true)
+  })
+
+  test("a popup that ended in front, its process left in the file, is no longer where the person is", () => {
+    const here = new Here(join(root, "ended"))
+    here.tell(false)
+    writeFileSync(`${here.file}.front`, String(Bun.spawnSync([process.execPath, "--version"]).pid))
+    expect(here.isAway).toBe(true)
+  })
+
+  test("a file that cannot be written for a moment gets what was said last; none is written once the session is over", async () => {
+    const [here, over] = [new Here(join(root, "taken")), new Here(join(root, "over"))]
+    const files = [here.file, over.file]
+    for (const file of files) {
+      rmSync(file)
+      mkdirSync(file)
+    }
+    here.tell(false)
+    over.tell(false)
+    over.end()
+    for (const file of files) rmSync(file, { recursive: true, force: true })
+    for (let tries = 0; tries < 100 && !readdirSync(join(root, "taken")).includes(basename(here.file)); tries += 1) await Bun.sleep(10)
+    expect(readFileSync(here.file, "utf8")).toBe("away")
+    await Bun.sleep(150)
+    expect(readdirSync(join(root, "over"))).toEqual([])
   })
 
   test("two sessions have a file each, and the one that ends takes its own along", () => {
@@ -49,6 +73,7 @@ describe("whether the person is in this terminal", () => {
     const here = new Here(file)
     expect(here.isAway).toBe(false)
     here.tell(false)
+    expect(here.isAway).toBe(false)
     here.end()
   })
 })

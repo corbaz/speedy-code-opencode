@@ -15,6 +15,16 @@ while (-not $player.NaturalDuration.HasTimeSpan -and (Get-Date) -lt $deadline) {
 if (-not $player.NaturalDuration.HasTimeSpan) { exit 1 }
 $seconds = $player.NaturalDuration.TimeSpan.TotalSeconds
 
+# What the mod asks, by its file: read open to whoever writes it (File.ReadAllText refuses them, and a pause said
+# right then would be lost).
+function Read-Asked {
+  if (-not $control) { return '' }
+  try {
+    $stream = New-Object IO.FileStream $control, 'Open', 'Read', 'ReadWrite, Delete'
+    try { (New-Object IO.StreamReader $stream).ReadToEnd().Trim() } finally { $stream.Dispose() }
+  } catch { '' }
+}
+
 try {
   $player.Play()
   $isPaused = $false
@@ -23,8 +33,7 @@ try {
     # A dot each tick, as speak.ps1 says them: the mod's loop wakes on it, so a stop ends the sound now.
     [Console]::Out.WriteLine('.'); [Console]::Out.Flush()
     # A read that meets the writer is read again on the next tick.
-    $asked = ''
-    if ($control) { try { $asked = ([IO.File]::ReadAllText($control)).Trim() } catch { $asked = '' } }
+    $asked = Read-Asked
     if ($asked -eq 'pause' -and -not $isPaused) { $player.Pause(); $isPaused = $true }
     elseif ($asked -eq 'play' -and $isPaused) { $player.Play(); $isPaused = $false }
     if (-not $isPaused -and $player.Position.TotalSeconds -ge ($seconds - 0.15)) { break }

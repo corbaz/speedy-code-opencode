@@ -3531,8 +3531,7 @@ $timer.Add_Tick({
   # The mod's own pause and play (SPEEDY_CONTROL, a file saying `pause` or `play`) drive the sound too: what it
   # asks is done once, when it changes, so a pause pressed in the popup stands.
   if ($player -and $env:SPEEDY_CONTROL) {
-    $asked = ''
-    try { $asked = ([IO.File]::ReadAllText($env:SPEEDY_CONTROL)).Trim() } catch { $asked = '' }
+    $asked = Read-PopupWord $env:SPEEDY_CONTROL
     if ($asked -in @('pause', 'play') -and $asked -ne $mediaParts.Media.Asked) {
       $mediaParts.Media.Asked = $asked
       Set-Playing ($asked -eq 'play')

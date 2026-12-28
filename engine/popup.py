@@ -212,6 +212,19 @@ def read_word(path):
         return ''
 
 
+def read_front():
+    """The process of the session's popup in front, '' with none: one that ended there left its own behind."""
+    front = read_word(os.environ.get('SPEEDY_HERE', '') + '.front')
+    if front and front != str(os.getpid()) and os.name != 'nt':
+        try:
+            os.kill(int(front), 0)
+        except (ProcessLookupError, ValueError):
+            return ''
+        except OSError:
+            pass
+    return front
+
+
 def write_word(path, word):
     try:
         with open(path, 'w', encoding='utf-8') as file:
@@ -225,7 +238,7 @@ def is_away():
     none of its popups is the one in front (`.front`), and what is in front is a terminal. One that comes by
     itself, an answer read (SPEEDY_CAME), is so in any other program too."""
     here = os.environ.get('SPEEDY_HERE', '')
-    if not here or read_word(here) != 'away' or read_word(here + '.front'):
+    if not here or read_word(here) != 'away' or read_front():
         return False
     if os.environ.get('SPEEDY_CAME'):
         return True
@@ -353,7 +366,7 @@ def follow_terminal():
         if not here:
             return wanted
         place = front_place(windows, terminal_pid, own_pid, bool(AppKit.NSApp.isActive()))
-        front, own = read_word(here + '.front'), str(own_pid)
+        front, own = read_front(), str(own_pid)
         if place == 'own' and front != own:
             write_word(here + '.front', own)
             front = own
