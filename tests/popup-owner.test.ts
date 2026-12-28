@@ -100,6 +100,7 @@ describe("the popups belong to the terminal they were opened from", () => {
       looks: [["here", "", "terminal"], ["away", "", ""], ...Array.from({ length: 8 }, (): [string, string, string] => ["away", "", "terminal"])],
       hidden: [false, false, false, false, false, false, false, false, false, true],
     },
+    { name: "its terminal minimized: gone, until it is back", looks: [["here", "", "terminal"], ["away", "", "gone"], ["away", "", "gone"], ["away", "", ""], ["here", "", "terminal"]], hidden: [false, false, true, true, false] },
   ]
 
   test.skipIf(process.platform !== "win32")("a Windows popup shows only while the person is in its terminal, or in no terminal at all", () => {
@@ -131,6 +132,79 @@ describe("the popups belong to the terminal they were opened from", () => {
     expect(LOOKS.map((one, at) => `${one.name}: ${lines[at]}`)).toEqual(LOOKS.map(one => `${one.name}: ${one.hidden.map(Number).join("")}`))
   })
 
+  /** What the session's file says, whose window is in front, whether the popup knows its terminal's: what counts as said. */
+  const SAID: [word: string, place: string, isKnown: boolean, said: string][] = [
+    ["here", "terminal", true, "here"],
+    ["here", "own", true, "here"],
+    // herdr tells its sessions of a change of tab, not that its window is left: the popup sees it.
+    ["here", "", true, "away"],
+    ["here", "other", true, "away"],
+    ["here", "gone", true, "away"],
+    ["here", "", false, "here"],
+    ["here", "other", false, "here"],
+    ["away", "terminal", true, "away"],
+    ["", "other", true, ""],
+  ]
+
+  test.skipIf(process.platform !== "win32")("a Windows popup whose terminal's window is not in front takes the person for gone, whatever the session says", () => {
+    const said = Bun.spawnSync(
+      [POWERSHELL, "-NoProfile", "-NonInteractive", "-Command", `. '${join(engine, "owner.ps1")}'; foreach ($one in (ConvertFrom-Json $env:SAID)) { "[$(Get-PopupSaid $one[0] $one[1] $one[2])]" }`],
+      { env: { ...process.env, SAID: JSON.stringify(SAID) } },
+    )
+    expect(said.stdout.toString().split(/\r?\n/).filter(Boolean)).toEqual(SAID.map((one) => `[${one[3]}]`))
+  })
+
+  test("a macOS popup, the same of its terminal's window", () => {
+    const said = Bun.spawnSync(
+      [python ?? "python", "-c", "import json, os, sys; sys.path.insert(0, sys.argv[1]); import popup\nfor word, place, known, _ in json.loads(os.environ['SAID']): print('[%s]' % popup.said_now(word, place, known))", engine],
+      { env: { ...process.env, SAID: JSON.stringify(SAID) } },
+    )
+    expect(said.stdout.toString().split(/\r?\n/).filter(Boolean)).toEqual(SAID.map((one) => `[${one[3]}]`))
+  })
+
+  test.skipIf(process.platform !== "win32")("a Windows popup finds the window its session runs in, up the line of processes", () => {
+    // Each process: its number, its parent's, its program, when it started; `console` the window of its console (0: none
+    // shown; left out: it has no console), `window` the program's own window in front.
+    type Process = [id: number, parent: number, program: string, born: number, windows?: { console?: number; window?: number }]
+    const herdr: Process[] = [
+      [10, 9, "claude.exe", 7, { console: 0 }],
+      // PowerShell with a window of its own: it runs in a console, so that is not a terminal's.
+      [9, 8, "pwsh.exe", 6, { console: 0, window: 901 }],
+      [8, 7, "herdr-core.exe", 5, { console: 0 }],
+      [7, 6, "herdr-core.exe", 4, { console: 0 }],
+      [6, 1, "herdr-app.exe", 3, { window: 600 }],
+      [1, 0, "explorer.exe", 1, { window: 100 }],
+    ]
+    const cases: { name: string; processes: Process[]; found: number }[] = [
+      { name: "a console with a window", processes: [[10, 9, "claude.exe", 7, { console: 500 }], [9, 1, "WindowsTerminal.exe", 2, { window: 500 }]], found: 500 },
+      { name: "herdr", processes: herdr, found: 600 },
+      { name: "herdr, started from a console", processes: [...herdr.filter(([id]) => id !== 1), [1, 0, "pwsh.exe", 1, { console: 700 }]], found: 600 },
+      { name: "a terminal that took the console it was started from", processes: [[10, 9, "claude.exe", 7, { console: 0 }], [9, 1, "alacritty.exe", 2, { console: 700, window: 800 }]], found: 800 },
+      { name: "nothing but the desktop", processes: [[10, 9, "claude.exe", 7, { console: 0 }], [9, 1, "pwsh.exe", 2, { console: 0 }], [1, 0, "explorer.exe", 1, { window: 100 }]], found: 0 },
+      { name: "a parent that ended, its number taken by another program", processes: [[10, 9, "claude.exe", 7, { console: 0 }], [9, 1, "chrome.exe", 8, { window: 300 }]], found: 0 },
+    ]
+    const said = Bun.spawnSync(
+      [
+        POWERSHELL,
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        `. '${join(engine, "owner.ps1")}'; foreach ($case in (ConvertFrom-Json $env:CASES)) {
+          $processes = @{}; $windows = @{}; $consoles = @{}
+          foreach ($one in $case.processes) {
+            $processes[[int]$one[0]] = [pscustomobject]@{ ProcessId = $one[0]; ParentProcessId = $one[1]; Name = $one[2]; CreationDate = [datetime]::new(2026, 1, $one[3]) }
+            if ($one[4].window) { $windows[[int]$one[0]] = [IntPtr][int]$one[4].window }
+            if ($null -ne $one[4].console) { $consoles[[int]$one[0]] = [IntPtr][int]$one[4].console }
+          }
+          [string](Find-TerminalWindow 10 $processes $windows { param($id) $consoles[$id] })
+        }`,
+      ],
+      { env: { ...process.env, CASES: JSON.stringify(cases) } },
+    )
+    const lines = said.stdout.toString().split(/\r?\n/).filter(Boolean)
+    expect(cases.map((one, at) => `${one.name}: ${lines[at]}`)).toEqual(cases.map((one) => `${one.name}: ${one.found}`))
+  }, 20000)
+
   test("a popup opened while the person is elsewhere takes nothing and starts out of sight, on both systems", async () => {
     for (const script of ["view_file.ps1", "view.ps1", "dialog.ps1"]) {
       const text = await Bun.file(join(engine, script)).text()
@@ -142,11 +216,11 @@ describe("the popups belong to the terminal they were opened from", () => {
   test.skipIf(process.platform !== "win32")("a Windows popup's sound: it waits for a person who left as it opened, and goes on by itself; one that came late waits for their press", () => {
     const folder = mkdtempSync(join(tmpdir(), "speedy-start-"))
     try {
-      const start = (here: string, word: string) => {
+      const start = (here: string, word: string, place = "terminal", came = "1") => {
         writeFileSync(join(folder, "here.txt"), here)
         const said = Bun.spawnSync(
-          [POWERSHELL, "-NoProfile", "-NonInteractive", "-Command", `. '${join(engine, "owner.ps1")}'; "$(Get-PopupStart '${word}') $($popupWatch.Hidden)"; $popupWatch.Hidden = $true; Get-PopupStart '${word}'`],
-          { env: { ...process.env, SPEEDY_HERE: join(folder, "here.txt"), SPEEDY_CAME: "1" } },
+          [POWERSHELL, "-NoProfile", "-NonInteractive", "-Command", `. '${join(engine, "owner.ps1")}'; $terminalWindow = [IntPtr]1; function Get-PopupPlace { '${place}' }; "$(Get-PopupStart '${word}') $($popupWatch.Hidden)"; $popupWatch.Hidden = $true; Get-PopupStart '${word}'`],
+          { env: { ...process.env, SPEEDY_HERE: join(folder, "here.txt"), SPEEDY_CAME: came } },
         )
         return said.stdout.toString().split(/\r?\n/).filter(Boolean)
       }
@@ -155,10 +229,16 @@ describe("the popups belong to the terminal they were opened from", () => {
       expect(start("away", "play")).toEqual(["wait True", "wait"])
       expect(start("away", "pause")).toEqual(["pause False", "pause"])
       expect(start("here", "pause")).toEqual(["pause False", "pause"])
+      // The session took the person for present, but its terminal's window is not in front: it came late.
+      expect(start("here", "play", "")).toEqual(["late True", "late"])
+      expect(start("here", "play", "gone")).toEqual(["late True", "late"])
+      // One the person asked for sounds under another program; with its terminal minimized it waits for it.
+      expect(start("here", "play", "", "")).toEqual(["play False", "wait"])
+      expect(start("here", "play", "gone", "")).toEqual(["wait True", "wait"])
     } finally {
       rmSync(folder, { recursive: true, force: true })
     }
-  }, 20000)
+  }, 40000)
 
   test("a popup that ended in front, its process left beside the session's file, holds no other one in sight", () => {
     const folder = mkdtempSync(join(tmpdir(), "speedy-front-"))
@@ -234,12 +314,19 @@ popup.popups_wanted = lambda *all: True
 popup.front_place = lambda *all: 'terminal'
 told = []
 popup.on_away.append(told.append)
+out = []
+popup.on_place.append(out.append)
 said('away'); popup.veil(types.SimpleNamespace(uid='u'))
-if back == 'before': said('here')
+if back != 'after': said('here')
 popup.follow_terminal(); time.sleep(0.5)
 if back == 'after':
     print(window.alpha, window.visible, told); said('here'); time.sleep(0.5)
 print(window.alpha, window.visible, told)
+if back == 'minimized':
+    # The session goes on saying that the person is there, as herdr's do.
+    popup.front_place = lambda *all: 'gone'; time.sleep(0.5); print(window.visible, told, out)
+    popup.front_place = lambda *all: ''; time.sleep(0.5); print(window.visible, told, out)
+    popup.front_place = lambda *all: 'terminal'; time.sleep(0.5); print(window.visible, told, out)
 `
   test("a macOS popup made while the person was elsewhere is seen as they are back, before its first look too", () => {
     const folder = mkdtempSync(join(tmpdir(), "speedy-veil-"))
@@ -250,20 +337,55 @@ print(window.alpha, window.visible, told)
       }
       expect(run("before")).toEqual(["", "1 True [False]"])
       expect(run("after")).toEqual(["", "1 False [True]", "1 True [True, False]"])
+      // Its terminal minimized, it is gone and its sound waits, whatever is in front meanwhile; back, it goes on.
+      expect(run("minimized")).toEqual(["", "1 True [False]", "False [False, True] [False, True]", "False [False, True] [False, True]", "True [False, True, False] [False, True, False]"])
     } finally {
       rmSync(folder, { recursive: true, force: true })
     }
   }, 20000)
 
+  test("on macOS a terminal none of whose windows is on the screen is gone; herdr's, closed, is waited for by what comes by itself", () => {
+    const window = (pid: number, name: string, width = 800) => ({ kCGWindowOwnerPID: pid, kCGWindowOwnerName: name, kCGWindowLayer: 0, kCGWindowAlpha: 1, kCGWindowBounds: { X: 0, Y: 0, Width: width, Height: 600 } })
+    const lists = [
+      [window(100, "Herdr"), window(300, "Safari")],
+      [window(300, "Safari"), window(100, "Herdr")],
+      [window(400, "Ghostty"), window(100, "Herdr")],
+      [window(300, "Safari")],
+      // Minimized, an app can keep a tiny window of its own.
+      [window(300, "Safari"), window(100, "Herdr", 10)],
+    ]
+    const script = `
+import json, os, sys
+sys.path.insert(0, sys.argv[1]); import popup
+print([popup.front_place(windows, 100, 200, False) for windows in json.loads(sys.argv[2])], popup.front_place(json.loads(sys.argv[2])[1], 0, 200, False))
+os.environ.pop('SPEEDY_CAME', None); popup.screen_windows = lambda: json.loads(sys.argv[2])[3]
+for herdr, came in (('', '1'), ('t6', ''), ('t6', '1')):
+    os.environ.update(HC_TERMINAL_ID=herdr, SPEEDY_CAME=came)
+    print(popup.is_lost(None), popup.is_known(None), [popup.place_now(None)])
+print(popup.along(100, 0, 1000, 2000, 500), popup.along(-50, 0, 1000, 2000, 500), popup.along(10, 0, 0, 5, 100))`
+    const said = Bun.spawnSync([python ?? "python", "-c", script, engine, JSON.stringify(lists)])
+    expect([said.stderr.toString(), ...said.stdout.toString().split(/\r?\n/).filter(Boolean)]).toEqual([
+      "",
+      "['terminal', '', 'other', 'gone', 'gone'] ",
+      "False False ['']",
+      "True False ['']",
+      "True True ['gone']",
+      "2050.0 2000 1005.0",
+    ])
+  })
+
   test("a macOS popup's sound: it waits for a person who left as it opened, and goes on by itself; one that came late waits for their press", () => {
     const folder = mkdtempSync(join(tmpdir(), "speedy-start-"))
     try {
       const script = `
-import os, sys
+import os, sys, types
 sys.path.insert(0, sys.argv[1])
 import popup, view_file
 os.environ.update(SPEEDY_HERE=os.path.join(sys.argv[2], 'here.txt'), SPEEDY_CONTROL=os.path.join(sys.argv[2], 'control.txt'), SPEEDY_CAME='1')
-for here, word in (('here', 'play'), ('away', 'play'), ('away', 'pause')):
+popup.terminal_app = lambda: types.SimpleNamespace(processIdentifier=lambda: 111)
+popup.screen_windows = lambda: []
+for here, word, place in (('here', 'play', 'terminal'), ('away', 'play', 'terminal'), ('away', 'pause', 'terminal'), ('here', 'play', ''), ('here', 'play', 'gone')):
+    popup.front_place = lambda *all: place
     for name, text in (('here.txt', here), ('control.txt', word)):
         with open(os.path.join(sys.argv[2], name), 'w') as file: file.write(text)
     one = view_file.Popup.__new__(view_file.Popup)
@@ -280,6 +402,11 @@ for here, word in (('here', 'play'), ('away', 'play'), ('away', 'pause')):
         "",
         "(False, False) (True, []) [{'away': False}]",
         "(False, True) (False, []) [{'away': True}]",
+        "(True, True) (False, []) [{'away': True}]",
+        // The session took the person for present, but its terminal's window is not in front: it came late, and says so.
+        "media late",
+        "(True, True) (False, []) [{'away': True}]",
+        "media late",
         "(True, True) (False, []) [{'away': True}]",
       ])
     } finally {

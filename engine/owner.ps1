@@ -9,12 +9,38 @@
 # The window is the one of the console the mod runs in, the popup's parent: the popup lets go of its own
 # console and takes the parent's for a moment (AttachConsole), reads its window and lets go of it again, so
 # a Ctrl+C there never reaches the popup. In Windows Terminal that window is a pseudo one that the terminal's
-# own window owns (GetAncestor GA_ROOTOWNER); in the old console it is the console window itself. One that
-# cannot be found, or is not shown, leaves the popup as before: above every window, on the pointer's screen.
+# own window owns (GetAncestor GA_ROOTOWNER); in the old console it is the console window itself. Other terminals
+# (herdr, VS Code, Alacritty) give their consoles no window: theirs is the one of the first program up the line of
+# processes that has one. One that cannot be found leaves the popup as before: above every window, on the
+# pointer's screen.
 #
 # The P/Invoke is emitted at run time, which costs nothing, where Add-Type would start the C# compiler.
 
 $terminalWindow = [IntPtr]::Zero
+# The programs whose windows are terminals, by their process; the old console's, by its window's class.
+$terminalPrograms = @('WindowsTerminal', 'conhost', 'OpenConsole', 'herdr-app', 'alacritty', 'wezterm-gui', 'mintty', 'ghostty', 'kitty', 'rio', 'warp', 'Hyper', 'Tabby', 'ConEmu', 'ConEmu64', 'putty', 'MobaXterm', 'FluentTerminal.App')
+
+# The window of the terminal that process `id` runs in, up the line of processes: the one shown for its console
+# (`console` gives it: zero when it shows none, nothing when the program has no console), else the program's own, of
+# `windows`. A program in a console is no terminal, whatever windows it has (PowerShell can have one of no size),
+# nor is the desktop, where the line ends.
+function Find-TerminalWindow([int]$id, $processes, $windows, [scriptblock]$console) {
+  $child = $null
+  for ($step = 0; $step -lt 16; $step++) {
+    $one = $processes[$id]
+    # One started after its child only has the number of the parent that ended.
+    if (-not $one -or $one.Name -eq 'explorer.exe' -or ($child -and $one.CreationDate -gt $child.CreationDate)) { break }
+    $own = $windows[$id]
+    if ($own -and $terminalPrograms -contains [IO.Path]::GetFileNameWithoutExtension($one.Name)) { return $own }
+    $shown = & $console $id
+    if ($null -ne $shown -and $shown -ne [IntPtr]::Zero) { return $shown }
+    if ($null -eq $shown -and $own) { return $own }
+    $child = $one
+    $id = [int]$one.ParentProcessId
+  }
+  [IntPtr]::Zero
+}
+
 try {
   $ownerAssembly = [AppDomain]::CurrentDomain.DefineDynamicAssembly((New-Object System.Reflection.AssemblyName('SpeedyOwnerNative')), [System.Reflection.Emit.AssemblyBuilderAccess]::Run)
   $ownerModule = $ownerAssembly.DefineDynamicModule('SpeedyOwnerNative')
@@ -32,6 +58,11 @@ try {
     @('GetForegroundWindow', 'user32.dll', [IntPtr], [Type[]]@()),
     @('GetClassNameW', 'user32.dll', [int], [Type[]]@([IntPtr], [System.Text.StringBuilder], [int])),
     @('ShowWindow', 'user32.dll', [bool], [Type[]]@([IntPtr], [int])),
+    @('IsIconic', 'user32.dll', [bool], [Type[]]@([IntPtr])),
+    @('GetTopWindow', 'user32.dll', [IntPtr], [Type[]]@([IntPtr])),
+    @('GetWindow', 'user32.dll', [IntPtr], [Type[]]@([IntPtr], [int])),
+    @('GetWindowRect', 'user32.dll', [bool], [Type[]]@([IntPtr], [int[]])),
+    @('DwmGetWindowAttribute', 'dwmapi.dll', [int], [Type[]]@([IntPtr], [int], [int].MakeByRefType(), [int])),
     @('DwmSetWindowAttribute', 'dwmapi.dll', [int], [Type[]]@([IntPtr], [int], [int].MakeByRefType(), [int]))
   )
   foreach ($call in $ownerCalls) {
@@ -41,11 +72,11 @@ try {
   }
   $ownerNative = $ownerType.CreateType()
   # The window shown for the console of process `id` (-1, ATTACH_PARENT_PROCESS: the one that started this
-  # one), or zero. GA_ROOTOWNER: the window that owns the console's, all the way up; the console's own when
-  # none does. A console with no window shown (one a program started hidden) is no terminal.
+  # one), or zero; nothing when it has no console. GA_ROOTOWNER: the window that owns the console's, all the way up;
+  # the console's own when none does. A console with no window shown (one a program started hidden) is no terminal.
   function Get-ConsoleTerminal([int]$id) {
     [void]$ownerNative::FreeConsole()
-    if (-not $ownerNative::AttachConsole($id)) { return [IntPtr]::Zero }
+    if (-not $ownerNative::AttachConsole($id)) { return }
     $console = $ownerNative::GetConsoleWindow()
     [void]$ownerNative::FreeConsole()
     if ($console -eq [IntPtr]::Zero) { return [IntPtr]::Zero }
@@ -53,36 +84,67 @@ try {
     if ($root -ne [IntPtr]::Zero -and $ownerNative::IsWindowVisible($root)) { return $root }
     [IntPtr]::Zero
   }
-  # The mod's console first, the popup's parent; else, past a hidden one between them, up the line of
-  # processes to the first whose console is shown.
-  $terminalWindow = Get-ConsoleTerminal -1
-  if ($terminalWindow -eq [IntPtr]::Zero) {
-    $parents = @{}
-    foreach ($one in Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId) { $parents[[int]$one.ProcessId] = [int]$one.ParentProcessId }
-    $id = $parents[$PID]
-    for ($step = 0; $step -lt 8 -and $id -and $terminalWindow -eq [IntPtr]::Zero; $step++) {
-      $terminalWindow = Get-ConsoleTerminal $id
-      $id = $parents[$id]
+  # Each program's window, by its process: the first of its own from the front back that is shown (a minimized one
+  # is), has a size and belongs to no other window.
+  function Get-ProgramWindows {
+    $found = @{}
+    $id = [uint32]0
+    $edges = New-Object 'int[]' 4
+    $one = $ownerNative::GetTopWindow([IntPtr]::Zero)
+    for ($count = 0; $count -lt 5000 -and $one -ne [IntPtr]::Zero; $count++) {
+      if ($ownerNative::IsWindowVisible($one) -and $ownerNative::GetWindow($one, 4) -eq [IntPtr]::Zero -and
+          $ownerNative::GetWindowRect($one, $edges) -and $edges[2] -gt $edges[0] -and $edges[3] -gt $edges[1]) {
+        [void]$ownerNative::GetWindowThreadProcessId($one, [ref]$id)
+        if (-not $found.ContainsKey([int]$id)) { $found[[int]$id] = $one }
+      }
+      $one = $ownerNative::GetWindow($one, 2)
     }
+    $found
+  }
+  # herdr keeps its terminals in a server that outlives its window, so the line of processes can end before it: its
+  # app's window then, else the console one of its terminals is shown in (`hc attach`).
+  function Find-HerdrWindow($windows) {
+    foreach ($one in @(Get-Process -Name 'herdr-app' -ErrorAction SilentlyContinue)) { if ($windows[$one.Id]) { return $windows[$one.Id] } }
+    foreach ($one in @(Get-Process -Name 'hc', 'herdr-core' -ErrorAction SilentlyContinue)) {
+      $shown = Get-ConsoleTerminal $one.Id
+      if ($null -ne $shown -and $shown -ne [IntPtr]::Zero) { return $shown }
+    }
+    [IntPtr]::Zero
+  }
+  # The mod's console first, the popup's parent; else up the line of processes.
+  $shown = Get-ConsoleTerminal -1
+  if ($null -ne $shown) { $terminalWindow = $shown }
+  if ($terminalWindow -eq [IntPtr]::Zero) {
+    $processes = @{}
+    foreach ($one in Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, Name, CreationDate) { $processes[[int]$one.ProcessId] = $one }
+    $windows = Get-ProgramWindows
+    $terminalWindow = Find-TerminalWindow ([int]$processes[$PID].ParentProcessId) $processes $windows { param($id) Get-ConsoleTerminal $id }
+    if ($terminalWindow -eq [IntPtr]::Zero -and $env:HC_TERMINAL_ID) { $terminalWindow = Find-HerdrWindow $windows }
   }
 } catch {
   $terminalWindow = [IntPtr]::Zero
 }
+# A session of herdr's whose window is closed: it is looked for until it is back (Find-LostTerminal).
+$terminalLost = $terminalWindow -eq [IntPtr]::Zero -and [bool]$env:HC_TERMINAL_ID
 
 # The terminal's name, as its program calls itself (Windows Terminal), for a popup's signature;
 # empty with no terminal found.
-$terminalName = ''
-if ($terminalWindow -ne [IntPtr]::Zero) {
+function Get-TerminalName {
+  if ($terminalWindow -eq [IntPtr]::Zero) { return '' }
   try {
-    $terminalPid = [uint32]0
-    [void]$ownerNative::GetWindowThreadProcessId($terminalWindow, [ref]$terminalPid)
-    $terminalProcess = Get-Process -Id $terminalPid -ErrorAction Stop
-    $terminalName = if ($terminalProcess.Description) { [string]$terminalProcess.Description } else { [string]$terminalProcess.ProcessName }
+    $id = [uint32]0
+    [void]$ownerNative::GetWindowThreadProcessId($terminalWindow, [ref]$id)
+    $program = Get-Process -Id $id -ErrorAction Stop
     # Windows Terminal calls itself its host; the old console's window is its host's, a console all the same.
-    if ($terminalProcess.ProcessName -eq 'WindowsTerminal') { $terminalName = 'Windows Terminal' }
-    if ($terminalProcess.ProcessName -eq 'conhost') { $terminalName = 'Consola' }
-  } catch { $terminalName = '' }
+    switch ($program.ProcessName) {
+      'WindowsTerminal' { return 'Windows Terminal' }
+      'conhost' { return 'Consola' }
+      'herdr-app' { return 'Herdr' }
+    }
+    if ($program.Description) { [string]$program.Description } else { [string]$program.ProcessName }
+  } catch { '' }
 }
+$terminalName = Get-TerminalName
 
 # A popup's signature, at the right of its bottom line: the program it belongs to (Claude Code, OpenCode:
 # $env:SPEEDY_APP), the session's folder with its git branch after the branch mark, as the footer has them
@@ -181,10 +243,26 @@ function Add-PopupSign($form, [int]$contour, [int]$line, [int]$inset = 12) {
   $sign
 }
 
-# The screen's working area a popup opens on: the terminal's, else the pointer's.
+# The screen's working area a popup opens on: the terminal's (minimized, the one it goes back to), else the pointer's.
+$popupArea = $null
 function Get-PopupArea {
-  if ($terminalWindow -ne [IntPtr]::Zero) { return [System.Windows.Forms.Screen]::FromHandle($terminalWindow).WorkingArea }
-  [System.Windows.Forms.Screen]::FromPoint([System.Windows.Forms.Cursor]::Position).WorkingArea
+  $screen = if ($terminalWindow -ne [IntPtr]::Zero) { [System.Windows.Forms.Screen]::FromHandle($terminalWindow) }
+            else { [System.Windows.Forms.Screen]::FromPoint([System.Windows.Forms.Cursor]::Position) }
+  $script:popupArea = $screen.WorkingArea
+  $script:popupArea
+}
+
+# A popup no one saw yet, on its way to be: on its terminal's screen, which can be another one since it was made, at
+# the same place of it.
+function Move-ToTerminal($form) {
+  $was = $popupArea
+  if ($terminalWindow -eq [IntPtr]::Zero -or -not $was) { return }
+  $now = Get-PopupArea
+  if ($now -eq $was) { return }
+  $along = { param([int]$at, [int]$start, [int]$room, [int]$newStart, [int]$newRoom) $newStart + [int][Math]::Max(0, ($at - $start) * $newRoom / [Math]::Max(1, $room)) }
+  $form.Location = New-Object System.Drawing.Point(
+    (& $along $form.Left $was.Left ($was.Width - $form.Width) $now.Left ($now.Width - $form.Width)),
+    (& $along $form.Top $was.Top ($was.Height - $form.Height) $now.Top ($now.Height - $form.Height)))
 }
 
 # Whether the person is in the popup's terminal. Its session keeps a small file ($env:SPEEDY_HERE) that says
@@ -194,15 +272,29 @@ function Get-PopupArea {
 #
 # While the session says `away` and what is in front is a terminal (its own, on another tab; another one), its
 # popups are out of sight and their sound waits; they are back, and it goes on, as soon as the person is. Any
-# other program in front leaves them as they are: a sound goes on under a browser. One opened while the person
+# other program in front leaves them as they are: a sound goes on under a browser. With its terminal minimized (or on
+# another virtual desktop) a popup is out of sight and waits too. One opened while the person
 # is in another terminal starts out of sight, takes nothing, and does not sound: it is there, paused, when they
 # come. One that comes by itself, an answer read ($env:SPEEDY_CAME), does so too while they are in any other program.
-function New-PopupWatch { @{ Hidden = $false; Count = 0; Arrived = $false; Place = ''; Front = ''; OnHide = $null; OnShow = $null; Timer = $null; Moved = @{} } }
+#
+# Some terminals (herdr) tell a session that its tab was left, but not that their window was: the popup sees that by
+# itself (Get-PopupSaid), and tells its session (`OnPlace`, with whether the person is out of the terminal's window).
+function New-PopupWatch { @{ Hidden = $false; Count = 0; Arrived = $false; Place = ''; Front = ''; OnHide = $null; OnShow = $null; OnPlace = $null; IsOut = $null; OutCount = 0; Looks = 0; IsUnseen = $false; Timer = $null; Moved = @{} } }
 $popupWatch = New-PopupWatch
 
+# Whether the popup can tell its terminal's window from the others: one that came by itself, whose terminal's window
+# is closed, waits for it.
+function Test-TerminalKnown { $terminalWindow -ne [IntPtr]::Zero -or ($terminalLost -and [bool]$env:SPEEDY_CAME) }
+
+# What counts as said by the session: `away` too when its terminal's window is not the one in front.
+function Get-PopupSaid([string]$said, [string]$place, [bool]$isKnown) {
+  if ($said -eq 'here' -and $isKnown -and $place -notin @('own', 'terminal')) { return 'away' }
+  $said
+}
+
 # One look, ten times a second: what the session says, the process of its popup in front, and whose window is
-# in front: `own` (this popup), `terminal` (its terminal's), `other` (another terminal's) or '' (no terminal's).
-# Another tab or terminal is seen at the second look. A terminal just come back in front is given eight: the
+# in front: `own` (this popup), `terminal` (its terminal's), `other` (another terminal's) or '' (no terminal's);
+# `gone` when its terminal's is not on the screen. Another tab or terminal is seen at the second look. A terminal just come back in front is given eight: the
 # word that the person is in this session, and not in another tab of it, is on its way.
 function Step-PopupWatch($watch, [string]$said, [string]$front, [string]$place) {
   if (($place -eq 'terminal' -and $watch.Place -ne 'terminal') -or ($watch.Front -and -not $front)) { $watch.Arrived = $true }
@@ -214,7 +306,7 @@ function Step-PopupWatch($watch, [string]$said, [string]$front, [string]$place) 
     $watch.Hidden = $false
     return
   }
-  if ($place -notin @('terminal', 'other')) { $watch.Count = 0; return }
+  if ($place -notin @('terminal', 'other', 'gone')) { $watch.Count = 0; return }
   $watch.Count++
   if ($watch.Count -ge $(if ($watch.Arrived) { 8 } else { 2 })) { $watch.Hidden = $true }
 }
@@ -238,26 +330,41 @@ function Read-PopupFront {
 
 # Whether a popup made now is for a person who is elsewhere.
 function Test-PopupAway {
-  if (-not $env:SPEEDY_HERE -or (Read-PopupWord $env:SPEEDY_HERE) -ne 'away' -or (Read-PopupFront)) { return $false }
-  if ($env:SPEEDY_CAME) { return $true }
-  try { (Get-PopupPlace) -in @('terminal', 'other') } catch { $false }
+  if (-not $env:SPEEDY_HERE -or (Read-PopupFront)) { return $false }
+  # From one window to another there is none in front for a moment.
+  for ($try = 0; $try -lt 5 -and $ownerNative -and (Get-FrontWindow) -eq [IntPtr]::Zero; $try++) { Start-Sleep -Milliseconds 20 }
+  $place = try { Get-PopupPlace } catch { '' }
+  if ((Get-PopupSaid (Read-PopupWord $env:SPEEDY_HERE) $place (Test-TerminalKnown)) -ne 'away') { return $false }
+  [bool]$env:SPEEDY_CAME -or $place -in @('terminal', 'other', 'gone')
 }
 
 # How the sound of a popup starts, by what its control file says ($word): `pause`, for the person to press play, when
-# they were not there for it; `wait` while they are elsewhere: it goes on by itself once they are back; else `play`.
+# they were not there for it; `late`, the same where its session did not know it; `wait` while they are elsewhere: it
+# goes on by itself once they are back; else `play`.
 function Get-PopupStart([string]$word) {
   if ($word -eq 'pause') { return 'pause' }
-  if (-not $popupWatch.Hidden -and -not (Test-PopupAway)) { return 'play' }
+  $isAway = Test-PopupAway
+  if (-not $popupWatch.Hidden -and -not $isAway) { return 'play' }
   # Gone since the popup's form was made: out of sight from the first look on, until they are back.
   $popupWatch.Hidden = $true
+  if ($isAway -and $env:SPEEDY_CAME -and (Read-PopupWord $env:SPEEDY_HERE) -eq 'here') { return 'late' }
   'wait'
 }
 
-# The programs whose windows are terminals, by their process; the old console's, by its window's class.
-$terminalPrograms = @('WindowsTerminal', 'conhost', 'OpenConsole', 'alacritty', 'wezterm-gui', 'mintty', 'ghostty', 'kitty', 'rio', 'warp', 'Hyper', 'Tabby', 'ConEmu', 'ConEmu64', 'putty', 'MobaXterm', 'FluentTerminal.App')
+# Whether the terminal's window is on the screen: neither minimized, nor closed, nor on another virtual desktop
+# (DWMWA_CLOAKED).
+function Test-TerminalShown {
+  if ($ownerNative::IsIconic($terminalWindow) -or -not $ownerNative::IsWindowVisible($terminalWindow)) { return $false }
+  $cloaked = 0
+  try { [void]$ownerNative::DwmGetWindowAttribute($terminalWindow, 14, [ref]$cloaked, 4) } catch { }
+  $cloaked -eq 0
+}
+
+function Get-FrontWindow { $ownerNative::GetForegroundWindow() }
 $popupRoots = @{}
 function Get-PopupPlace {
-  $front = $ownerNative::GetForegroundWindow()
+  if ((Test-TerminalKnown) -and ($terminalLost -or -not (Test-TerminalShown))) { return 'gone' }
+  $front = Get-FrontWindow
   if ($front -eq [IntPtr]::Zero) { return '' }
   $id = [uint32]0
   [void]$ownerNative::GetWindowThreadProcessId($front, [ref]$id)
@@ -289,19 +396,44 @@ function Hide-Popups {
 function Show-Popups {
   foreach ($one in @($popupWatch.Moved.Keys)) {
     if ($one.IsDisposed) { continue }
+    if ($popupWatch.IsUnseen) { Move-ToTerminal $one }
     if ($one.Modal) { $one.Location = $popupWatch.Moved[$one] } else { [void]$ownerNative::ShowWindow($one.Handle, 8) }
   }
   $popupWatch.Moved = @{}
+  $popupWatch.IsUnseen = $false
+}
+
+# herdr's window open again: the popups are its own from now on.
+function Find-LostTerminal {
+  if (-not (Get-Process -Name 'herdr-app', 'hc' -ErrorAction SilentlyContinue)) { return }
+  $found = Find-HerdrWindow (Get-ProgramWindows)
+  if ($found -eq [IntPtr]::Zero) { return }
+  $script:terminalWindow = $found
+  $script:terminalLost = $false
+  $script:terminalName = Get-TerminalName
+  foreach ($one in @([System.Windows.Forms.Application]::OpenForms)) {
+    $one.TopMost = $false
+    if ($one.IsHandleCreated) { [void]$ownerNative::SetWindowLongPtrW($one.Handle, -8, $terminalWindow) }
+  }
 }
 
 function Update-PopupWatch {
+  if ($terminalLost -and $popupWatch.Looks++ % 10 -eq 0) { Find-LostTerminal }
   $file = "$($env:SPEEDY_HERE).front"
   $place = Get-PopupPlace
   $front = Read-PopupFront
   if ($place -eq 'own' -and $front -ne "$PID") { [IO.File]::WriteAllText($file, "$PID"); $front = "$PID" }
   elseif ($place -ne 'own' -and $front -eq "$PID") { [IO.File]::WriteAllText($file, ''); $front = '' }
   $before = $popupWatch.Hidden
-  Step-PopupWatch $popupWatch (Read-PopupWord $env:SPEEDY_HERE) $front $place
+  $isKnown = Test-TerminalKnown
+  # Told at the second look, the first time too.
+  $isOut = $isKnown -and $place -notin @('own', 'terminal')
+  $popupWatch.OutCount = if ($isOut -eq $popupWatch.IsOut) { 0 } else { $popupWatch.OutCount + 1 }
+  if ($popupWatch.OutCount -ge 2) {
+    $popupWatch.IsOut = $isOut
+    if ($popupWatch.OnPlace) { & $popupWatch.OnPlace $isOut }
+  }
+  Step-PopupWatch $popupWatch (Get-PopupSaid (Read-PopupWord $env:SPEEDY_HERE) $place $isKnown) $front $place
   if ($popupWatch.Hidden) {
     # At every look: a terminal minimized and back brings its popups with it.
     Hide-Popups
@@ -341,6 +473,7 @@ function Start-PopupWatch($form) {
   if ($form.GetType().Name -eq 'QuietForm') {
     # Not painted until it is out of sight (DWMWA_CLOAK): the form's first show is only for its own sake.
     $popupWatch.Hidden = $true
+    $popupWatch.IsUnseen = $true
     $form.Add_HandleCreated({ $on = 1; try { [void]$ownerNative::DwmSetWindowAttribute($this.Handle, 13, [ref]$on, 4) } catch { } })
     $form.Add_Shown({
       Hide-Popups
@@ -375,11 +508,11 @@ function Clear-StaleFiles([string]$folder) {
 # terminal found, above every window, as before. It goes and comes with the person, too.
 function Set-PopupOwner($form) {
   Start-PopupWatch $form
-  if ($terminalWindow -eq [IntPtr]::Zero) { $form.TopMost = $true; return }
-  $form.TopMost = $false
+  $form.TopMost = $terminalWindow -eq [IntPtr]::Zero
+  if ($form.TopMost -and -not $terminalLost) { return }
   # WinForms gives a form out of the taskbar a hidden owner of its own as it is shown: the terminal takes its
   # place once the form is up, and again whenever it is shown anew.
-  $form.Add_HandleCreated({ [void]$ownerNative::SetWindowLongPtrW($this.Handle, -8, $terminalWindow) })
-  $form.Add_VisibleChanged({ if ($this.Visible) { [void]$ownerNative::SetWindowLongPtrW($this.Handle, -8, $terminalWindow) } })
-  if ($form.IsHandleCreated) { [void]$ownerNative::SetWindowLongPtrW($form.Handle, -8, $terminalWindow) }
+  $form.Add_HandleCreated({ if ($terminalWindow -ne [IntPtr]::Zero) { [void]$ownerNative::SetWindowLongPtrW($this.Handle, -8, $terminalWindow) } })
+  $form.Add_VisibleChanged({ if ($this.Visible -and $terminalWindow -ne [IntPtr]::Zero) { [void]$ownerNative::SetWindowLongPtrW($this.Handle, -8, $terminalWindow) } })
+  if ($form.IsHandleCreated -and $terminalWindow -ne [IntPtr]::Zero) { [void]$ownerNative::SetWindowLongPtrW($form.Handle, -8, $terminalWindow) }
 }

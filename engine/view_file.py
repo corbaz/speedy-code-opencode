@@ -552,13 +552,19 @@ class Popup:
 
     def _start(self):
         """How a sound or a video starts: paused, for the person to press play, when they were not there for it
-        (SPEEDY_CONTROL says `pause` from the start). While they are elsewhere it waits for them, from the start too
-        (popup.is_away), and goes on by itself once they are back."""
+        (SPEEDY_CONTROL says `pause` from the start, or the popup sees it by itself and says so: popup.is_late).
+        While they are elsewhere it waits for them, from the start too (popup.is_away), and goes on by itself once
+        they are back."""
         self._first = 'pause' if popup.read_word(os.environ.get('SPEEDY_CONTROL', '')) == 'pause' else 'play'
         if self._doc['kind'] in ('audio', 'video'):
-            self._doc['paused'] = self._first == 'pause'
-            self._doc['away'] = popup.is_away()
+            late = self._first == 'play' and popup.is_late()
+            self._doc['paused'] = self._first == 'pause' or late
+            self._doc['away'] = late or popup.is_away()
             popup.on_away.append(self._went)
+            # Its session may not know that the terminal's window is not in front, and the answers that end wait by it.
+            popup.on_place.append(lambda out: popup.say('terminal away' if out else 'terminal here'))
+            if late:
+                popup.say('media late')
 
     def _went(self, away):
         """The person went elsewhere, or is back: the page is told, or finds it in what it asks for as it loads."""

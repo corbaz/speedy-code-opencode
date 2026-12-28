@@ -93,12 +93,29 @@ def page(name):
 
 
 _terminal = []
+# herdr's app, as macOS knows it.
+HERDR = 'dev.herdr.app'
+
+
+def herdr_app():
+    """herdr's app, for a session of one of its terminals (HC_TERMINAL_ID): they live in a server of its own, that the
+    line of processes ends at. None in any other terminal, and while the app is closed."""
+    if not os.environ.get('HC_TERMINAL_ID'):
+        return None
+    import AppKit
+    found = AppKit.NSRunningApplication.runningApplicationsWithBundleIdentifier_(HERDR)
+    return found[0] if found else None
+
+
+def is_lost(app):
+    """Whether the popup's terminal is closed for now, its session going on without it: herdr's app."""
+    return app is None and bool(os.environ.get('HC_TERMINAL_ID'))
 
 
 def terminal_app(start=None):
     """The terminal the popup belongs to: the first program up the line of processes from this one (or from
     `start`) that is an app with windows of its own, Terminal, iTerm2, Ghostty... The mod runs in one of its
-    shells. None where there is none, as over ssh or under tmux's server: the popup is then as it was."""
+    shells; or herdr's. None where there is none, as over ssh or under tmux's server: the popup is then as it was."""
     if start is None and _terminal:
         return _terminal[0]
     found = None
@@ -114,6 +131,8 @@ def terminal_app(start=None):
                 break
             said = subprocess.run(['ps', '-o', 'ppid=', '-p', str(pid)], capture_output=True, text=True, timeout=2).stdout.strip()
             pid = int(said) if said.isdigit() else 0
+        if found is None and start is None:
+            found = herdr_app()
     except Exception:
         found = None
     if start is None:
@@ -147,6 +166,36 @@ def terminal_middle(app):
     return None
 
 
+def along(at, start, room, new_start, new_room):
+    """Where a popup at `at` stands on another screen, in the same place of it: `start` is the screen's edge and
+    `room` what the popup leaves free of it, there and here."""
+    return new_start + max(0, (at - start) * new_room / max(1, room))
+
+
+def bring_home(window, app):
+    """A popup no one saw yet, on its way to be: on its terminal's screen, which it could not know while the terminal
+    was minimized, or which is another one by now."""
+    import AppKit
+    middle = terminal_middle(app) if app is not None else None
+    if middle is None:
+        return
+    frame = window.frame()
+
+    def area_at(x, y):
+        for screen in AppKit.NSScreen.screens():
+            whole = screen.frame()
+            if whole.origin.x <= x < whole.origin.x + whole.size.width and whole.origin.y <= y < whole.origin.y + whole.size.height:
+                return screen.visibleFrame()
+        return None
+
+    was, now = area_at(frame.origin.x + frame.size.width / 2, frame.origin.y + frame.size.height / 2), area_at(*middle)
+    if was is None or now is None or (was.origin.x, was.origin.y) == (now.origin.x, now.origin.y):
+        return
+    window.setFrameOrigin_((
+        along(frame.origin.x, was.origin.x, was.size.width - frame.size.width, now.origin.x, now.size.width - frame.size.width),
+        along(frame.origin.y, was.origin.y, was.size.height - frame.size.height, now.origin.y, now.size.height - frame.size.height)))
+
+
 def popup_screen(webview):
     """The screen a popup opens on, as pywebview names it, and the size of its working area: the terminal's,
     where its window is; else the one the pointer is on."""
@@ -166,13 +215,18 @@ def popup_screen(webview):
     return None, 1440.0, 900.0
 
 
+def is_seen(info):
+    """Whether a window of the screen's list is there to be seen: not too small, nor clear."""
+    bounds = info.get('kCGWindowBounds') or {}
+    return info.get('kCGWindowAlpha', 1) > 0 and bounds.get('Width', 0) > 40 and bounds.get('Height', 0) > 40
+
+
 def front_owner(windows):
     """The program whose window is in front: the owner of the first window of the normal layer in `windows`,
     the screen's windows from the front back (CGWindowListCopyWindowInfo); 0 when there is none. A popup
     floats above that layer, so it is never it; a window too small or clear to be seen is passed over."""
     for info in windows:
-        bounds = info.get('kCGWindowBounds') or {}
-        if info.get('kCGWindowLayer') == 0 and info.get('kCGWindowAlpha', 1) > 0 and bounds.get('Width', 0) > 40 and bounds.get('Height', 0) > 40:
+        if info.get('kCGWindowLayer') == 0 and is_seen(info):
             return info.get('kCGWindowOwnerPID', 0)
     return 0
 
@@ -233,27 +287,55 @@ def write_word(path, word):
         pass
 
 
+def is_known(app):
+    """Whether the popup can tell its terminal's window from the others: one that came by itself (SPEEDY_CAME), whose
+    terminal is closed, waits for it."""
+    return app is not None or (is_lost(app) and bool(os.environ.get('SPEEDY_CAME')))
+
+
+def said_now(said, place, known):
+    """What counts as said by the session: `away` too when its terminal's window is not the one in front. Some
+    terminals (herdr) tell a session that its tab was left, but not that their window was."""
+    return 'away' if said == 'here' and known and place not in ('own', 'terminal') else said
+
+
+def place_now(app, is_own=False):
+    """Whose window is in front now, as Watch.step takes it."""
+    if is_lost(app) and is_known(app):
+        return 'gone'
+    return front_place(screen_windows(), app.processIdentifier() if app is not None else 0, os.getpid(), is_own)
+
+
 def is_away():
-    """Whether a popup made now is for a person who is elsewhere: its session's file (SPEEDY_HERE) says `away`,
-    none of its popups is the one in front (`.front`), and what is in front is a terminal. One that comes by
-    itself, an answer read (SPEEDY_CAME), is so in any other program too."""
+    """Whether a popup made now is for a person who is elsewhere: its session's file (SPEEDY_HERE) says `away`, or
+    its terminal's window is not in front (said_now); none of its popups is the one in front (`.front`), and what is
+    in front is a terminal, or its own is off the screen. One that comes by itself, an answer read (SPEEDY_CAME), is
+    so in any other program too."""
     here = os.environ.get('SPEEDY_HERE', '')
-    if not here or read_word(here) != 'away' or read_front():
+    if not here or read_front():
         return False
-    if os.environ.get('SPEEDY_CAME'):
-        return True
+    app, place = None, ''
     try:
         app = terminal_app()
-        return front_place(screen_windows(), app.processIdentifier() if app is not None else 0, os.getpid(), False) in ('terminal', 'other')
+        place = place_now(app)
     except Exception:
+        app = None
+    if said_now(read_word(here), place, is_known(app)) != 'away':
         return False
+    return bool(os.environ.get('SPEEDY_CAME')) or place in ('terminal', 'other', 'gone')
+
+
+def is_late():
+    """Whether an answer read came with the person elsewhere (is_away) and its session took them for present: it is
+    paused for them to press play, and the session is told (`media late`)."""
+    return bool(os.environ.get('SPEEDY_CAME')) and is_away() and read_word(os.environ['SPEEDY_HERE']) == 'here'
 
 
 class Watch:
     """Whether the person is in the popup's terminal (owner.ps1 tells the whole of it: Step-PopupWatch). The tabs
     of a terminal are one program, so its session says whether its own has the focus: `here` or `away`. While it
-    says `away` with a terminal in front, its popups are out of sight; any other program in front leaves it as it
-    was. Another tab or terminal is seen at the second look; a terminal just come back in front is given eight,
+    says `away` with a terminal in front, or its own off the screen, its popups are out of sight; any other program in
+    front leaves it as it was. Another tab or terminal is seen at the second look; a terminal just come back in front is given eight,
     as the word that the person is in this session is on its way."""
 
     def __init__(self, hidden=False):
@@ -264,7 +346,8 @@ class Watch:
 
     def step(self, said, front, place):
         """One look: what the session says, the process of its popup in front, and whose window is in front:
-        `own`, `terminal`, `other` (another terminal's) or '' (no terminal's)."""
+        `own`, `terminal`, `other` (another terminal's) or '' (no terminal's); `gone` when its terminal's is not on
+        the screen: minimized, hidden, closed or on another space."""
         if (place == 'terminal' and self.place != 'terminal') or (self.front and not front):
             self.arrived = True
         self.place, self.front = place, front
@@ -273,7 +356,7 @@ class Watch:
             if said != 'away':
                 self.arrived = False
             self.hidden = False
-        elif place not in ('terminal', 'other'):
+        elif place not in ('terminal', 'other', 'gone'):
             self.count = 0
         else:
             self.count += 1
@@ -283,12 +366,14 @@ class Watch:
 
 
 # The programs whose windows are terminals, as macOS names them.
-TERMINALS = {'terminal', 'iterm2', 'iterm', 'ghostty', 'wezterm', 'wezterm-gui', 'alacritty', 'kitty', 'hyper', 'tabby', 'warp', 'rio'}
+TERMINALS = {'terminal', 'iterm2', 'iterm', 'ghostty', 'herdr', 'wezterm', 'wezterm-gui', 'alacritty', 'kitty', 'hyper', 'tabby', 'warp', 'rio'}
 
 
 def front_place(windows, terminal_pid, own_pid, is_own):
     """Whose window is in front, as Watch.step takes it. A popup floats above the windows `windows` tells of, so
     `is_own` says whether this one has the keys; another session's popup is its terminal's."""
+    if terminal_pid and not any(is_seen(info) and info.get('kCGWindowOwnerPID') == terminal_pid for info in windows):
+        return 'gone'
     owner = front_owner(windows)
     if is_own or owner == own_pid:
         return 'own'
@@ -300,6 +385,9 @@ def front_place(windows, terminal_pid, own_pid, is_own):
 
 # Told whether the person is elsewhere, and the popups out of sight: at the first look, and each time it changes.
 on_away = []
+# Told whether the person is out of the terminal's window, where it is known: at the second look, and each time it
+# changes.
+on_place = []
 
 _watching = []
 # How often the screen is looked at, in seconds: an app's window minimized is told to no one.
@@ -338,13 +426,22 @@ def follow_terminal():
     except ImportError:
         return
     _watching.append(True)
-    terminal_pid, own_pid = app.processIdentifier() if app is not None else 0, os.getpid()
+    own_pid = os.getpid()
     looked = Watch(hidden=bool(_veiled))
-    hidden = []
+    hidden, unseen = [], [True] if _veiled else []
+    # Whether the person is out of the terminal's window, as last told, and the looks that said otherwise since.
+    out = {'told': None, 'count': 0}
 
     def apply(shown):
         windows = [view.window for view in list(BrowserView.instances.values())]
         if shown:
+            if unseen:
+                for window in windows:
+                    try:
+                        bring_home(window, app)
+                    except Exception:
+                        pass
+                unseen.clear()
             unveil(windows)
             for window in hidden:
                 if window in windows:
@@ -362,10 +459,18 @@ def follow_terminal():
     def is_wanted():
         """Whether the popups show now; the one of this process in front is told beside the session's file."""
         windows = screen_windows()
+        terminal_pid = app.processIdentifier() if app is not None else 0
         wanted = app is None or popups_wanted(windows, terminal_pid, own_pid)
         if not here:
             return wanted
-        place = front_place(windows, terminal_pid, own_pid, bool(AppKit.NSApp.isActive()))
+        known = is_known(app)
+        place = 'gone' if is_lost(app) and known else front_place(windows, terminal_pid, own_pid, bool(AppKit.NSApp.isActive()))
+        is_out = known and place not in ('own', 'terminal')
+        out['count'] = 0 if is_out == out['told'] else out['count'] + 1
+        if out['count'] >= 2:
+            out['told'] = is_out
+            for tell in on_place:
+                tell(is_out)
         front, own = read_front(), str(own_pid)
         if place == 'own' and front != own:
             write_word(here + '.front', own)
@@ -373,9 +478,18 @@ def follow_terminal():
         elif place != 'own' and front == own:
             write_word(here + '.front', '')
             front = ''
-        return wanted and not looked.step(read_word(here), front, place)
+        return wanted and not looked.step(said_now(read_word(here), place, known), front, place)
+
+    def find_lost():
+        """herdr's app open again: the popup is its own from now on."""
+        nonlocal app
+        try:
+            app = herdr_app()
+        except Exception:
+            app = None
 
     def watch():
+        looks = 0
         if here:
             try:
                 clear_stale_files(os.path.dirname(here))
@@ -385,6 +499,9 @@ def follow_terminal():
         # person is, is told from the first look on: they may have gone, or come back, since it was made.
         shown, told = None if looked.hidden else True, None
         while True:
+            if is_lost(app) and looks % 10 == 0:
+                find_lost()
+            looks += 1
             try:
                 wanted = is_wanted()
             except Exception:

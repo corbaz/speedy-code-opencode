@@ -2618,6 +2618,8 @@ try {
     # It waits while the person is in another terminal, and goes on when they are back.
     $popupWatch.OnHide = { if ($mediaParts.Media.Playing) { $mediaParts.Media.Resumes = $true; Set-Playing $false } }
     $popupWatch.OnShow = { if ($mediaParts.Media.Resumes) { $mediaParts.Media.Resumes = $false; Set-Playing $true $true } }
+    # Whether the terminal's window is the one in front: its session may not know it, and the answers that end wait by it.
+    $popupWatch.OnPlace = { param($isOut) try { Say $(if ($isOut) { 'terminal away' } else { 'terminal here' }) } catch { } }
     function Switch-Playing { Set-Playing (-not $mediaParts.Media.Playing) }
     $player.Add_MediaOpened({
       $media = $mediaParts.Media
@@ -2707,11 +2709,12 @@ try {
       } catch { }
     })
     if ($kind -eq 'audio') { $player.Source = New-Object System.Uri($path) }
-    # What the person was not there for (SPEEDY_CONTROL says `pause` from the start) is heard when they press play;
-    # what they left as it opened, once they are back.
+    # What the person was not there for (SPEEDY_CONTROL says `pause` from the start, or the popup sees it by itself and
+    # says so, `media late`) is heard when they press play; what they left as it opened, once they are back.
     $firstWord = Read-PopupWord $env:SPEEDY_CONTROL
     switch (Get-PopupStart $firstWord) {
       'pause' { $mediaParts.Media.Asked = 'pause'; $mediaParts.Media.Playing = $false }
+      'late' { $mediaParts.Media.Playing = $false; try { Say 'media late' } catch { } }
       'wait' { $mediaParts.Media.Playing = $false; $mediaParts.Media.Resumes = $true }
     }
     Start-Player
