@@ -34,7 +34,9 @@ import {
   pastedPath,
   filterLine,
   filterMoved,
+  filterEnded,
   filterFolder,
+  filterStarted,
   filterNote,
   filterPattern,
   filterAdded,
@@ -1269,6 +1271,17 @@ describe("the explorer's filter", () => {
     expect(filterFolder({ ...state, picked: "/Users/ana/b/acta.docx", filter })).toBe("/Users/ana")
     expect(filterFolder({ ...state, picked: "/Users/ana/b", filter: { ...filter, rests: "/Users/ana/b" } })).toBe("/Users/ana")
     expect(filterFolder({ ...state, picked: "/Users/ana/b", filter })).toBe("/Users/ana/b")
+    // The next filter goes on from there: the same row left selected is still no place the person went to.
+    const found = { ...state, picked: "/Users/ana/b/acta.docx", filter }
+    const next = filterStarted(found, "*.txt", filterFolder(found))
+    expect(filterFolder(next)).toBe("/Users/ana")
+    expect(filterFolder(filterStarted(next, "*.md", filterFolder(next)))).toBe("/Users/ana")
+    const rested = { ...state, picked: "/Users/ana/b", filter: { ...filter, rests: "/Users/ana/b" } }
+    expect(filterFolder(filterStarted(rested, "*.txt", "/Users/ana"))).toBe("/Users/ana")
+    // With no filter, that file is known as one though its folder was never listed: the folder it is in.
+    expect(filterFolder(filterEnded(found))).toBe("/Users/ana/b")
+    expect(filterFolder(filterEnded(next))).toBe("/Users/ana/b")
+    expect(filterEnded(found)).toMatchObject({ filter: undefined, cleared: 1 })
     // The session's folder on another disk: the whole disk shown.
     expect(filterFolder({ ...state, drives: ["/", "mac:/"], drive: "mac:/" })).toBe("mac:/")
     // The tree starts at the folder searched, and holds nothing from outside it.
@@ -1279,6 +1292,25 @@ describe("the explorer's filter", () => {
     expect(filterAdded({ ...state, filter }, "/Users/ana/otra.docx").filter?.paths).toEqual([...filter.paths, "/Users/ana/otra.docx"])
     // The folder searched renamed: the filter follows it.
     expect(filterMoved({ ...state, filter }, "/Users/ana", "/Users/eva").filter).toMatchObject({ folder: "/Users/eva", paths: ["/Users/eva/b/acta.docx", "/Users/eva/b/"] })
+    // In the trash, it or one over it: there is nothing left to filter.
+    expect(filterMoved({ ...state, filter }, "/Users/ana")).toMatchObject({ filter: undefined, cleared: 1 })
+    expect(filterMoved({ ...state, filter }, "/Users")).toMatchObject({ filter: undefined, cleared: 1 })
+  })
+
+  test("a file found and left selected: the filters after it, one after another, and one after ×, search a folder, never the file", async () => {
+    const fake = fakeIO()
+    const explorer = createExplorer(fake.io, "win32")
+    await explorer.open("C:\\Users\\test\\proyectos")
+    explorer.filter("*.pdf")
+    fake.searches[0]!.say({ paths: ["C:/Users/test/proyectos/facturas/enero.pdf"], seen: 40, done: true, cut: false })
+    fake.searches[0]!.end()
+    explorer.pick("C:/Users/test/proyectos/facturas/enero.pdf")
+    explorer.filter("*.docx")
+    explorer.filter("*.txt")
+    expect(fake.searches.slice(1).map((one) => (one.ask as { root: string }).root)).toEqual(["C:\\Users\\test\\proyectos", "C:\\Users\\test\\proyectos"])
+    explorer.clearFilter()
+    explorer.filter("*.md")
+    expect(fake.searches[3]!.ask).toMatchObject({ root: "C:\\Users\\test\\proyectos\\facturas" })
   })
 
   test("a pattern, Enter, searches the folder shown and all under it; a file found, viewed and closed, leaves the next search there, and its folder pressed takes it to it", async () => {

@@ -76,6 +76,8 @@ export interface ExplorerState {
    * shows it; absent, it shows the session's folder.
    */
   readonly picked?: string
+  /** The key of the row selected when a filter that is gone had found it: a file, though its folder may not be listed. */
+  readonly foundFile?: string | undefined
   /**
    * Counts the times the explorer picked that row by itself, not by a press: after 🗑, the folder that held what
    * went; after ✏, the file under its new name. The panel takes `picked` as its row selected each time it goes up.
@@ -109,7 +111,10 @@ export interface ExplorerFilter {
   readonly isPaused?: boolean
   /** The keys of the folders opened by hand that hold nothing found, shown with all they hold. */
   readonly opened?: readonly string[]
-  /** The key of the folder left selected as the popup of a file found closed: no place the person went to. */
+  /**
+   * The key of the row left selected as the popup of a file found closed, or as this filter took the place of
+   * the one that found it: no place the person went to.
+   */
   readonly rests?: string | undefined
 }
 
@@ -464,6 +469,8 @@ export function filterMoved(state: ExplorerState, from: string, to?: string): Ex
   const key = pathKey(from, state.caseless)
   const follow = (path: string) => (!isUnder(pathKey(path, state.caseless), key) ? [path] : to ? [`${to}${path.slice(from.length)}`] : [])
   const [folder] = state.filter.folder === undefined ? [] : follow(state.filter.folder)
+  // The folder searched went: there is nothing left to filter.
+  if (folder === undefined && state.filter.folder !== undefined) return filterEnded(state)
   return { ...state, filter: { ...state.filter, paths: state.filter.paths.flatMap(follow), ...(folder === undefined ? {} : { folder }) } }
 }
 
@@ -856,20 +863,56 @@ export function crumbPath(state: ExplorerState): string {
 
 /**
  * The folder a filter searches, with all under it: the one the path's row shows, where the person stands; a file
- * selected, the folder it is in. A file the filter that is on found, or the folder left selected as its popup
- * closed (`rests`), is no place the person went to: the folder that filter searched stays.
+ * selected, the folder it is in. A file the filter that is on found, or the row left selected as its popup
+ * closed or as one filter took the place of another (`rests`), is no place the person went to: the folder that
+ * filter searched stays.
  */
 export function filterFolder(state: ExplorerState): string {
   const shown = crumbPath(state)
   const key = pathKey(shown, state.caseless)
   if (key === pathKey(state.drive, state.caseless)) return state.drive
   const searched = state.filter && (state.filter.folder ?? state.drive)
-  const isFound = state.filter?.rests === key || (state.filter?.paths ?? []).some((one) => pathKey(one, state.caseless) === key)
-  if (isFound && searched !== undefined && isUnder(key, pathKey(searched, state.caseless))) return searched
+  if (isResting(state, key) && searched !== undefined && isUnder(key, pathKey(searched, state.caseless))) return searched
+  if (state.foundFile === key) return folderOf(shown)
   const around = state.listed[pathKey(folderOf(shown), state.caseless)]
   const listed = around === undefined || around === "denied" ? undefined : around.entries.find((entry) => pathKey(joinPath(folderOf(shown), entry.name), state.caseless) === key)
   return listed === undefined || listed.kind === "dir" ? shown : folderOf(shown)
 }
+
+/** Whether the filter that is on found the file of `key`. */
+const isFoundFile = (state: ExplorerState, key: string) => (state.filter?.paths ?? []).some((one) => pathKey(one, state.caseless) === key)
+
+/** Whether the row of `key` is selected only as something the filter that is on, or one before it, came to. */
+const isResting = (state: ExplorerState, key: string) => state.filter?.rests === key || isFoundFile(state, key)
+
+/** What stays known of the row selected as the filter that is on goes: that it is a file, when that filter found it. */
+function knownFile(state: ExplorerState): string | undefined {
+  const key = pathKey(crumbPath(state), state.caseless)
+  return isFoundFile(state, key) ? key : state.foundFile
+}
+
+/** The explorer as a filter starts on `folder`, in the place of the one that is on. */
+export function filterStarted(state: ExplorerState, pattern: string, folder: string): ExplorerState {
+  const key = pathKey(crumbPath(state), state.caseless)
+  return {
+    ...state,
+    top: 0,
+    found: undefined,
+    turn: (state.turn ?? 0) + 1,
+    foundFile: knownFile(state),
+    filter: { pattern, folder, paths: [], seen: 0, isBusy: true, isCut: false, closed: [], ...(isResting(state, key) ? { rests: key } : {}) },
+  }
+}
+
+/** The explorer with its filter off, the field emptied and the whole tree back. */
+export const filterEnded = (state: ExplorerState): ExplorerState => ({
+  ...state,
+  foundFile: knownFile(state),
+  filter: undefined,
+  cleared: (state.cleared ?? 0) + 1,
+  top: -1,
+  turn: (state.turn ?? 0) + 1,
+})
 
 /** A piece of the path's row: its text, its cells and the cell it starts at; `path`, on a folder alone. */
 export interface Crumb {
@@ -1210,7 +1253,7 @@ export function createExplorer(io: ExplorerIO, platform: string, onChange?: (sta
     endFinding()
     if (!state.drive) return
     const root = filterFolder(state)
-    set((now) => ({ ...now, top: 0, found: undefined, turn: (now.turn ?? 0) + 1, filter: { pattern, folder: root, paths: [], seen: 0, isBusy: true, isCut: false, closed: [] } }))
+    set((now) => filterStarted(now, pattern, root))
     // The lines of a search another one took the place of are not heard.
     let isOver = false
     const stop = io.find(
@@ -1237,7 +1280,7 @@ export function createExplorer(io: ExplorerIO, platform: string, onChange?: (sta
   }
   const clearFilter = () => {
     endFinding()
-    set((now) => ({ ...now, filter: undefined, cleared: (now.cleared ?? 0) + 1, top: -1, turn: (now.turn ?? 0) + 1 }))
+    set(filterEnded)
   }
   // Any press in the explorer takes the mark off the path the field found: the yellow fill follows the pointer again.
   const forget = () => {
@@ -1529,6 +1572,8 @@ export function createExplorer(io: ExplorerIO, platform: string, onChange?: (sta
       if (!(await io.trash(native))) return io.toast(`no pude mandar ${name} a la papelera.`, true)
       io.toast(`${name} fue a la papelera.`)
       set((now) => filterMoved(now, slashed(path)))
+      // With the folder a filter searched, its search goes too.
+      if (!state.filter) endFinding()
       await reread(folderOf(slashed(path)))
       // The folder that held it is the row selected from now on; the tree stays where it is.
       set((now) => pickAfter(now, slashed(path)))

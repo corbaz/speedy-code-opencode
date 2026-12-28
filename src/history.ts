@@ -75,7 +75,8 @@ function worktreesOf(repository: string, marks: GitMarks): string[] {
     const kept = join(repository, ".git", "worktrees")
     return (marks.list?.(kept) ?? []).flatMap((name) => {
       try {
-        return [dirname(marks.read(join(kept, name, "gitdir")).trim())]
+        // From that folder of git's own, where git writes it relative (`worktree.useRelativePaths`).
+        return [dirname(resolve(kept, name, marks.read(join(kept, name, "gitdir")).trim()))]
       } catch {
         return []
       }

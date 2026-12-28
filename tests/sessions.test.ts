@@ -33,6 +33,9 @@ const marks: GitMarks = (() => {
   const files: Record<string, string> = {
     "c:/www/app-copia/.git": "gitdir: C:/www/app/.git/worktrees/copia\n",
     "c:/www/app/.git/worktrees/copia/gitdir": "C:/www/app-copia/.git\n",
+    // As git writes them with `worktree.useRelativePaths`.
+    "c:/www/app-otra/.git": "gitdir: ../app/.git/worktrees/otra\n",
+    "c:/www/app/.git/worktrees/otra/gitdir": "../../../../app-otra/.git\n",
   }
   const plain = (path: string) => path.replace(/\\/g, "/").toLowerCase()
   return {
@@ -40,7 +43,7 @@ const marks: GitMarks = (() => {
     read: (path) => files[plain(path)] ?? "",
     list: (path) => {
       if (plain(path) !== "c:/www/app/.git/worktrees") throw new Error("ENOENT")
-      return ["copia"]
+      return ["copia", "otra"]
     },
   }
 })()
@@ -48,7 +51,7 @@ const marks: GitMarks = (() => {
 describe.skipIf(process.platform !== "win32")("inProject: the folders of one project", () => {
   test("a repository's: its own, the ones inside it and its worktrees', whatever the case and the bars; not another's, nor one inside it that is its own", () => {
     const isMine = inProject("C:\\www\\app\\src", marks)
-    expect(["C:/www/app", "c:\\WWW\\app\\src\\ui", "C:/www/app/ya-no-esta", "C:/www/app-copia"].map(isMine)).toEqual([true, true, true, true])
+    expect(["C:/www/app", "c:\\WWW\\app\\src\\ui", "C:/www/app/ya-no-esta", "C:/www/app-copia", "C:/www/app-otra"].map(isMine)).toEqual([true, true, true, true, true])
     expect(["C:/www/web", "C:/www", "C:/www/app/vendor/otro", "C:/www/application", ""].map(isMine)).toEqual([false, false, false, false, false])
     // From a worktree, the same project.
     expect(["C:/www/app/src", "C:/www/app-copia"].map(inProject("C:/www/app-copia", marks))).toEqual([true, true])
