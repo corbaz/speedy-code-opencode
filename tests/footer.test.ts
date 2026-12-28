@@ -508,6 +508,14 @@ describe("the version, and the place after the exit", () => {
     expect(controls.some((control) => control.name === "version")).toBe(false)
   })
 
+  test("what each control runs is there in OpenCode, the branch's with the session's folder", async () => {
+    const source = await Bun.file(new URL("../src/tui.tsx", import.meta.url)).text()
+    const ids = footerControls({ ...base, folder: "~", branch: "main" }).flatMap((control) => control.id ?? [])
+    expect(ids).toContain("branch")
+    expect(ids.filter((id) => !source.includes(`case "${id}":`))).toEqual([])
+    expect(source).toMatch(/case "branch": \{\s+const problem = await openRepo\(context\.location\?\.directory \?\? process\.cwd\(\), /)
+  })
+
   test("folderLabel: home as ~, the system's separator, and the end alone after a … when it is long", () => {
     expect(folderLabel("C:\\Users\\Sancho\\.claude\\local-mods", "C:\\Users\\Sancho", "\\")).toBe("~\\.claude\\local-mods")
     expect(folderLabel("/Users/jc/proyectos", "/Users/jc", "/")).toBe("~/proyectos")

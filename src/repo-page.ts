@@ -45,31 +45,37 @@ export function repoPageOf(listed: string, followed: string): string {
 }
 
 export interface RepoDeps {
-  /** What git prints for these arguments; empty when it cannot. */
-  readonly git?: (args: readonly string[]) => Promise<string>
+  /** What git prints for these arguments; nothing when it fails or takes too long. */
+  readonly git?: (args: readonly string[]) => Promise<string | undefined>
   /** Opens a link in the browser; false when it cannot. */
   readonly open?: (link: string) => boolean
   readonly now?: () => number
 }
 
-const askGit = async (args: readonly string[]): Promise<string> => {
+const askGit = async (args: readonly string[]): Promise<string | undefined> => {
   const said = await run(["git", ...args], {}, 3000)
-  return said.code === 0 ? said.stdout : ""
+  return said.code === 0 ? said.stdout : undefined
 }
 
 /**
  * What a click on the branch runs: it opens in the browser the page of the repository of `folder`, on `branch`, and
- * gives what kept it from opening, or nothing. A click right after another one, as the second of a double click,
- * opens nothing (opensFolder).
+ * gives what kept it from opening, or nothing. A click on the same one right after it opened, as the second of a
+ * double click, opens nothing (opensFolder).
  */
 export function createRepoOpener({ git = askGit, open = openLink, now = Date.now }: RepoDeps = {}): (folder: string, branch: string) => Promise<string> {
-  let askedAt = 0
+  let last = { folder: "", at: 0 }
+  const failed = (problem: string): string => {
+    last = { folder: "", at: 0 }
+    return problem
+  }
   return async (folder, branch) => {
-    if (!opensFolder(askedAt, now())) return ""
-    askedAt = now()
+    if (folder === last.folder && !opensFolder(last.at, now())) return ""
+    last = { folder, at: now() }
     const [listed, followed] = await Promise.all([git(["-C", folder, "remote", "-v"]), git(["-C", folder, "config", "--get", `branch.${branch}.remote`])])
-    const page = repoPageOf(listed, followed)
-    if (!page) return "este repo no tiene una página web"
-    return open(page) ? "" : `no pude abrir ${page}`
+    if (listed === undefined) return failed("no pude leer los remotos de este repo")
+    // Git fails for a branch that follows nothing too.
+    const page = repoPageOf(listed, followed ?? "")
+    if (!page) return failed("este repo no tiene una página web")
+    return open(page) ? "" : failed(`no pude abrir ${page}`)
   }
 }

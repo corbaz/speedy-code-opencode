@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test"
 
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+
 import { createRepoOpener, repoPage, repoPageOf } from "../src/repo-page"
 
 describe("the repository's page on the web, by its remote", () => {
@@ -57,6 +61,20 @@ describe("the repository's page on the web, by its remote", () => {
     expect(await createRepoOpener({ git: git(""), open })("C:/fotos", "main")).toBe("este repo no tiene una página web")
     expect(opened).toHaveLength(1)
     expect(await createRepoOpener({ git: git("origin\thttps://github.com/ana/fotos (fetch)"), open: () => false })("C:/fotos", "main")).toBe("no pude abrir https://github.com/ana/fotos")
+    // Git failing, or not answering in time, is not a repository with no page.
+    expect(await createRepoOpener({ git: async () => undefined, open })("C:/fotos", "main")).toBe("no pude leer los remotos de este repo")
+    // With git's own, a branch that follows nothing makes its question fail, and the page is still found.
+    const folder = mkdtempSync(join(tmpdir(), "speedy-repo-"))
+    try {
+      const openRepo = createRepoOpener({ open })
+      expect(await openRepo(folder, "main")).toBe("no pude leer los remotos de este repo")
+      Bun.spawnSync(["git", "-C", folder, "init", "-q", "-b", "main"])
+      expect(await openRepo(folder, "main")).toBe("este repo no tiene una página web")
+      Bun.spawnSync(["git", "-C", folder, "remote", "add", "origin", "git@github.com:eva/fotos.git"])
+      expect([await openRepo(folder, "main"), opened.at(-1)]).toEqual(["", "https://github.com/eva/fotos"])
+    } finally {
+      rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+    }
   })
 
   test("the second click of a double click opens it no more; one after the pause does", async () => {
@@ -67,8 +85,11 @@ describe("the repository's page on the web, by its remote", () => {
     now += 150
     both.push(openRepo("C:/fotos", "main"))
     expect([await Promise.all(both), opened.length]).toEqual([["", ""], 1])
-    now += 3000
-    await openRepo("C:/fotos", "main")
+    // Another folder's is another one: the pause is not its own.
+    await openRepo("C:/otra", "main")
     expect(opened).toHaveLength(2)
+    now += 3000
+    await openRepo("C:/otra", "main")
+    expect(opened).toHaveLength(3)
   })
 })
