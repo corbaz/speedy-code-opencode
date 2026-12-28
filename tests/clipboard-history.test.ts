@@ -17,6 +17,12 @@ const HISTORY = JSON.stringify({
   ],
 })
 
+test("the copies are one history for every project: their folder depends on the person alone", () => {
+  const plain = (path: string) => path.replace(/\\/g, "/")
+  expect(plain(clipboardDir("win32", "C:/Users/ana", "C:/Users/ana/AppData/Local"))).toBe("C:/Users/ana/AppData/Local/speedy-code/clipboard")
+  expect(plain(clipboardDir("darwin", "/Users/ana"))).toBe("/Users/ana/Library/Application Support/speedy-code/clipboard")
+})
+
 describe("the clipboard's history", () => {
   test("lives where Claude Code's mod keeps it, on each system", () => {
     expect(clipboardDir("win32", "C:/Users/ana", "C:/Users/ana/AppData/Local")).toBe(join("C:/Users/ana/AppData/Local", "speedy-code", "clipboard"))

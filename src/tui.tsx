@@ -42,7 +42,7 @@ import { explorerIO as explorerIO_of } from "./explorer-io"
 import { remoteAnswer, remoteCommand, withRemotes } from "./remote"
 import { EXPLORER_PANEL, ExplorerPanel, type ExplorerPanelApi } from "./explorer-panel"
 import { behindOrigin, takeUpdate, type Git } from "./update"
-import { ClipPlayer, listClips, projectAudios, withStarted, type HistoryClip } from "./history"
+import { ClipPlayer, inProject, listClips, projectAudios, withStarted, type HistoryClip } from "./history"
 import { createLines } from "./lines"
 import {
   DESKTOP_FONT,
@@ -94,7 +94,7 @@ import {
 } from "./settings"
 import { SOCIALS, accountLabel, accountUrl, accountsOf, networkOf, nextAccount, withoutEmptyAccounts } from "./socials"
 import { fontFolders, iconText, isNerdFontFile, startIcons } from "./icons"
-import { sessionRowsOf } from "./sessions"
+import { projectSessions } from "./sessions"
 import { agentRowsOf } from "./agents"
 import { FONT_FAMILIES } from "./settings"
 import { statusLine, type Run, type StatusLimit } from "./statusline"
@@ -761,11 +761,11 @@ export default Plugin.define({
       else await copyText(result.text, "texto corregido")
     }
 
-    /** Reads the sessions the host keeps, for their menu. */
+    /** Reads the sessions the host keeps of the project worked in, for their menu. */
     const refreshSessions = async () => {
       try {
         const sessions = (context.client as unknown as { session: { list: (input?: object) => Promise<unknown> } }).session
-        const found = sessionRowsOf(await sessions.list({}))
+        const found = await projectSessions((input) => sessions.list(input), inProject(sessionFolder()))
         setMenus((draft) => {
           draft.sessions = found
         })

@@ -7,7 +7,7 @@
  * drives the player, so the history menu only chooses a clip.
  */
 
-import { readFileSync, statSync } from "node:fs"
+import { readdirSync, readFileSync, statSync } from "node:fs"
 import { readdir, stat } from "node:fs/promises"
 import { dirname, join, posix, resolve, win32 } from "node:path"
 
@@ -38,11 +38,14 @@ export function projectKey(folder: string): string {
 export interface GitMarks {
   readonly stat: (path: string) => { isDirectory(): boolean } | undefined
   readonly read: (path: string) => string
+  /** A folder's entries: where git keeps a repository's worktrees. */
+  readonly list?: (path: string) => string[]
 }
 
 const diskMarks: GitMarks = {
   stat: (path) => statSync(path, { throwIfNoEntry: false }),
   read: (path) => readFileSync(path, "utf8"),
+  list: (path) => readdirSync(path),
 }
 
 /** The repository `folder` is in (a worktree's is the one it came from), else `folder` itself, as when it cannot be told. */
@@ -60,6 +63,46 @@ export function projectFolder(folder: string, marks: GitMarks = diskMarks): stri
   } catch {
     // A folder above that cannot be looked at, a disk of the network gone: the answers are read all the same.
     return folder
+  }
+}
+
+/** How a folder is told from another: its case and its bars aside, as in projectKey. */
+const folderPath = (folder: string) => folder.normalize("NFC").toLowerCase().replace(/\\/g, "/").replace(/\/+$/, "")
+
+/** The folders git's worktrees of a repository are in, as the repository keeps them. */
+function worktreesOf(repository: string, marks: GitMarks): string[] {
+  try {
+    const kept = join(repository, ".git", "worktrees")
+    return (marks.list?.(kept) ?? []).flatMap((name) => {
+      try {
+        return [dirname(marks.read(join(kept, name, "gitdir")).trim())]
+      } catch {
+        return []
+      }
+    })
+  } catch {
+    return []
+  }
+}
+
+/**
+ * What tells whether a folder is of the project `folder` is in: of its repository, its worktrees too, but not of
+ * a repository inside it; with no repository, that folder alone. Only a folder under them is looked for on the
+ * disk: one of a disk of the network that is gone would take seconds.
+ */
+export function inProject(folder: string, marks: GitMarks = diskMarks): (other: string) => boolean {
+  const project = projectFolder(folder, marks)
+  const mine = folderPath(project)
+  const roots = [mine, ...worktreesOf(project, marks).map(folderPath)]
+  const known = new Map<string, boolean>()
+  return (other) => {
+    if (!other) return false
+    const path = folderPath(other)
+    if (path === mine) return true
+    if (!roots.some((root) => path === root || path.startsWith(`${root}/`))) return false
+    const found = known.get(path) ?? folderPath(projectFolder(other, marks)) === mine
+    known.set(path, found)
+    return found
   }
 }
 

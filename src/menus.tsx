@@ -773,7 +773,7 @@ function SessionsMenu(props: { api: MenuApi }) {
   const FOLDER = 22
   const titleWidth = () => Math.max(10, api.width() - 4 - 3 - FOLDER - 1 - 12 - 2)
   return (
-    <Show when={api.state.sessions.length > 0} fallback={<Label text="  Todavía no hay sesiones guardadas." dim />}>
+    <Show when={api.state.sessions.length > 0} fallback={<Label text="  Todavía no hay sesiones guardadas de este proyecto." dim />}>
       <scrollbox height={Math.min(api.state.sessions.length, SESSIONS_ROWS)} scrollY>
         <For each={api.state.sessions}>
           {(row) => (

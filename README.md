@@ -189,8 +189,11 @@ Palette commands mirror the main ones: `speedy-code: configuración`, `voces`,
   OpenCode's own verbosity cycle until cli.json holds the level, inside a session (the home screen has no such
   command, and says so). Off by default, as in Claude Code: the setup sets `session.verbosity` to `high` where
   none was chosen; a level picked here or in OpenCode's settings is kept.
-- `☰`, after `+`, opens the menu of the sessions OpenCode keeps, newest first, each with its folder and
-  when it last changed; the list scrolls, and a click goes to one.
+- `☰`, after `+`, opens the menu of the sessions OpenCode keeps of the project worked in (its git repository,
+  the folders inside it and its worktrees; else the folder), newest first, each with its folder and when it last
+  changed; the list scrolls, and a click goes to one. Those of other projects are in OpenCode's own list
+  (`/sessions`). In Pi and Gentle Shell `☰` opens their own `/resume`, which lists the folder's.
+- The texts and images copied (`📥 ▾`, `🖼️ ▾`) are one history for every project and every program.
 - `+` asks for the new session's name and opens it under that title; an
   empty name leaves the title to OpenCode, and `esc` starts nothing.
 - A reply in another language is translated before it is read, and a long
