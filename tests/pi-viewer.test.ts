@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { EventEmitter } from "node:events"
+import { readFileSync } from "node:fs"
 import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -89,6 +90,15 @@ describe("the popup a narration plays in", () => {
     })
   })
 
+  test("one hidden as the person went elsewhere is paused, and sounds again as they are back", async () => {
+    await sound(async ({ path, child, states, viewers }) => {
+      expect(await viewers.play(path)).toBe(true)
+      child.stdout.emit("data", "shown\nmedia paused\nmedia back\n")
+      expect(states).toEqual(["playing", "paused", "playing"])
+      child.emit("exit", 0)
+    })
+  })
+
   test("lines come whole, each once, whatever the pieces", () => {
     const got: string[] = []
     const lines = createLines((line) => got.push(line))
@@ -136,6 +146,18 @@ describe("a commit's popup (S8)", () => {
       await rm(folder, { recursive: true, force: true })
     }
   }
+
+  test("an answer's popup is told it comes by itself, and a late one is told to wait from the start; one pressed is neither", async () => {
+    await popups(async ({ path, started, viewers }) => {
+      const asked = () => readFileSync(started[started.length - 1]?.env.SPEEDY_CONTROL as string, "utf8")
+      await viewers.play(path, { coming: { isLate: true } })
+      expect([started[0]?.env.SPEEDY_CAME, asked(), viewers.popup.state]).toEqual(["1", "pause", "paused"])
+      await viewers.play(path, { coming: { isLate: false } })
+      expect([started[1]?.env.SPEEDY_CAME, asked(), viewers.popup.state]).toEqual(["1", "play", "playing"])
+      await viewers.play(path)
+      expect([started[2]?.env.SPEEDY_CAME, asked(), viewers.popup.state]).toEqual([undefined, "play", "playing"])
+    })
+  })
 
   test("is given its title and the arrows of its own list; an arrow is heard once, with the popup that asked", async () => {
     await popups(async ({ path, started, viewers }) => {

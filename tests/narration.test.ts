@@ -255,6 +255,28 @@ describe("Narration", () => {
     ])
   })
 
+  test("started paused, it makes its audio and waits: nothing sounds until it is resumed", async () => {
+    const speaker = gatedSpeaker(["voice x\n", "<gate>", ".\n"])
+    const writes: string[] = []
+    const states: string[] = []
+    const narration = new Narration({
+      speak: speaker.speak,
+      controlPath: () => "control.txt",
+      savePath: () => undefined,
+      writeControl: async (_path, asked) => void writes.push(asked),
+      onState: (state) => states.push(state),
+    })
+    const running = narration.narrate({ text: "hola", voice: "x", startsPaused: () => true })
+    await flush()
+    // The engine reads the control before its first sound: it says pause from the start.
+    expect([writes, states]).toEqual([["pause"], ["idle", "thinking", "paused"]])
+    await narration.resume()
+    expect(narration.state).toBe("playing")
+    speaker.state.release()
+    await running
+    expect(writes).toEqual(["pause", "play"])
+  })
+
   test("stops the engine and clears the control file", async () => {
     const speaker = gatedSpeaker(["voice x\n", "<gate>"])
     const narration = new Narration({

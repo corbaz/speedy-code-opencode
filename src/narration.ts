@@ -174,6 +174,8 @@ export class Narration {
     readonly isKept?: boolean
     /** Where its audio is kept for good, for a voice's sample: said from there after. */
     readonly keepIn?: string
+    /** Whether it waits, paused, to be resumed: an answer that ended while the person was elsewhere. */
+    readonly startsPaused?: () => boolean
   }): Promise<boolean> {
     const text = input.text.trim().slice(0, MAX_TEXT)
     if (!text || !input.voice) {
@@ -185,6 +187,7 @@ export class Narration {
     await this.#session.run({
       initial: "thinking",
       flipOnVoice: true,
+      startsPaused: input.startsPaused,
       start: (control) => {
         const savePath = input.isKept === false ? undefined : this.#options.savePath({ text, voice: input.voice })
         isOnlyMade = input.isOnlyMade === true && savePath !== undefined

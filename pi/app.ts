@@ -6,10 +6,11 @@
 import { execFile } from "node:child_process"
 import { appendFileSync, rmSync, statSync } from "node:fs"
 import { homedir } from "node:os"
-import { resolve, sep } from "node:path"
+import { join, resolve, sep } from "node:path"
 
 import { watchModels } from "../src/models"
 import { LABEL_FILL, LABEL_TEXT, cells, folderLabel, footerControls, type FooterControl, type SpeechState } from "../src/footer"
+import { Here } from "../src/here"
 import { iconText } from "../src/icons"
 import { LANGUAGES, voiceFor, voiceShortName, type SpeedySettings } from "../src/settings"
 import { plain } from "../src/narration"
@@ -29,7 +30,7 @@ import { isOutside, pointersOf } from "./pointer"
 import { PLUGIN_ROOT, appName, pythonPath } from "./env"
 import type { Shell } from "./shell"
 import { quietGentleBar } from "./gentle"
-import { followMove, isFocusHeld, loadFocus, loadMoves, loadSettings, modelNamesFile, recordMove, saveFocus, saveMoves, saveSettings } from "./store"
+import { DATA_ROOT, followMove, isFocusHeld, loadFocus, loadMoves, loadSettings, modelNamesFile, recordMove, saveFocus, saveMoves, saveSettings } from "./store"
 import { promptInsertion } from "../src/viewer"
 import { createViewers } from "./viewer"
 import { createVoice } from "./voice"
@@ -107,6 +108,9 @@ const keptNotice = globalThis as unknown as Record<symbol, Notice | undefined>
 const kept = globalThis as unknown as Record<symbol, string | undefined>
 
 const ENTER = "\r"
+/** What the terminal says as it gets the focus and as it loses it. */
+const FOCUS_IN = "\x1b[I"
+const FOCUS_OUT = "\x1b[O"
 /** The bar's row and the window's columns where Pi has not said them yet: a small screen's. */
 const ROWS_UNKNOWN = 20
 const COLUMNS_UNKNOWN = 100
@@ -584,6 +588,7 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext, deps: AppDeps = {}
     menuOpen: () => menu?.view.spec.key ?? "",
     redraw,
     branch: () => branch,
+    isAway: () => here.isAway,
     type: press,
     insert: (text, separator) => prompt.paste(promptInsertion(prompt.text(), text, separator)),
     room: () => {
@@ -593,6 +598,9 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext, deps: AppDeps = {}
     },
     layer: (component, options) => tui?.showOverlay(component, options),
   }
+  // Every popup started from here is told whether the person is in this terminal, by its file.
+  const here = new Here(join(DATA_ROOT, "control"))
+  process.env.SPEEDY_HERE = here.file
   let onPopupState: (state: SpeechState) => void = () => {}
   const viewers = createViewers(shell, (state) => onPopupState(state))
   const voice = createVoice(shell, viewers, { set: (listener) => void (onPopupState = listener) })
@@ -740,6 +748,8 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext, deps: AppDeps = {}
   // The pointer anywhere: off the bar's line a control's name comes down, and a press away from an open menu
   // and from the bar closes the menu. Nothing is taken from Pi.
   const onPointers = (data: string): boolean => {
+    // Pi's fullscreen asks the terminal to tell its focus, for its own use: these are Pi's too.
+    if (data === FOCUS_IN || data === FOCUS_OUT) here.tell(data === FOCUS_IN)
     // Escape with a row's menu of the explorer open closes it, and is not Pi's: it would stop the agent.
     if (isEscape(data) && explorer.closeMenu()) return true
     for (const pointer of pointersOf(data)) {
@@ -898,6 +908,8 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext, deps: AppDeps = {}
       explorer.stop()
       config.stop()
       viewers.closeAll()
+      here.end()
+      if (process.env.SPEEDY_HERE === here.file) delete process.env.SPEEDY_HERE
     },
     refresh() {
       // The model may be another provider's now: its plan's windows come, or go.

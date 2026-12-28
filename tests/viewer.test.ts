@@ -121,6 +121,8 @@ describe("what the viewer says reaches the prompt", () => {
 
 test("mediaSaid: what a popup says of its sound, among its dots and its other lines", () => {
   expect(mediaSaid(".\r\n.\r\nmedia paused\r\n.\r\nmedia playing\r\ncopied aG9sYQ==\r\nmedia ended\r\n")).toEqual(["paused", "playing", "ended"])
+  // It goes on by itself as the person is back in this terminal.
+  expect(mediaSaid("media paused\r\nmedia back\r\n")).toEqual(["paused", "back"])
   expect(mediaSaid(".\r\n.\r\n")).toEqual([])
   expect(mediaSaid("media playing now\r\n")).toEqual([])
 })

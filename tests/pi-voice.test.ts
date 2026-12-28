@@ -44,6 +44,8 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 60))
 /** The voice of a session in `folder`, its popup played by the test: `played` is each audio it opened with. */
 function session(folder: string) {
   const played: string[] = []
+  /** Whether the person is elsewhere, and whether the audio opened last was told to wait for them, paused. */
+  const person = { isAway: false, waits: false }
   const popup = { state: "idle" as SpeechState, ended: false }
   let hear = (_state: SpeechState): void => {}
   const say = (state: SpeechState, ended = false) => {
@@ -61,6 +63,7 @@ function session(folder: string) {
     update: (change: (draft: typeof settings) => void) => change(settings),
     say: () => {},
     redraw: () => {},
+    isAway: () => person.isAway,
     openMenu: (spec: MenuSpec) => void (menu = spec),
   } as unknown as Shell
   const viewers = {
@@ -72,9 +75,10 @@ function session(folder: string) {
       stop: async () => void (popup.state !== "idle" && say("idle")),
     },
     hasPopup: async () => true,
-    play: async (path: string) => {
+    play: async (path: string, options: { coming?: { isLate: boolean } } = {}) => {
       played.push(path)
-      say("playing")
+      person.waits = options.coming?.isLate === true
+      say(person.waits ? "paused" : "playing")
       return true
     },
     close: () => {},
@@ -89,7 +93,7 @@ function session(folder: string) {
   const rows = () => (menu?.build(120) ?? []).map((row) => row.spans.map((span) => span.text).join(""))
   /** Presses the row of 📎 that has `text`. */
   const press = (text: string) => (menu?.build(120) ?? []).find((row) => row.spans.some((span) => span.text.includes(text)))?.action?.()
-  return { voice, answer, played, say, rows, press, settings }
+  return { voice, answer, played, person, say, rows, press, settings }
 }
 
 const first = (path: string | undefined) => path?.split(/[\\/]/).pop()?.split("-")[0]
@@ -113,6 +117,44 @@ describe("the narrator of a session in Pi", () => {
     say("idle")
     await until(() => played.length > 2)
     expect(played.map(first)).toEqual(["Primera", "Segunda", "Tercera"])
+    await voice.stop()
+  })
+
+  test("answers that end while the person is elsewhere wait for them, paused, until one is played", async () => {
+    const { voice, answer, played, person, say } = session(join(root, "lejos"))
+    person.isAway = true
+    answer("Primera respuesta que se lee en voz alta por la voz.")
+    answer("Segunda respuesta que se lee cuando la de antes termina.")
+    answer("Tercera respuesta que se lee la última de las tres.")
+    await until(() => played.length > 0)
+    expect([played.map(first), person.waits]).toEqual([["Primera"], true])
+    // Back in the terminal, its popup closed without a press: the next one is there, paused too.
+    person.isAway = false
+    say("idle")
+    await until(() => played.length > 1)
+    expect([played.map(first), person.waits]).toEqual([["Primera", "Segunda"], true])
+    // Played, the person is listening: the one after it sounds by itself.
+    say("playing")
+    say("paused", true)
+    await until(() => played.length > 2)
+    expect([played.map(first), person.waits]).toEqual([["Primera", "Segunda", "Tercera"], false])
+    await voice.stop()
+  })
+
+  test("an answer that ends with the person here takes the place of one that waits unplayed; its audio ready with them gone, it waits too", async () => {
+    const { voice, answer, played, person } = session(join(root, "cerca"))
+    person.isAway = true
+    answer("Primera respuesta que se lee en voz alta por la voz.")
+    await until(() => played.length > 0)
+    person.isAway = false
+    answer("Segunda respuesta que se lee cuando la de antes termina.")
+    await until(() => played.length > 1)
+    expect([played.map(first), person.waits]).toEqual([["Primera", "Segunda"], false])
+    await voice.silence()
+    answer("Tercera respuesta que se lee la última de las tres.")
+    person.isAway = true
+    await until(() => played.length > 2)
+    expect([played.map(first), person.waits]).toEqual([["Primera", "Segunda", "Tercera"], true])
     await voice.stop()
   })
 
@@ -216,6 +258,7 @@ describe("the narrator of a session in Pi", () => {
       update: () => {},
       say: () => {},
       redraw: () => {},
+      isAway: () => false,
       openMenu: () => {},
     } as unknown as Shell
     // The popups are Windows'; the engine that makes the audios is the stand-in above.

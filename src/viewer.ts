@@ -197,15 +197,18 @@ export function createViewerReader(onSaid: (said: ViewerSaid) => void): { push(c
   }
 }
 
+export type MediaSaid = "playing" | "paused" | "ended" | "back"
+
 /**
- * What a popup said of its sound in a piece of its output: `playing`, `paused` or `ended`, in order. A whole
- * line each (`media playing`), so a line cut between two pieces is missed, as a dot is.
+ * What a popup said of its sound in a piece of its output: `playing`, `paused`, `ended`, or `back` as it goes on by
+ * itself with the person back in this terminal, in order. A whole line each (`media playing`), so a line cut
+ * between two pieces is missed, as a dot is.
  */
-export function mediaSaid(chunk: string): Array<"playing" | "paused" | "ended"> {
+export function mediaSaid(chunk: string): MediaSaid[] {
   return chunk
     .split(/\r?\n/)
-    .map((line) => /^media (playing|paused|ended)$/.exec(line.trim())?.[1])
-    .filter((said): said is "playing" | "paused" | "ended" => said !== undefined)
+    .map((line) => /^media (playing|paused|ended|back)$/.exec(line.trim())?.[1])
+    .filter((said): said is MediaSaid => said !== undefined)
 }
 
 /**

@@ -16,7 +16,7 @@ import { CommitAudios, commitKey, readCommitKept, commitMessage, commitReading, 
 import { ClipPlayer, listClips, projectAudios, withStarted, type HistoryClip } from "../src/history"
 import { Narration, historyName, plain } from "../src/narration"
 import { createPolisher } from "../src/polish"
-import { AnswerQueue } from "../src/queue"
+import { AnswerQueue, type ComingAnswer } from "../src/queue"
 import { LANGUAGES, languageName, voiceFor } from "../src/settings"
 import { readClipboard, run } from "../src/system"
 import { cutWhole, narrationRequest, parseVoices, voiceSample, voicesDir, type NarrationMode, type Voice as EngineVoice } from "../src/voices"
@@ -73,13 +73,14 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
     // A 📎 row reading keeps its ⏸ through the stops on the way to its narration.
     state = asked === "idle" && readingRow ? "thinking" : asked
     if (state === "idle") source = ""
+    if (state === "playing") answers.heard()
     shell.redraw()
     answers.next()
   }
   /** The answers that ended while another audio was made or sounded: read one after another. */
-  const answers = new AnswerQueue<string>({
-    isFree: () => !viewers.isSoundOpen && (state === "idle" || (state === "paused" && viewers.popup.hasEnded)),
-    read: (text) => narrate(text, true),
+  const answers = new AnswerQueue<ComingAnswer & { readonly text: string }>({
+    isFree: (takesPlace) => !viewers.isSoundOpen && (state === "idle" || (state === "paused" && (viewers.popup.hasEnded || takesPlace))),
+    read: (answer) => narrate(answer.text, true, "answer", undefined, answer),
     onError: failed,
   })
   popupState.set(onSpeech)
@@ -146,8 +147,14 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
     await clipPlayer.stop()
   }
 
+  /** An answer about to sound is late too when its audio is ready with the person gone. It says whether it is. */
+  const markLate = (coming?: ComingAnswer): boolean => {
+    if (coming && shell.isAway()) coming.isLate = true
+    return coming?.isLate === true
+  }
+
   /** A narration kept, played in the popup, its row `from` the one marked; false where it cannot open. */
-  const playInViewer = async (path: string, from = "", view?: CommitView): Promise<boolean> => {
+  const playInViewer = async (path: string, from = "", view?: CommitView, coming?: ComingAnswer): Promise<boolean> => {
     if (!path || !existsSync(path) || !(await viewers.hasPopup())) return false
     await narration.stop()
     await stopClips(view?.waiting)
@@ -157,7 +164,8 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
       title: commitTitle(view.commit),
       onStep: (by: 1 | -1, waiting: ChildProcess) => stepCommitPopup(view.commit, by, waiting),
     }
-    if (!(await viewers.play(path, { commit: own, replacing: view?.waiting, onShown: (isShown) => void (isShown ? view?.relay?.up() : view?.relay?.never()) }))) return false
+    markLate(coming)
+    if (!(await viewers.play(path, { coming, commit: own, replacing: view?.waiting, onShown: (isShown) => void (isShown ? view?.relay?.up() : view?.relay?.never()) }))) return false
     // Started: the viewer closes the popup that waited once this one is up, or if it never is.
     view?.relay?.opened()
     source = from
@@ -168,9 +176,10 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
   /**
    * Reads `answer` aloud with the voice of the language narrated in: as it is, or translated or told short by a
    * model when it is in another language or long. `inPopup`: where there is the viewer's popup the narration is
-   * made first, whole, and then played there, with its bar to seek and its speeds.
+   * made first, whole, and then played there, with its bar to seek and its speeds. `coming`: it is an answer
+   * read by itself, not one the person asked for.
    */
-  const narrate = (answer: string, inPopup = false, mode: NarrationMode = "answer", view?: CommitView): Promise<void> => answers.hold(async () => {
+  const narrate = (answer: string, inPopup = false, mode: NarrationMode = "answer", view?: CommitView, coming?: ComingAnswer): Promise<void> => answers.hold(async () => {
     // A row's narration in the history is the one marked playing in the popup, as anywhere else. Taken as the
     // narration is asked for, before anything is waited for: it is this narration's, not the next one's.
     const isRow = isRowRead
@@ -190,7 +199,7 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
     const shownFrom = (file: string): string => rowSource(isRow, file, sounding)
     // Said again where there is the popup: the file it was kept in plays there.
     const isSame = kept.answer === answer && kept.lang === lang && kept.mode === mode
-    if (wantsPopup && isSame && (await playInViewer(kept.file, shownFrom(kept.file), view))) return
+    if (wantsPopup && isSame && (await playInViewer(kept.file, shownFrom(kept.file), view, coming))) return
     const mine = ++narrating
     rowNarration = isRow ? mine : 0
     // The same answer in the same language keeps the file it was kept in: it is not kept again.
@@ -211,9 +220,9 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
       .then(() => appendFile(join(DATA_ROOT, "narrations.log"), `${new Date().toISOString()} voice=${voice} active=${picks.active} chars=${text.length}\n`))
       .catch(() => {})
     await stopClips(view?.waiting)
-    const isOnlyMade = await narration.narrate({ text, voice, isOnlyMade: wantsPopup })
+    const isOnlyMade = await narration.narrate({ text, voice, isOnlyMade: wantsPopup, startsPaused: () => !wantsPopup && markLate(coming) })
     // Made: it plays in the popup at once, unless another narration was asked meanwhile.
-    if (isOnlyMade && mine === narrating) await playInViewer(kept.file, shownFrom(kept.file), view)
+    if (isOnlyMade && mine === narrating) await playInViewer(kept.file, shownFrom(kept.file), view, coming)
   })
 
   // ---- The answer
@@ -541,7 +550,7 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
       if (!isUnread) return
       isUnread = false
       const text = plain(reply).trim()
-      if (settings().narrator && text) answers.add(text)
+      if (settings().narrator && text) answers.add({ text, isLate: shell.isAway() })
     },
     async silence() {
       answers.clear()

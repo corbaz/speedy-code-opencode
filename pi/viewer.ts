@@ -12,6 +12,7 @@ import { sep } from "node:path"
 import { folderLabel, type SpeechState } from "../src/footer"
 import { SPEED } from "../src/narration"
 import { voiceFor } from "../src/settings"
+import type { ComingAnswer } from "../src/queue"
 import { run } from "../src/system"
 import { createViewerReader, mediaSaid, popupCheckCommand, popupKind, viewerCommand, type ViewerScript } from "../src/viewer"
 import { controlFile, removeControl, writeControl } from "./control"
@@ -38,6 +39,8 @@ export interface ViewOptions {
   readonly onInfo?: (shown: string) => void
   /** A commit's popup: its title, and what an arrow does (the child is the popup that asked, left waiting). */
   readonly commit?: { readonly title: string; readonly onStep: (by: 1 | -1, waiting: ChildProcess) => void }
+  /** It comes by itself, an answer read, not because the person pressed something. */
+  readonly isComing?: boolean
 }
 
 /** A narration kept, sounding in the viewer's popup: driven by a control file the popup obeys. */
@@ -51,6 +54,13 @@ export interface PopupSound {
   stop(except?: ChildProcess): Promise<void>
 }
 
+export interface PlayOptions {
+  readonly commit?: ViewOptions["commit"]
+  readonly replacing?: ChildProcess
+  readonly onShown?: (isShown: boolean) => void
+  readonly coming?: ComingAnswer
+}
+
 export interface Viewers {
   readonly popup: PopupSound
   /** Whether a sound or a video the person opened is listened to: until its end, or its popup's. */
@@ -61,9 +71,10 @@ export interface Viewers {
   view(path: string, script: ViewerScript, failure: string, options?: ViewOptions): void
   /**
    * Plays a narration kept in the popup, where its bar seeks; false where there is no popup or no file. A
-   * commit's, with its title and arrows, takes the place of the popup `replacing` that waited for it.
+   * commit's, with its title and arrows, takes the place of the popup `replacing` that waited for it. An answer
+   * read (`coming`) opens out of sight while the person is elsewhere, and a late one waits there, paused.
    */
-  play(path: string, options?: { commit?: ViewOptions["commit"]; replacing?: ChildProcess; onShown?: (isShown: boolean) => void }): Promise<boolean>
+  play(path: string, options?: PlayOptions): Promise<boolean>
   /** Whether this system has the popups. */
   hasPopup(): Promise<boolean>
   /** Closes the popup of a kind; with none named, both. */
@@ -157,7 +168,7 @@ export function createViewers(shell: Shell, onPopupState: (state: SpeechState) =
   }
 
   const view = (path: string, script: ViewerScript, failure: string, options: ViewOptions = {}): void => {
-    const { control = "", onShown, saveAs = "", onViewing, onClosed, replacing, among, onInfo, commit } = options
+    const { control = "", onShown, saveAs = "", onViewing, onClosed, replacing, among, onInfo, commit, isComing } = options
     tellPlace()
     const amongHere = onViewing ? among?.(path) : undefined
     // The popup says `shown` once it is up; ended before that, it never was.
@@ -194,6 +205,7 @@ export function createViewers(shell: Shell, onPopupState: (state: SpeechState) =
           ...process.env,
           ...env,
           ...(control ? { SPEEDY_CONTROL: control } : {}),
+          ...(isComing ? { SPEEDY_CAME: "1" } : {}),
           ...(saveAs ? { SPEEDY_SHIFT: String(shift) } : {}),
           ...(onViewing ? { SPEEDY_SIBLINGS: "1" } : {}),
           ...(amongHere ? { SPEEDY_AMONG: Buffer.from(amongHere.join("\n"), "utf8").toString("base64") } : {}),
@@ -228,11 +240,12 @@ export function createViewers(shell: Shell, onPopupState: (state: SpeechState) =
       const lines = createLines((line) => {
         if (line === "shown") tell(true)
         if (mine && open.sound === child) for (const said of mediaSaid(line)) setOpened(said === "ended" ? undefined : mine)
-        // `media playing`, `media paused`, `media ended`: the popup's own button, or its sound's end. The control file is set to match, so the
-        // next pause or play asked from the bar is a change the popup sees.
+        // `media playing`, `media paused`, `media ended`: the popup's own button, or its sound's end; `media back`: it
+        // sounds again, the person back in this terminal. The control file is set to match, so the next pause or
+        // play asked from the bar is a change the popup sees.
         if (!control || popupControl !== control) return
         for (const said of mediaSaid(line)) {
-          const state = said === "playing" ? "playing" : "paused"
+          const state = said === "playing" || said === "back" ? "playing" : "paused"
           // A control file that cannot be written (its folder gone) changes nothing here: the bar says the state.
           writeControl(control, state === "playing" ? "play" : "pause").catch(() => undefined)
           setPopup(state, said === "ended")
@@ -291,13 +304,13 @@ export function createViewers(shell: Shell, onPopupState: (state: SpeechState) =
     return has
   }
 
-  const play = async (path: string, options: { commit?: ViewOptions["commit"]; replacing?: ChildProcess; onShown?: (isShown: boolean) => void } = {}): Promise<boolean> => {
+  const play = async (path: string, { coming, ...options }: PlayOptions = {}): Promise<boolean> => {
     if (!path || !existsSync(path) || !(await hasPopup())) return false
     const control = controlFile("popup", deps.controlRoot)
-    await writeControl(control, "play")
+    await writeControl(control, coming?.isLate ? "pause" : "play")
     popupControl = control
-    setPopup("playing")
-    view(path, "view_file.ps1", "no pude abrir el audio", { control, commit: options.commit, replacing: options.replacing, onShown: options.onShown })
+    setPopup(coming?.isLate ? "paused" : "playing")
+    view(path, "view_file.ps1", "no pude abrir el audio", { ...options, control, isComing: coming !== undefined })
     return true
   }
 

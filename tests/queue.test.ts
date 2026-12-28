@@ -4,14 +4,17 @@ import { AnswerQueue } from "../src/queue"
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 5))
 
+/** An answer said by its `text`; late when it ended with the person elsewhere. */
+const said = (text: string, isLate = false) => ({ text, isLate })
+
 /** A queue over a voice the test drives: `sounds` while one is listened to, and what was read, in order. */
 function voice() {
   const at = { sounds: false, read: [] as string[], failed: [] as string[], fails: "" }
-  const queue = new AnswerQueue<string>({
-    isFree: () => !at.sounds,
-    read: async (answer) => {
-      at.read.push(answer)
-      if (at.fails === answer) throw new Error("sin voz")
+  const queue = new AnswerQueue<ReturnType<typeof said>>({
+    isFree: (takesPlace) => !at.sounds || takesPlace,
+    read: async ({ text, isLate }) => {
+      at.read.push(isLate ? `${text} en pausa` : text)
+      if (at.fails === text) throw new Error("sin voz")
       at.sounds = true
     },
     onError: (message) => at.failed.push(message),
@@ -26,7 +29,7 @@ function voice() {
 describe("the answers that wait for the voice", () => {
   test("one is read at once when nothing sounds, and the ones after wait their turn, in order", async () => {
     const { at, queue, end } = voice()
-    for (const answer of ["uno", "dos", "tres"]) queue.add(answer)
+    for (const answer of ["uno", "dos", "tres"]) queue.add(said(answer))
     await settle()
     expect(at.read).toEqual(["uno"])
     end()
@@ -42,8 +45,8 @@ describe("the answers that wait for the voice", () => {
 
   test("while the person's press puts one sound in place of another, the silence between them is not the voice's end", async () => {
     const { at, queue } = voice()
-    queue.add("uno")
-    queue.add("dos")
+    queue.add(said("uno"))
+    queue.add(said("dos"))
     await settle()
     await queue.hold(async () => {
       at.sounds = false
@@ -65,16 +68,53 @@ describe("the answers that wait for the voice", () => {
 
   test("cleared, none is left; one that fails says so and leaves its place to the next", async () => {
     const { at, queue, end } = voice()
-    queue.add("uno")
-    queue.add("dos")
+    queue.add(said("uno"))
+    queue.add(said("dos"))
     queue.clear()
     end()
     await settle()
     expect(at.read).toEqual(["uno"])
     at.fails = "tres"
-    queue.add("tres")
-    queue.add("cuatro")
+    queue.add(said("tres"))
+    queue.add(said("cuatro"))
     await settle()
     expect([at.read, at.failed]).toEqual([["uno", "tres", "cuatro"], ["sin voz"]])
+  })
+
+  test("the late ones come paused, one at a time, until the person plays one: the ones after it sound by themselves", async () => {
+    const { at, queue, end } = voice()
+    for (const text of ["uno", "dos", "tres", "cuatro"]) queue.add(said(text, true))
+    await settle()
+    expect(at.read).toEqual(["uno en pausa"])
+    // Its popup closed without a press: the next one is there, paused too.
+    end()
+    await settle()
+    expect(at.read).toEqual(["uno en pausa", "dos en pausa"])
+    queue.heard()
+    end()
+    await settle()
+    end()
+    await settle()
+    expect(at.read).toEqual(["uno en pausa", "dos en pausa", "tres", "cuatro"])
+  })
+
+  test("one that ends with the person here goes before the late ones, and takes the place of the one nobody played", async () => {
+    const { at, queue, end } = voice()
+    queue.add(said("uno", true))
+    queue.add(said("dos", true))
+    await settle()
+    queue.add(said("tres"))
+    await settle()
+    expect(at.read).toEqual(["uno en pausa", "tres"])
+    // It sounds by itself: that is no press, so the late one after it is still paused.
+    queue.heard()
+    queue.add(said("cuatro"))
+    await settle()
+    expect(at.read).toEqual(["uno en pausa", "tres"])
+    end()
+    await settle()
+    end()
+    await settle()
+    expect(at.read).toEqual(["uno en pausa", "tres", "cuatro", "dos en pausa"])
   })
 })

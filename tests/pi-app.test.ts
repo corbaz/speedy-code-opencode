@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { mkdirSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -117,6 +117,27 @@ const press = (x: number, y: number): string => `\x1b[<0;${x + 1};${y + 1}M`
 describe("speedy's app in Pi, a session after another", () => {
   test("the run's data folder is the tests' own: without it the app's test would be skipped, and say nothing", () => {
     expect(isOwnHome).toBe(true)
+  })
+
+  test.skipIf(!isOwnHome)("the popups are told whether the person is in this terminal, by the focus it says; Pi hears of it as before", () => {
+    const one = session()
+    const app = startApp(one.pi, one.ctx, { python: join(home, "no-python"), git: NO_GIT })
+    const file = process.env.SPEEDY_HERE as string
+    const said = () => readFileSync(file, "utf8")
+    try {
+      bar(one)
+      const tell = (data: string) => [...one.at.listeners].map((listener) => listener(data))
+      expect(said()).toBe("here")
+      expect(tell("\x1b[O")).toEqual([undefined])
+      expect(said()).toBe("away")
+      expect(tell("\x1b[I")).toEqual([undefined])
+      expect(said()).toBe("here")
+      expect(readFileSync(`${file}.front`, "utf8")).toBe("")
+    } finally {
+      app.stop()
+    }
+    // The session over, nothing of it is left.
+    expect([existsSync(file), existsSync(`${file}.front`), process.env.SPEEDY_HERE]).toEqual([false, false, undefined])
   })
 
   test.skipIf(!isOwnHome)("the bar is drawn, its menus take the keys that are theirs, and a session that comes takes the bar", async () => {

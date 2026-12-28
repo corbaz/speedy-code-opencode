@@ -34,6 +34,8 @@ export interface SpeechRun {
   readonly initial: SpeechState
   /** Whether the engine's `voice ...` line moves thinking to playing. */
   readonly flipOnVoice?: boolean
+  /** Whether it waits, paused, from its first sound until it is resumed: asked as it starts. */
+  readonly startsPaused?: () => boolean
 }
 
 export class SpeechSession {
@@ -41,6 +43,8 @@ export class SpeechSession {
   #state: SpeechState = "idle"
   #process: SpeakingProcess | undefined
   #control: string | undefined
+  /** Whether the sound under way waits, paused, to be resumed for the first time. */
+  #waits = false
   /** Identifies the sound under way, so a stop mid-start is never overwritten by it. */
   #token: object | undefined
 
@@ -74,11 +78,12 @@ export class SpeechSession {
     const token = {}
     this.#token = token
     this.#control = control
+    this.#waits = input.startsPaused?.() === true
     this.#set(input.initial)
 
     let process: SpeakingProcess | undefined
     try {
-      await this.#options.writeControl(control, "play")
+      await this.#options.writeControl(control, this.#waits ? "pause" : "play")
       // A stop issued while the control file was written must win over this sound.
       if (this.#token !== token) return
 
@@ -108,7 +113,7 @@ export class SpeechSession {
 
   /** One complete line the engine printed. */
   #line(line: string, input: SpeechRun): void {
-    if (input.flipOnVoice && line.startsWith("voice ") && this.#state === "thinking") this.#set("playing")
+    if (input.flipOnVoice && line.startsWith("voice ") && this.#state === "thinking") this.#set(this.#waits ? "paused" : "playing")
     if (line.startsWith("error ")) this.#options.onError?.(line.slice("error ".length))
   }
 

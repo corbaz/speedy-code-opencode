@@ -74,7 +74,8 @@ import {
 } from "./clipboard-history"
 import { Narration, SPEED, historyName, plain } from "./narration"
 import { createPolisher } from "./polish"
-import { AnswerQueue } from "./queue"
+import { Here } from "./here"
+import { AnswerQueue, type ComingAnswer } from "./queue"
 import {
   DEFAULT_SETTINGS,
   SPEEDY_STORE_KEY,
@@ -169,6 +170,9 @@ export const APP_NAME = "OpenCode"
 /** Where the popup of images standing by is kept for the whole process, so a plugin loaded again finds it. */
 const COPIES_STANDBY = Symbol.for("speedy-code.copies-standby")
 process.env.SPEEDY_APP = APP_NAME
+
+/** How the renderer is asked to tell when the terminal gets the focus and when it loses it. */
+type FocusListening = (event: "focus" | "blur", listener: () => void) => void
 
 /** Where the Claude Code plugin keeps the same environment: used when this one was never installed. */
 export const CLAUDE_ROOT = join(homedir(), ".claude", "speedy-code")
@@ -361,6 +365,15 @@ export default Plugin.define({
 
     const engine = { platform: process.platform, root: PLUGIN_ROOT, python: pythonPath() }
 
+    // Every popup started from here is told whether the person is in this terminal, by its file.
+    const here = new Here(join(DATA_ROOT, "control"))
+    process.env.SPEEDY_HERE = here.file
+    const onFocus = () => here.tell(true)
+    const onBlur = () => here.tell(false)
+    const screenFocus = context.renderer as unknown as { on?: FocusListening; off?: FocusListening } | undefined
+    screenFocus?.on?.("focus", onFocus)
+    screenFocus?.on?.("blur", onBlur)
+
     // A sound that ends leaves no row of the history menu marked as playing.
     // The 📎 row reading now, from its press until its narration is in the history, and the press last made:
     // one ended or followed by another while the clipboard is read makes nothing.
@@ -377,6 +390,7 @@ export default Plugin.define({
           draft.clipNow = ""
         })
       }
+      if (state === "playing") answers.heard()
       answers.next()
     }
 
@@ -482,11 +496,17 @@ export default Plugin.define({
 
     // The pause, resume and stop commands drive whichever sound is playing.
     /** The answers that ended while another audio was made or sounded, each with where its audio goes: read one after another. */
-    const answers = new AnswerQueue<{ text: string; folder: string }>({
-      isFree: () => !openedSound && (speech.state === "idle" || (speech.state === "paused" && popup.hasEnded)),
-      read: ({ text, folder }) => narrate(text, true, "answer", undefined, folder),
+    const answers = new AnswerQueue<ComingAnswer & { readonly text: string; readonly folder: string }>({
+      isFree: (takesPlace) => !openedSound && (speech.state === "idle" || (speech.state === "paused" && (popup.hasEnded || takesPlace))),
+      read: (answer) => narrate(answer.text, true, "answer", undefined, answer.folder, answer),
       onError: (message) => toast(message, "error"),
     })
+
+    /** An answer about to sound is late too when its audio is ready with the person gone. It says whether it is. */
+    const markLate = (coming?: ComingAnswer): boolean => {
+      if (coming && here.isAway) coming.isLate = true
+      return coming?.isLate === true
+    }
 
     const activeSpeech = () => (popup.state !== "idle" ? popup : clipPlayer.state === "idle" ? narration : clipPlayer)
 
@@ -511,9 +531,10 @@ export default Plugin.define({
      * is, or translated or told short by a model when it is in another
      * language or long, as the original does. `inPopup`, for an answer: where there is the viewer's popup
      * the narration is made first, whole, and then played in the popup, with its bar to seek and its speeds.
-     * `folder`: where its audio is kept, the project's of the session on screen when none is given.
+     * `folder`: where its audio is kept, the project's of the session on screen when none is given. `coming`: it
+     * is an answer read by itself, not one the person asked for.
      */
-    const narrate = (answer: string, inPopup = false, mode: NarrationMode = "answer", view?: CommitView, folder = audioDir()): Promise<void> => answers.hold(async () => {
+    const narrate = (answer: string, inPopup = false, mode: NarrationMode = "answer", view?: CommitView, folder = audioDir(), coming?: ComingAnswer): Promise<void> => answers.hold(async () => {
       // A commit is read in the language ⚙ → Commits says, with the voice the narrator would have in it.
       const reading = mode === "commit" ? commitReading(settings) : undefined
       const lang = reading?.lang ?? (settings.picks.active || "es")
@@ -530,7 +551,7 @@ export default Plugin.define({
       const shownFrom = (file: string) => rowSource(isSelection, file, sounding)
       // Said again where there is the popup: the file it was kept in plays there.
       const isSame = kept.answer === answer && kept.lang === lang && kept.mode === mode
-      if (wantsPopup && isSame && (await playInViewer(kept.file, shownFrom(kept.file), view))) {
+      if (wantsPopup && isSame && (await playInViewer(kept.file, shownFrom(kept.file), view, coming))) {
         isSelectionRead = false
         return
       }
@@ -555,9 +576,9 @@ export default Plugin.define({
       ).catch(() => {})
       await stopClips(view?.waiting)
       keptIn = folder
-      const isOnlyMade = await narration.narrate({ text, voice, isOnlyMade: wantsPopup })
+      const isOnlyMade = await narration.narrate({ text, voice, isOnlyMade: wantsPopup, startsPaused: () => !wantsPopup && markLate(coming) })
       // Made: it plays in the popup at once, unless another narration was asked meanwhile.
-      if (isOnlyMade && mine === narrating) await playInViewer(kept.file, shownFrom(kept.file), view)
+      if (isOnlyMade && mine === narrating) await playInViewer(kept.file, shownFrom(kept.file), view, coming)
     })
 
     /** The prompt's text field, when it has the focus. */
@@ -1789,6 +1810,8 @@ export default Plugin.define({
       among?: (shown: string) => string[] | undefined,
       onInfo?: (shown: string) => void,
       commitView?: { title: string; onStep: (by: 1 | -1, child: ReturnType<typeof spawn>) => void },
+      // It comes by itself, an answer read, not because the person pressed something.
+      isComing = false,
     ): void => {
       tellPlace()
       const amongHere = onViewing ? among?.(path) : undefined
@@ -1825,7 +1848,7 @@ export default Plugin.define({
       try {
         const child = spawn(argv[0] as string, argv.slice(1), {
           // With `control`, the popup's sound obeys that file's `pause` and `play`.
-          env: { ...process.env, ...env, ...(control ? { SPEEDY_CONTROL: control } : {}), ...(saveAs ? { SPEEDY_SHIFT: String(shift) } : {}), ...(onViewing ? { SPEEDY_SIBLINGS: "1" } : {}), ...(amongHere ? { SPEEDY_AMONG: Buffer.from(amongHere.join(String.fromCharCode(10)), "utf8").toString("base64") } : {}), ...(onInfo ? { SPEEDY_HAS_INFO: "1" } : {}) },
+          env: { ...process.env, ...env, ...(control ? { SPEEDY_CONTROL: control } : {}), ...(isComing ? { SPEEDY_CAME: "1" } : {}), ...(saveAs ? { SPEEDY_SHIFT: String(shift) } : {}), ...(onViewing ? { SPEEDY_SIBLINGS: "1" } : {}), ...(amongHere ? { SPEEDY_AMONG: Buffer.from(amongHere.join(String.fromCharCode(10)), "utf8").toString("base64") } : {}), ...(onInfo ? { SPEEDY_HAS_INFO: "1" } : {}) },
           stdio: ["ignore", "pipe", "ignore"],
           windowsHide: true,
         })
@@ -1863,11 +1886,12 @@ export default Plugin.define({
         const lines = createLines((line) => {
           if (line === "shown") tell(true)
           if (mine && viewers.sound === child) for (const said of mediaSaid(line)) setOpenedSound(said === "ended" ? undefined : mine)
-          // `media playing`, `media paused`, `media ended`: the popup's own button, or its sound's end. The
-          // control file is set to match, so the next pause or play asked from here is a change the popup sees.
+          // `media playing`, `media paused`, `media ended`: the popup's own button, or its sound's end; `media
+          // back`: it sounds again, the person back in this terminal. The control file is set to match, so the
+          // next pause or play asked from here is a change the popup sees.
           if (!control || popup.control !== control) return
           for (const said of mediaSaid(line)) {
-            const state = said === "playing" ? "playing" : "paused"
+            const state = said === "playing" || said === "back" ? "playing" : "paused"
             void writeControl(control, state === "playing" ? "play" : "pause")
             popup.set(state, said === "ended")
           }
@@ -1996,16 +2020,18 @@ export default Plugin.define({
     /**
      * A narration kept, played in the viewer's popup, where its bar seeks back and forth: where there is the
      * popup (Windows; macOS with pywebview), and only while the file is there. It says whether it opened;
-     * elsewhere the player plays it.
+     * elsewhere the player plays it. An answer read (`coming`) opens out of sight while the person is elsewhere,
+     * and a late one waits there, paused.
      */
-    const playInViewer = async (path: string, source = "", view?: CommitView): Promise<boolean> => {
+    const playInViewer = async (path: string, source = "", view?: CommitView, coming?: ComingAnswer): Promise<boolean> => {
       if (!path || !existsSync(path) || !(await hasPopup())) return false
       await narration.stop()
       await stopClips(view?.waiting)
       const control = join(DATA_ROOT, "control", `popup-${crypto.randomUUID()}.txt`)
-      await writeControl(control, "play")
+      const isLate = markLate(coming)
+      await writeControl(control, isLate ? "pause" : "play")
       popup.control = control
-      popup.set("playing")
+      popup.set(isLate ? "paused" : "playing")
       // The row it plays from shows what the footer shows: ⏸ while it plays, ⏵ paused.
       setMenus((draft) => {
         draft.clipNow = source
@@ -2016,7 +2042,7 @@ export default Plugin.define({
         title: commitTitle(view.commit),
         onStep: (by: 1 | -1, child: ReturnType<typeof spawn>) => stepCommitPopup(view.commit, by, child),
       }
-      viewFile(path, "view_file.ps1", "no pude abrir el audio", control, (isShown) => void (isShown ? view?.relay?.up() : view?.relay?.never()), "", undefined, undefined, view?.waiting, undefined, undefined, own)
+      viewFile(path, "view_file.ps1", "no pude abrir el audio", control, (isShown) => void (isShown ? view?.relay?.up() : view?.relay?.never()), "", undefined, undefined, view?.waiting, undefined, undefined, own, coming !== undefined)
       // Started: the viewer closes the popup that waited once this one is up, or if it never is.
       view?.relay?.opened()
       return true
@@ -2345,7 +2371,7 @@ export default Plugin.define({
       if (unread !== event.data.sessionID) return
       unread = ""
       const text = plain(reply.text).trim()
-      if (settings.narrator && text) answers.add({ text, folder: audioDir() })
+      if (settings.narrator && text) answers.add({ text, folder: audioDir(), isLate: here.isAway })
     })
     // A message sent takes its image chips with it.
     const disposeSent = context.data.on("session.execution.started", () => {
@@ -2943,6 +2969,9 @@ export default Plugin.define({
       void dictation.stop()
       void popup.stop()
       void clipPlayer.stop()
+      screenFocus?.off?.("focus", onFocus)
+      screenFocus?.off?.("blur", onBlur)
+      here.end()
       return narration.stop()
     }
   },
