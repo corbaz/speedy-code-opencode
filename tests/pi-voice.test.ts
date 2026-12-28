@@ -25,12 +25,14 @@ await writeFile(
 const file = process.env.NARRATOR_SAVE_AS; mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, process.env.NARRATOR_TEXT)`,
 )
 
-// The model that translates or sums up, in place of polish.py: it takes a while, and leaves `summed` as it ends.
+// The model that translates or sums up, in place of polish.py: it answers once `sums` is there, and leaves `summed` as it ends.
+const sums = join(root, "sums")
 const summed = join(root, "summed")
 await writeFile(
   join(root, "engine", "polish.py"),
-  `setTimeout(() => console.log(JSON.stringify({ text: "Resumida la respuesta larga." })), 700)
-process.on("exit", () => require("node:fs").writeFileSync(${JSON.stringify(summed)}, ""))`,
+  `const { existsSync, writeFileSync } = require("node:fs"); const end = Date.now() + 15000
+const look = () => existsSync(${JSON.stringify(sums)}) || Date.now() > end ? console.log(JSON.stringify({ text: "Resumida la respuesta larga." })) : setTimeout(look, 20)
+process.on("exit", () => writeFileSync(${JSON.stringify(summed)}, "")); look()`,
 )
 
 const until = async (is: () => boolean | Promise<boolean>) => {
@@ -142,17 +144,48 @@ describe("the narrator of a session in Pi", () => {
     await until(() => played.length > 0)
     say("idle")
     await voice.openHistory()
+    await rm(sums, { force: true })
+    await rm(summed, { force: true })
     // Long, it is told short by the model; a row of 📎 is pressed before it answers.
     answer("Una respuesta larga que el modelo resume antes de que se lea en voz alta. ".repeat(60))
     await until(() => voice.state() === "thinking")
     press("Primera")
     await until(() => played.length > 1)
-    expect(await exists(summed)).toBe(false)
+    await writeFile(sums, "")
     await until(() => exists(summed))
     expect(await exists(summed)).toBe(true)
     // Its text came, late: time enough for the audio of it to be made and opened, were it read.
     await new Promise((resolve) => setTimeout(resolve, 600))
     expect(played.map(first)).toEqual(["Primera", "Primera"])
+    await voice.stop()
+  })
+
+  test("a commit read again plays its kept audio, and a narration still being written by the model never cuts it", async () => {
+    const folder = join(root, "cinco")
+    await mkdir(folder)
+    const git = (...args: string[]) => Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { cwd: folder })
+    git("init", "-q")
+    git("commit", "-q", "--allow-empty", "-m", "Un cambio que se lee en voz alta")
+    const { voice, answer, played, say, press, rows } = session(folder)
+    await writeFile(sums, "")
+    await voice.openHistory()
+    press("leer los últimos commits")
+    await until(() => rows().some((row) => row.includes("Un cambio")))
+    press("Un cambio")
+    await until(() => played.length > 0)
+    say("idle")
+    await settle()
+    await rm(sums)
+    await rm(summed, { force: true })
+    answer("Una respuesta larga que el modelo resume antes de que se lea en voz alta. ".repeat(60))
+    await until(() => voice.state() === "thinking")
+    press("Un cambio")
+    await until(() => played.length > 1)
+    await writeFile(sums, "")
+    await until(() => exists(summed))
+    await new Promise((resolve) => setTimeout(resolve, 600))
+    expect(played.length).toBe(2)
+    expect(played[1]).toBe(played[0]!)
     await voice.stop()
   })
 
