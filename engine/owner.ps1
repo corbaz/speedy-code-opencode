@@ -127,6 +127,21 @@ try {
 # A session of herdr's whose window is closed: it is looked for until it is back (Find-LostTerminal).
 $terminalLost = $terminalWindow -eq [IntPtr]::Zero -and [bool]$env:HC_TERMINAL_ID
 
+# The program a window is of, by its process.
+function Get-WindowProgram([IntPtr]$window) {
+  $id = [uint32]0
+  [void]$ownerNative::GetWindowThreadProcessId($window, [ref]$id)
+  [int]$id
+}
+$terminalId = if ($terminalWindow -ne [IntPtr]::Zero) { Get-WindowProgram $terminalWindow } else { 0 }
+
+# Whether a window is Windows Terminal's or the old console's.
+function Test-ConsoleWindow([IntPtr]$window) {
+  $class = New-Object System.Text.StringBuilder 128
+  [void]$ownerNative::GetClassNameW($window, $class, 128)
+  $class.ToString() -in @('ConsoleWindowClass', 'CASCADIA_HOSTING_WINDOW_CLASS')
+}
+
 # The terminal's name, as its program calls itself (Windows Terminal), for a popup's signature;
 # empty with no terminal found.
 function Get-TerminalName {
@@ -279,7 +294,7 @@ function Move-ToTerminal($form) {
 #
 # Some terminals (herdr) tell a session that its tab was left, but not that their window was: the popup sees that by
 # itself (Get-PopupSaid), and tells its session (`OnPlace`, with whether the person is out of the terminal's window).
-function New-PopupWatch { @{ Hidden = $false; Count = 0; Arrived = $false; Place = ''; Front = ''; OnHide = $null; OnShow = $null; OnPlace = $null; IsOut = $null; OutCount = 0; Looks = 0; IsUnseen = $false; Timer = $null; Moved = @{} } }
+function New-PopupWatch { @{ Hidden = $false; Count = 0; Arrived = $false; Place = ''; Front = ''; OnHide = $null; OnShow = $null; OnPlace = $null; IsOut = $null; OutCount = 0; Looks = 0; OtherCount = 0; IsUnseen = $false; Timer = $null; Moved = @{} } }
 $popupWatch = New-PopupWatch
 
 # Whether the popup can tell its terminal's window from the others: one that came by itself, whose terminal's window
@@ -333,7 +348,7 @@ function Test-PopupAway {
   if (-not $env:SPEEDY_HERE -or (Read-PopupFront)) { return $false }
   # From one window to another there is none in front for a moment.
   for ($try = 0; $try -lt 5 -and $ownerNative -and (Get-FrontWindow) -eq [IntPtr]::Zero; $try++) { Start-Sleep -Milliseconds 20 }
-  $place = try { Get-PopupPlace } catch { '' }
+  $place = try { Update-TerminalWindow (Read-PopupWord $env:SPEEDY_HERE) 1; Get-PopupPlace } catch { '' }
   if ((Get-PopupSaid (Read-PopupWord $env:SPEEDY_HERE) $place (Test-TerminalKnown)) -ne 'away') { return $false }
   [bool]$env:SPEEDY_CAME -or $place -in @('terminal', 'other', 'gone')
 }
@@ -361,6 +376,8 @@ function Test-TerminalShown {
 }
 
 function Get-FrontWindow { $ownerNative::GetForegroundWindow() }
+# The window in front, or the one that owns it, all the way up.
+function Get-FrontRoot { $ownerNative::GetAncestor((Get-FrontWindow), 3) }
 $popupRoots = @{}
 function Get-PopupPlace {
   if ((Test-TerminalKnown) -and ($terminalLost -or -not (Test-TerminalShown))) { return 'gone' }
@@ -373,11 +390,8 @@ function Get-PopupPlace {
   $root = $ownerNative::GetAncestor($front, 3)
   if ($terminalWindow -ne [IntPtr]::Zero -and $root -eq $terminalWindow) { return 'terminal' }
   if (-not $popupRoots.ContainsKey($root)) {
-    $class = New-Object System.Text.StringBuilder 128
-    [void]$ownerNative::GetClassNameW($root, $class, 128)
-    [void]$ownerNative::GetWindowThreadProcessId($root, [ref]$id)
-    $program = try { (Get-Process -Id ([int]$id) -ErrorAction Stop).ProcessName } catch { '' }
-    $popupRoots[$root] = if ($class.ToString() -in @('ConsoleWindowClass', 'CASCADIA_HOSTING_WINDOW_CLASS') -or $program -in $terminalPrograms) { 'other' } else { '' }
+    $program = try { (Get-Process -Id (Get-WindowProgram $root) -ErrorAction Stop).ProcessName } catch { '' }
+    $popupRoots[$root] = if ((Test-ConsoleWindow $root) -or $program -in $terminalPrograms) { 'other' } else { '' }
   }
   $popupRoots[$root]
 }
@@ -403,12 +417,10 @@ function Show-Popups {
   $popupWatch.IsUnseen = $false
 }
 
-# herdr's window open again: the popups are its own from now on.
-function Find-LostTerminal {
-  if (-not (Get-Process -Name 'herdr-app', 'hc' -ErrorAction SilentlyContinue)) { return }
-  $found = Find-HerdrWindow (Get-ProgramWindows)
-  if ($found -eq [IntPtr]::Zero) { return }
-  $script:terminalWindow = $found
+# The popups are of this window from now on.
+function Set-TerminalWindow([IntPtr]$window) {
+  $script:terminalWindow = $window
+  $script:terminalId = Get-WindowProgram $window
   $script:terminalLost = $false
   $script:terminalName = Get-TerminalName
   foreach ($one in @([System.Windows.Forms.Application]::OpenForms)) {
@@ -417,8 +429,30 @@ function Find-LostTerminal {
   }
 }
 
+# A program can have several windows, each with terminals of its own (VS Code, WezTerm), and the line of processes says
+# only which program it is: the session's window is the one in front while the session says `here`. It is taken at the
+# eighth look, as the word that the person left for another of its windows is on its way. The console says which window
+# of Windows Terminal's it is.
+function Update-TerminalWindow([string]$said, [int]$looks = 8) {
+  $isOther = $false
+  if ($said -eq 'here' -and $terminalId) {
+    $front = Get-FrontRoot
+    $isOther = $front -ne [IntPtr]::Zero -and $front -ne $terminalWindow -and (Get-WindowProgram $front) -eq $terminalId -and -not (Test-ConsoleWindow $front)
+  }
+  $popupWatch.OtherCount = if ($isOther) { $popupWatch.OtherCount + 1 } else { 0 }
+  if ($popupWatch.OtherCount -ge $looks) { Set-TerminalWindow $front; $popupWatch.OtherCount = 0 }
+}
+
+# herdr's window open again: the popups are its own from now on.
+function Find-LostTerminal {
+  if (-not (Get-Process -Name 'herdr-app', 'hc' -ErrorAction SilentlyContinue)) { return }
+  $found = Find-HerdrWindow (Get-ProgramWindows)
+  if ($found -ne [IntPtr]::Zero) { Set-TerminalWindow $found }
+}
+
 function Update-PopupWatch {
   if ($terminalLost -and $popupWatch.Looks++ % 10 -eq 0) { Find-LostTerminal }
+  Update-TerminalWindow (Read-PopupWord $env:SPEEDY_HERE)
   $file = "$($env:SPEEDY_HERE).front"
   $place = Get-PopupPlace
   $front = Read-PopupFront

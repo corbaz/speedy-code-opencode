@@ -205,6 +205,39 @@ describe("the popups belong to the terminal they were opened from", () => {
     expect(cases.map((one, at) => `${one.name}: ${lines[at]}`)).toEqual(cases.map((one) => `${one.name}: ${one.found}`))
   }, 20000)
 
+  test.skipIf(process.platform !== "win32")("a program with several windows: the popup is of the one in front while its session says `here`", () => {
+    // Windows 11 and 12 are of one program (7), 13 of another; `looks` in a row at the window in front.
+    const cases: { name: string; said: string; front: number; looks: number; isConsole?: boolean; owner: number }[] = [
+      { name: "the session's other window in front", said: "here", front: 12, looks: 8, owner: 12 },
+      { name: "the word that they left is on its way", said: "here", front: 12, looks: 7, owner: 11 },
+      { name: "they are in another session's window", said: "away", front: 12, looks: 20, owner: 11 },
+      { name: "another program", said: "here", front: 13, looks: 20, owner: 11 },
+      { name: "none in front", said: "here", front: 0, looks: 20, owner: 11 },
+      { name: "the console told the window for sure", said: "here", front: 12, looks: 20, isConsole: true, owner: 11 },
+    ]
+    const said = Bun.spawnSync(
+      [
+        POWERSHELL,
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        `. '${join(engine, "owner.ps1")}'; Add-Type -AssemblyName System.Windows.Forms
+        function Get-FrontRoot { [IntPtr]$case.front }
+        function Get-WindowProgram($window) { switch ([int]$window) { 0 { 0 } 13 { 9 } default { 7 } } }
+        function Test-ConsoleWindow { [bool]$case.isConsole }
+        foreach ($case in (ConvertFrom-Json $env:CASES)) {
+          $terminalWindow = [IntPtr]11; $terminalId = 7; $popupWatch = New-PopupWatch
+          for ($look = 0; $look -lt $case.looks; $look++) { Update-TerminalWindow $case.said }
+          "$($case.name): $terminalWindow"
+        }
+        # As a popup is made there is one look: the window in front is the session's.
+        $case = @{ front = 12 }; $terminalWindow = [IntPtr]11; Update-TerminalWindow 'here' 1; "made: $terminalWindow"`,
+      ],
+      { env: { ...process.env, CASES: JSON.stringify(cases) } },
+    )
+    expect(said.stdout.toString().split(/\r?\n/).filter(Boolean)).toEqual([...cases.map((one) => `${one.name}: ${one.owner}`), "made: 12"])
+  }, 20000)
+
   test("a popup opened while the person is elsewhere takes nothing and starts out of sight, on both systems", async () => {
     for (const script of ["view_file.ps1", "view.ps1", "dialog.ps1"]) {
       const text = await Bun.file(join(engine, script)).text()
@@ -219,7 +252,7 @@ describe("the popups belong to the terminal they were opened from", () => {
       const start = (here: string, word: string, place = "terminal", came = "1") => {
         writeFileSync(join(folder, "here.txt"), here)
         const said = Bun.spawnSync(
-          [POWERSHELL, "-NoProfile", "-NonInteractive", "-Command", `. '${join(engine, "owner.ps1")}'; $terminalWindow = [IntPtr]1; function Get-PopupPlace { '${place}' }; "$(Get-PopupStart '${word}') $($popupWatch.Hidden)"; $popupWatch.Hidden = $true; Get-PopupStart '${word}'`],
+          [POWERSHELL, "-NoProfile", "-NonInteractive", "-Command", `. '${join(engine, "owner.ps1")}'; $terminalWindow = [IntPtr]1; $terminalId = 0; function Get-PopupPlace { '${place}' }; "$(Get-PopupStart '${word}') $($popupWatch.Hidden)"; $popupWatch.Hidden = $true; Get-PopupStart '${word}'`],
           { env: { ...process.env, SPEEDY_HERE: join(folder, "here.txt"), SPEEDY_CAME: came } },
         )
         return said.stdout.toString().split(/\r?\n/).filter(Boolean)
