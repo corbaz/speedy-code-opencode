@@ -318,7 +318,7 @@ function Move-ToArea($form, $was, $now) {
 #
 # Some terminals (herdr) tell a session that its tab was left, but not that their window was: the popup sees that by
 # itself (Get-PopupSaid), and tells its session (`OnPlace`, with whether the person is out of the terminal's window).
-function New-PopupWatch { @{ Hidden = $false; Count = 0; Arrived = $false; Place = ''; Front = ''; OnHide = $null; OnShow = $null; OnPlace = $null; IsOut = $null; OutCount = 0; Looks = 0; Clients = $null; OtherCount = 0; IsUnseen = $false; Timer = $null; Moved = @{} } }
+function New-PopupWatch { @{ Hidden = $false; Count = 0; Arrived = $false; Place = ''; Front = ''; OnHide = $null; OnShow = $null; OnPlace = $null; IsOut = $null; OutCount = 0; Looks = 0; Clients = $null; NextTable = 0; OtherCount = 0; IsUnseen = $false; Timer = $null; Moved = @{} } }
 $popupWatch = New-PopupWatch
 
 # Whether the popup can tell its terminal's window from the others. One closed since the popup was made is waited for
@@ -455,6 +455,7 @@ function Set-TerminalWindow([IntPtr]$window) {
   $script:terminalId = Get-WindowProgram $window
   $script:terminalLost = $false
   $script:terminalName = Get-TerminalName
+  $popupRoots.Clear()
   foreach ($one in @([System.Windows.Forms.Application]::OpenForms)) {
     $one.TopMost = $false
     if ($one.IsHandleCreated) { [void]$ownerNative::SetWindowLongPtrW($one.Handle, -8, $terminalWindow) }
@@ -477,16 +478,17 @@ function Update-TerminalWindow([string]$said, [int]$looks = 8) {
 
 # herdr's window open again: the popups are its own from now on. herdr shown where no window is found: they are as any
 # other's there. That one is a process of herdr's started since: the line of every process, slow to read, is read again
-# only then.
+# then, and else twice a minute.
 function Find-LostTerminal {
   $clients = @(Get-Process -Name 'hc', 'herdr-core' -ErrorAction SilentlyContinue | ForEach-Object { $_.Id } | Sort-Object) -join ' '
-  $isSame = $clients -eq $popupWatch.Clients
+  $isSame = $clients -eq $popupWatch.Clients -and $popupWatch.Looks -lt $popupWatch.NextTable
   if ($isSame -and -not (Get-Process -Name 'herdr-app', 'hc' -ErrorAction SilentlyContinue)) { return }
   $found = Find-HerdrWindow (Get-ProgramWindows)
   if ($found -ne [IntPtr]::Zero) { Set-TerminalWindow $found; return }
   if ($isSame) { return }
   $isAttached = Test-HerdrAttached (Get-ProcessTable)
   $popupWatch.Clients = $clients
+  $popupWatch.NextTable = $popupWatch.Looks + 300
   if (-not $isAttached) { return }
   $script:terminalWindow = [IntPtr]::Zero
   $script:terminalId = 0
@@ -499,6 +501,8 @@ function Update-PopupWatch {
   if ($terminalLost -and $popupWatch.Looks++ % 10 -eq 0) { Find-LostTerminal }
   $said = Read-PopupWord $env:SPEEDY_HERE
   Update-TerminalWindow $said
+  # Not known yet whose the window in front is: all stays as it was until then, less than a second.
+  if ($popupWatch.OtherCount) { return }
   $file = "$($env:SPEEDY_HERE).front"
   $place = Get-PopupPlace
   $front = Read-PopupFront
