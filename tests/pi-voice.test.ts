@@ -22,7 +22,12 @@ await mkdir(join(root, "engine"))
 await writeFile(
   join(root, "engine", "speak.py"),
   `const { mkdirSync, writeFileSync } = require("node:fs"); const { dirname } = require("node:path")
-const file = process.env.NARRATOR_SAVE_AS; mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, process.env.NARRATOR_TEXT)`,
+const file = process.env.NARRATOR_SAVE_AS; mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, process.env.NARRATOR_TEXT)
+// With no popup it sounds here, once its control file says so, until the test says it is over.
+if (process.env.NARRATOR_ONLY_MAKE !== "1") {
+  const { existsSync, readFileSync } = require("node:fs"); const end = Date.now() + 15000; console.log("voice prueba")
+  const look = () => (existsSync(file + ".over") && readFileSync(process.env.NARRATOR_CONTROL, "utf8") === "play") || Date.now() > end || setTimeout(look, 20); look()
+}`,
 )
 
 // The model that translates or sums up, in place of polish.py: it answers once `sums` is there, and leaves `summed` as it ends.
@@ -42,7 +47,7 @@ const exists = (path: string) => access(path).then(() => true, () => false)
 const settle = () => new Promise((resolve) => setTimeout(resolve, 60))
 
 /** The voice of a session in `folder`, its popup played by the test: `played` is each audio it opened with. */
-function session(folder: string) {
+function session(folder: string, hasPopup = true) {
   const played: string[] = []
   /** Whether the person is elsewhere, and whether the audio opened last was told to wait for them, paused. */
   const person = { isAway: false, waits: false }
@@ -74,7 +79,7 @@ function session(folder: string) {
       resume: async () => say("playing"),
       stop: async () => void (popup.state !== "idle" && say("idle")),
     },
-    hasPopup: async () => true,
+    hasPopup: async () => hasPopup,
     play: async (path: string, options: { coming?: { isLate: boolean } } = {}) => {
       played.push(path)
       person.waits = options.coming?.isLate === true
@@ -176,6 +181,39 @@ describe("the narrator of a session in Pi", () => {
     await until(() => played.length > 3)
     expect([played.map(first), person.waits]).toEqual([["Vieja", "Primera", "Vieja", "Segunda"], true])
     await voice.stop()
+  })
+
+  test("with no popup, an answer that ends with the person here takes the place of a late one that waits, paused", async () => {
+    const folder = join(root, "sin-popup")
+    const { voice, answer, person, rows } = session(folder, false)
+    const audios = join(DATA_ROOT, "audio", projectKey(folder))
+    const made = async () => (await readdir(audios).catch(() => [])).filter((name) => !name.endsWith(".over")).sort().map(first)
+    const say = (state: SpeechState) => until(() => voice.state() === state)
+    try {
+      person.isAway = true
+      answer("Primera respuesta que se lee en voz alta por la voz.")
+      answer("Segunda respuesta que se lee cuando la de antes termina.")
+      await say("paused")
+      expect([voice.state(), await made()]).toEqual(["paused", ["Primera"]])
+      person.isAway = false
+      answer("Tercera respuesta que se lee la última de las tres.")
+      await until(async () => (await made()).length > 1)
+      await say("playing")
+      expect([voice.state(), await made()]).toEqual(["playing", ["Primera", "Tercera"]])
+      // Over, the late one after it is there, paused as it was; played and over, nothing is left.
+      const over = async (name: string) => writeFile(join(audios, `${(await readdir(audios)).find((one) => one.startsWith(name))}.over`), "")
+      await over("Tercera")
+      await until(async () => (await made()).length > 2)
+      await say("paused")
+      expect([voice.state(), await made()]).toEqual(["paused", ["Primera", "Segunda", "Tercera"]])
+      await over("Segunda")
+      await voice.togglePlay()
+      await say("idle")
+      expect(voice.state()).toBe("idle")
+    } finally {
+      await voice.stop()
+      await rm(audios, { recursive: true, force: true })
+    }
   })
 
   test("the narrator switched off, and the session's end, forget the answers waiting", async () => {

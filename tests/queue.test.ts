@@ -118,6 +118,39 @@ describe("the answers that wait for the voice", () => {
     expect(at.read).toEqual(["uno en pausa", "tres", "cuatro", "dos en pausa"])
   })
 
+  test("where a reading lasts as long as its sound, a late one there, paused, holds the others no more", async () => {
+    const read: string[] = []
+    let [state, over] = ["idle", () => {}]
+    const queue = new AnswerQueue<ReturnType<typeof said>>({
+      isFree: (takesPlace) => state === "idle" || (state === "paused" && takesPlace),
+      read: async ({ text, isLate }, isThere) => {
+        over()
+        read.push(isLate ? `${text} en pausa` : text)
+        state = isLate ? "paused" : "playing"
+        if (isLate) isThere()
+        await new Promise<void>((resolve) => void (over = resolve))
+      },
+      onError: (message) => read.push(message),
+    })
+    queue.add(said("uno", true))
+    queue.add(said("dos", true))
+    await settle()
+    expect(read).toEqual(["uno en pausa"])
+    queue.add(said("tres"))
+    await settle()
+    expect(read).toEqual(["uno en pausa", "tres"])
+    // A press under way still holds them, and one that sounds lasts until its end.
+    queue.add(said("cuatro"))
+    await queue.hold(async () => {
+      state = "idle"
+      over()
+      await settle()
+      expect(read).toEqual(["uno en pausa", "tres"])
+    })
+    await settle()
+    expect(read).toEqual(["uno en pausa", "tres", "cuatro"])
+  })
+
   test("something else the person plays in place of the late one is no press on it: the ones after are still late, and none takes its place", async () => {
     const { at, queue, end } = voice()
     queue.add(said("uno", true))

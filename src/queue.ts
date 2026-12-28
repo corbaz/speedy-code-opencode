@@ -16,7 +16,8 @@ export interface AnswerQueueOptions<Answer extends ComingAnswer> {
    * is not with `takesPlace`: a late answer nobody played yet leaves its place to one that is not late.
    */
   readonly isFree: (takesPlace: boolean) => boolean
-  readonly read: (answer: Answer) => Promise<unknown>
+  /** `isThere`: called once a late answer is about to be there, paused, when its reading lasts as long as its sound. */
+  readonly read: (answer: Answer, isThere: () => void) => Promise<unknown>
   readonly onError: (message: string) => void
 }
 
@@ -56,13 +57,22 @@ export class AnswerQueue<Answer extends ComingAnswer> {
     this.#current = undefined
   }
 
-  /** Runs what ends a sound or puts another in its place: the answers waiting are looked at once it is done. */
-  async hold<Result>(work: () => Promise<Result>): Promise<Result> {
+  /**
+   * Runs what ends a sound or puts another in its place: the answers waiting are looked at once it is done, or, from
+   * its call to `isThere` on, as the voice changes. `held`: that of the hold this work is already under.
+   */
+  async hold<Result>(work: (isThere: () => void) => Promise<Result>, held?: () => void): Promise<Result> {
+    if (held) return work(held)
+    let isHeld = true
+    const release = () => {
+      if (isHeld) this.#held -= 1
+      isHeld = false
+    }
     this.#held += 1
     try {
-      return await work()
+      return await work(release)
     } finally {
-      this.#held -= 1
+      release()
       this.next()
     }
   }
@@ -73,6 +83,6 @@ export class AnswerQueue<Answer extends ComingAnswer> {
     if (this.#held > 0 || !answer || !this.#options.isFree(this.#current?.isLate === true && !answer.isLate)) return
     this.#waiting.shift()
     this.#current = answer
-    this.hold(() => this.#options.read(answer)).catch((error) => this.#options.onError(error instanceof Error ? error.message : String(error)))
+    this.hold((isThere) => this.#options.read(answer, isThere)).catch((error) => this.#options.onError(error instanceof Error ? error.message : String(error)))
   }
 }

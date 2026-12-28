@@ -80,7 +80,7 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
   /** The answers that ended while another audio was made or sounded: read one after another. */
   const answers = new AnswerQueue<ComingAnswer & { readonly text: string }>({
     isFree: (takesPlace) => !viewers.isSoundOpen && (state === "idle" || (state === "paused" && (viewers.popup.hasEnded || takesPlace))),
-    read: (answer) => narrate(answer.text, true, "answer", undefined, answer),
+    read: (answer, isThere) => narrate(answer.text, true, "answer", undefined, answer, isThere),
     onError: failed,
   })
   popupState.set(onSpeech)
@@ -178,9 +178,9 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
    * Reads `answer` aloud with the voice of the language narrated in: as it is, or translated or told short by a
    * model when it is in another language or long. `inPopup`: where there is the viewer's popup the narration is
    * made first, whole, and then played there, with its bar to seek and its speeds. `coming`: it is an answer
-   * read by itself, not one the person asked for.
+   * read by itself, not one the person asked for, under the queue's own hold (`held`).
    */
-  const narrate = (answer: string, inPopup = false, mode: NarrationMode = "answer", view?: CommitView, coming?: ComingAnswer): Promise<void> => answers.hold(async () => {
+  const narrate = (answer: string, inPopup = false, mode: NarrationMode = "answer", view?: CommitView, coming?: ComingAnswer, held?: () => void): Promise<void> => answers.hold(async (isThere) => {
     if (!coming) answers.taken()
     // A row's narration in the history is the one marked playing in the popup, as anywhere else. Taken as the
     // narration is asked for, before anything is waited for: it is this narration's, not the next one's.
@@ -222,10 +222,16 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
       .then(() => appendFile(join(DATA_ROOT, "narrations.log"), `${new Date().toISOString()} voice=${voice} active=${picks.active} chars=${text.length}\n`))
       .catch(() => {})
     await stopClips(view?.waiting)
-    const isOnlyMade = await narration.narrate({ text, voice, isOnlyMade: wantsPopup, startsPaused: () => !wantsPopup && markLate(coming) })
+    const startsPaused = (): boolean => {
+      const waits = !wantsPopup && markLate(coming)
+      // Said by the voice itself it lasts until it is played and over: paused, it holds the answers after it no more.
+      if (waits) isThere()
+      return waits
+    }
+    const isOnlyMade = await narration.narrate({ text, voice, isOnlyMade: wantsPopup, startsPaused })
     // Made: it plays in the popup at once, unless another narration was asked meanwhile.
     if (isOnlyMade && mine === narrating) await playInViewer(kept.file, shownFrom(kept.file), view, coming)
-  })
+  }, held)
 
   // ---- The answer
 

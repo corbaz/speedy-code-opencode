@@ -498,7 +498,7 @@ export default Plugin.define({
     /** The answers that ended while another audio was made or sounded, each with where its audio goes: read one after another. */
     const answers = new AnswerQueue<ComingAnswer & { readonly text: string; readonly folder: string }>({
       isFree: (takesPlace) => !openedSound && (speech.state === "idle" || (speech.state === "paused" && (popup.hasEnded || takesPlace))),
-      read: (answer) => narrate(answer.text, true, "answer", undefined, answer.folder, answer),
+      read: (answer, isThere) => narrate(answer.text, true, "answer", undefined, answer.folder, answer, isThere),
       onError: (message) => toast(message, "error"),
     })
 
@@ -532,9 +532,9 @@ export default Plugin.define({
      * language or long, as the original does. `inPopup`, for an answer: where there is the viewer's popup
      * the narration is made first, whole, and then played in the popup, with its bar to seek and its speeds.
      * `folder`: where its audio is kept, the project's of the session on screen when none is given. `coming`: it
-     * is an answer read by itself, not one the person asked for.
+     * is an answer read by itself, not one the person asked for, under the queue's own hold (`held`).
      */
-    const narrate = (answer: string, inPopup = false, mode: NarrationMode = "answer", view?: CommitView, folder = audioDir(), coming?: ComingAnswer): Promise<void> => answers.hold(async () => {
+    const narrate = (answer: string, inPopup = false, mode: NarrationMode = "answer", view?: CommitView, folder = audioDir(), coming?: ComingAnswer, held?: () => void): Promise<void> => answers.hold(async (isThere) => {
       if (!coming) answers.taken()
       // A commit is read in the language ⚙ → Commits says, with the voice the narrator would have in it.
       const reading = mode === "commit" ? commitReading(settings) : undefined
@@ -577,10 +577,16 @@ export default Plugin.define({
       ).catch(() => {})
       await stopClips(view?.waiting)
       keptIn = folder
-      const isOnlyMade = await narration.narrate({ text, voice, isOnlyMade: wantsPopup, startsPaused: () => !wantsPopup && markLate(coming) })
+      const startsPaused = () => {
+        const waits = !wantsPopup && markLate(coming)
+        // Said by the voice itself it lasts until it is played and over: paused, it holds the answers after it no more.
+        if (waits) isThere()
+        return waits
+      }
+      const isOnlyMade = await narration.narrate({ text, voice, isOnlyMade: wantsPopup, startsPaused })
       // Made: it plays in the popup at once, unless another narration was asked meanwhile.
       if (isOnlyMade && mine === narrating) await playInViewer(kept.file, shownFrom(kept.file), view, coming)
-    })
+    }, held)
 
     /** The prompt's text field, when it has the focus. */
     const editor = (): EditorShape | undefined => {
