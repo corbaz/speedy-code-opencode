@@ -41,6 +41,28 @@ function Find-TerminalWindow([int]$id, $processes, $windows, [scriptblock]$conso
   [IntPtr]::Zero
 }
 
+# Whether herdr is shown on this computer in a terminal no window is found of (`hc attach` in a multiplexer): its own
+# program, started by one that is still there and is not herdr's. Its server is none, nor is an `hc` run in one of its
+# terminals, nor another computer's herdr, over ssh.
+function Test-HerdrAttached($processes) {
+  foreach ($one in @($processes.Values)) {
+    if ($one.Name -notin @('hc.exe', 'herdr-core.exe')) { continue }
+    $isClient = $false
+    $child = $one
+    for ($step = 0; $step -lt 16; $step++) {
+      $parent = $processes[[int]$child.ParentProcessId]
+      if (-not $parent -or $parent.CreationDate -gt $child.CreationDate) { break }
+      $isClient = $parent.Name -notin @('hc.exe', 'herdr-core.exe', 'herdr-app.exe') -and $parent.Name -notlike 'sshd*'
+      if (-not $isClient) { break }
+      $child = $parent
+    }
+    if ($isClient) { return $true }
+  }
+  $false
+}
+
+# A session of herdr's whose window is closed: it is looked for until it is back (Find-LostTerminal).
+$terminalLost = $false
 try {
   $ownerAssembly = [AppDomain]::CurrentDomain.DefineDynamicAssembly((New-Object System.Reflection.AssemblyName('SpeedyOwnerNative')), [System.Reflection.Emit.AssemblyBuilderAccess]::Run)
   $ownerModule = $ownerAssembly.DefineDynamicModule('SpeedyOwnerNative')
@@ -59,6 +81,8 @@ try {
     @('GetClassNameW', 'user32.dll', [int], [Type[]]@([IntPtr], [System.Text.StringBuilder], [int])),
     @('ShowWindow', 'user32.dll', [bool], [Type[]]@([IntPtr], [int])),
     @('IsIconic', 'user32.dll', [bool], [Type[]]@([IntPtr])),
+    @('IsWindow', 'user32.dll', [bool], [Type[]]@([IntPtr])),
+    @('GetWindowLongPtrW', 'user32.dll', [IntPtr], [Type[]]@([IntPtr], [int])),
     @('GetTopWindow', 'user32.dll', [IntPtr], [Type[]]@([IntPtr])),
     @('GetWindow', 'user32.dll', [IntPtr], [Type[]]@([IntPtr], [int])),
     @('GetWindowRect', 'user32.dll', [bool], [Type[]]@([IntPtr], [int[]])),
@@ -84,8 +108,13 @@ try {
     if ($root -ne [IntPtr]::Zero -and $ownerNative::IsWindowVisible($root)) { return $root }
     [IntPtr]::Zero
   }
+  function Get-ProcessTable {
+    $all = @{}
+    foreach ($one in Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, Name, CreationDate) { $all[[int]$one.ProcessId] = $one }
+    $all
+  }
   # Each program's window, by its process: the first of its own from the front back that is shown (a minimized one
-  # is), has a size and belongs to no other window.
+  # is), has a size, belongs to no other window and is no tool's (WS_EX_TOOLWINDOW).
   function Get-ProgramWindows {
     $found = @{}
     $id = [uint32]0
@@ -93,7 +122,7 @@ try {
     $one = $ownerNative::GetTopWindow([IntPtr]::Zero)
     for ($count = 0; $count -lt 5000 -and $one -ne [IntPtr]::Zero; $count++) {
       if ($ownerNative::IsWindowVisible($one) -and $ownerNative::GetWindow($one, 4) -eq [IntPtr]::Zero -and
-          $ownerNative::GetWindowRect($one, $edges) -and $edges[2] -gt $edges[0] -and $edges[3] -gt $edges[1]) {
+          ($ownerNative::GetWindowLongPtrW($one, -20).ToInt64() -band 0x80) -eq 0 -and $ownerNative::GetWindowRect($one, $edges) -and $edges[2] -gt $edges[0] -and $edges[3] -gt $edges[1]) {
         [void]$ownerNative::GetWindowThreadProcessId($one, [ref]$id)
         if (-not $found.ContainsKey([int]$id)) { $found[[int]$id] = $one }
       }
@@ -115,17 +144,17 @@ try {
   $shown = Get-ConsoleTerminal -1
   if ($null -ne $shown) { $terminalWindow = $shown }
   if ($terminalWindow -eq [IntPtr]::Zero) {
-    $processes = @{}
-    foreach ($one in Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, Name, CreationDate) { $processes[[int]$one.ProcessId] = $one }
+    $processes = Get-ProcessTable
     $windows = Get-ProgramWindows
     $terminalWindow = Find-TerminalWindow ([int]$processes[$PID].ParentProcessId) $processes $windows { param($id) Get-ConsoleTerminal $id }
-    if ($terminalWindow -eq [IntPtr]::Zero -and $env:HC_TERMINAL_ID) { $terminalWindow = Find-HerdrWindow $windows }
+    if ($terminalWindow -eq [IntPtr]::Zero -and $env:HC_TERMINAL_ID) {
+      $terminalWindow = Find-HerdrWindow $windows
+      $terminalLost = $terminalWindow -eq [IntPtr]::Zero -and -not (Test-HerdrAttached $processes)
+    }
   }
 } catch {
   $terminalWindow = [IntPtr]::Zero
 }
-# A session of herdr's whose window is closed: it is looked for until it is back (Find-LostTerminal).
-$terminalLost = $terminalWindow -eq [IntPtr]::Zero -and [bool]$env:HC_TERMINAL_ID
 
 # The program a window is of, by its process.
 function Get-WindowProgram([IntPtr]$window) {
@@ -160,6 +189,14 @@ function Get-TerminalName {
   } catch { '' }
 }
 $terminalName = Get-TerminalName
+
+# Whether the window is a terminal's own, not that of an editor with a terminal in it.
+function Test-TerminalProgram {
+  if (Test-ConsoleWindow $terminalWindow) { return $true }
+  $program = try { (Get-Process -Id $terminalId -ErrorAction Stop).ProcessName } catch { '' }
+  $program -in $terminalPrograms
+}
+$terminalIsOne = $terminalWindow -ne [IntPtr]::Zero -and (Test-TerminalProgram)
 
 # A popup's signature, at the right of its bottom line: the program it belongs to (Claude Code, OpenCode:
 # $env:SPEEDY_APP), the session's folder with its git branch after the branch mark, as the footer has them
@@ -267,13 +304,8 @@ function Get-PopupArea {
   $script:popupArea
 }
 
-# A popup no one saw yet, on its way to be: on its terminal's screen, which can be another one since it was made, at
-# the same place of it.
-function Move-ToTerminal($form) {
-  $was = $popupArea
-  if ($terminalWindow -eq [IntPtr]::Zero -or -not $was) { return }
-  $now = Get-PopupArea
-  if ($now -eq $was) { return }
+# A popup from one screen's area to another's, at the same place of it.
+function Move-ToArea($form, $was, $now) {
   $along = { param([int]$at, [int]$start, [int]$room, [int]$newStart, [int]$newRoom) $newStart + [int][Math]::Max(0, ($at - $start) * $newRoom / [Math]::Max(1, $room)) }
   $form.Location = New-Object System.Drawing.Point(
     (& $along $form.Left $was.Left ($was.Width - $form.Width) $now.Left ($now.Width - $form.Width)),
@@ -297,8 +329,8 @@ function Move-ToTerminal($form) {
 function New-PopupWatch { @{ Hidden = $false; Count = 0; Arrived = $false; Place = ''; Front = ''; OnHide = $null; OnShow = $null; OnPlace = $null; IsOut = $null; OutCount = 0; Looks = 0; OtherCount = 0; IsUnseen = $false; Timer = $null; Moved = @{} } }
 $popupWatch = New-PopupWatch
 
-# Whether the popup can tell its terminal's window from the others: one that came by itself, whose terminal's window
-# is closed, waits for it.
+# Whether the popup can tell its terminal's window from the others. One closed since the popup was made is waited for
+# (its number is kept); one closed before, by what came by itself.
 function Test-TerminalKnown { $terminalWindow -ne [IntPtr]::Zero -or ($terminalLost -and [bool]$env:SPEEDY_CAME) }
 
 # What counts as said by the session: `away` too when its terminal's window is not the one in front.
@@ -348,8 +380,9 @@ function Test-PopupAway {
   if (-not $env:SPEEDY_HERE -or (Read-PopupFront)) { return $false }
   # From one window to another there is none in front for a moment.
   for ($try = 0; $try -lt 5 -and $ownerNative -and (Get-FrontWindow) -eq [IntPtr]::Zero; $try++) { Start-Sleep -Milliseconds 20 }
-  $place = try { Update-TerminalWindow (Read-PopupWord $env:SPEEDY_HERE) 1; Get-PopupPlace } catch { '' }
-  if ((Get-PopupSaid (Read-PopupWord $env:SPEEDY_HERE) $place (Test-TerminalKnown)) -ne 'away') { return $false }
+  $said = Read-PopupWord $env:SPEEDY_HERE
+  $place = try { Update-TerminalWindow $said 1; Get-PopupPlace $said } catch { '' }
+  if ((Get-PopupSaid $said $place (Test-TerminalKnown)) -ne 'away') { return $false }
   [bool]$env:SPEEDY_CAME -or $place -in @('terminal', 'other', 'gone')
 }
 
@@ -379,7 +412,9 @@ function Get-FrontWindow { $ownerNative::GetForegroundWindow() }
 # The window in front, or the one that owns it, all the way up.
 function Get-FrontRoot { $ownerNative::GetAncestor((Get-FrontWindow), 3) }
 $popupRoots = @{}
-function Get-PopupPlace {
+# Whose window is in front (Step-PopupWatch). An editor with a terminal in it tells that the terminal was left for a
+# file of it too: that is no other terminal, so its window counts then as any other program's.
+function Get-PopupPlace([string]$said) {
   if ((Test-TerminalKnown) -and ($terminalLost -or -not (Test-TerminalShown))) { return 'gone' }
   $front = Get-FrontWindow
   if ($front -eq [IntPtr]::Zero) { return '' }
@@ -387,8 +422,8 @@ function Get-PopupPlace {
   [void]$ownerNative::GetWindowThreadProcessId($front, [ref]$id)
   if ([int]$id -eq $PID) { return 'own' }
   # Another popup is its terminal's window's, as this one is.
-  $root = $ownerNative::GetAncestor($front, 3)
-  if ($terminalWindow -ne [IntPtr]::Zero -and $root -eq $terminalWindow) { return 'terminal' }
+  $root = Get-FrontRoot
+  if ($terminalWindow -ne [IntPtr]::Zero -and $root -eq $terminalWindow) { return $(if ($said -eq 'away' -and -not $terminalIsOne) { '' } else { 'terminal' }) }
   if (-not $popupRoots.ContainsKey($root)) {
     $program = try { (Get-Process -Id (Get-WindowProgram $root) -ErrorAction Stop).ProcessName } catch { '' }
     $popupRoots[$root] = if ((Test-ConsoleWindow $root) -or $program -in $terminalPrograms) { 'other' } else { '' }
@@ -408,10 +443,14 @@ function Hide-Popups {
   }
 }
 function Show-Popups {
+  # The ones no one saw yet come up on their terminal's screen, which can be another one since they were made.
+  $was = $popupArea
+  $now = if ($popupWatch.IsUnseen -and $was -and $terminalWindow -ne [IntPtr]::Zero) { Get-PopupArea } else { $was }
   foreach ($one in @($popupWatch.Moved.Keys)) {
     if ($one.IsDisposed) { continue }
-    if ($popupWatch.IsUnseen) { Move-ToTerminal $one }
-    if ($one.Modal) { $one.Location = $popupWatch.Moved[$one] } else { [void]$ownerNative::ShowWindow($one.Handle, 8) }
+    if ($one.Modal) { $one.Location = $popupWatch.Moved[$one] }
+    if ($now -ne $was) { Move-ToArea $one $was $now }
+    if (-not $one.Modal) { [void]$ownerNative::ShowWindow($one.Handle, 8) }
   }
   $popupWatch.Moved = @{}
   $popupWatch.IsUnseen = $false
@@ -422,6 +461,7 @@ function Set-TerminalWindow([IntPtr]$window) {
   $script:terminalWindow = $window
   $script:terminalId = Get-WindowProgram $window
   $script:terminalLost = $false
+  $script:terminalIsOne = Test-TerminalProgram
   $script:terminalName = Get-TerminalName
   foreach ($one in @([System.Windows.Forms.Application]::OpenForms)) {
     $one.TopMost = $false
@@ -443,18 +483,26 @@ function Update-TerminalWindow([string]$said, [int]$looks = 8) {
   if ($popupWatch.OtherCount -ge $looks) { Set-TerminalWindow $front; $popupWatch.OtherCount = 0 }
 }
 
-# herdr's window open again: the popups are its own from now on.
+# herdr's window open again: the popups are its own from now on. herdr shown where no window is found: they are as any
+# other's there.
 function Find-LostTerminal {
   if (-not (Get-Process -Name 'herdr-app', 'hc' -ErrorAction SilentlyContinue)) { return }
   $found = Find-HerdrWindow (Get-ProgramWindows)
-  if ($found -ne [IntPtr]::Zero) { Set-TerminalWindow $found }
+  if ($found -ne [IntPtr]::Zero) { Set-TerminalWindow $found; return }
+  if (-not (Get-Process -Name 'hc' -ErrorAction SilentlyContinue) -or -not (Test-HerdrAttached (Get-ProcessTable))) { return }
+  $script:terminalWindow = [IntPtr]::Zero
+  $script:terminalId = 0
+  $script:terminalLost = $false
+  foreach ($one in @([System.Windows.Forms.Application]::OpenForms)) { $one.TopMost = $true }
 }
 
 function Update-PopupWatch {
+  if ($env:HC_TERMINAL_ID -and $terminalWindow -ne [IntPtr]::Zero -and -not $ownerNative::IsWindow($terminalWindow)) { $script:terminalLost = $true }
   if ($terminalLost -and $popupWatch.Looks++ % 10 -eq 0) { Find-LostTerminal }
-  Update-TerminalWindow (Read-PopupWord $env:SPEEDY_HERE)
+  $said = Read-PopupWord $env:SPEEDY_HERE
+  Update-TerminalWindow $said
   $file = "$($env:SPEEDY_HERE).front"
-  $place = Get-PopupPlace
+  $place = Get-PopupPlace $said
   $front = Read-PopupFront
   if ($place -eq 'own' -and $front -ne "$PID") { [IO.File]::WriteAllText($file, "$PID"); $front = "$PID" }
   elseif ($place -ne 'own' -and $front -eq "$PID") { [IO.File]::WriteAllText($file, ''); $front = '' }
@@ -467,7 +515,7 @@ function Update-PopupWatch {
     $popupWatch.IsOut = $isOut
     if ($popupWatch.OnPlace) { & $popupWatch.OnPlace $isOut }
   }
-  Step-PopupWatch $popupWatch (Get-PopupSaid (Read-PopupWord $env:SPEEDY_HERE) $place $isKnown) $front $place
+  Step-PopupWatch $popupWatch (Get-PopupSaid $said $place $isKnown) $front $place
   if ($popupWatch.Hidden) {
     # At every look: a terminal minimized and back brings its popups with it.
     Hide-Popups

@@ -238,6 +238,68 @@ describe("the popups belong to the terminal they were opened from", () => {
     expect(said.stdout.toString().split(/\r?\n/).filter(Boolean)).toEqual([...cases.map((one) => `${one.name}: ${one.owner}`), "made: 12"])
   }, 20000)
 
+  test.skipIf(process.platform !== "win32")("herdr attached where no window is found is told from its server, and from an `hc` run in one of its terminals", () => {
+    type Process = [id: number, parent: number, program: string, born: number]
+    const server: Process[] = [
+      // Started by an `hc` that ended: its number is another program's by now.
+      [100, 50, "herdr-core.exe", 3],
+      [50, 1, "chrome.exe", 9],
+      [101, 100, "herdr-core.exe", 4],
+      [102, 101, "pwsh.exe", 5],
+      [103, 102, "hc.exe", 6],
+    ]
+    const app: Process[] = [[60, 1, "herdr-app.exe", 2], [61, 60, "herdr-core.exe", 3]]
+    const attached: Process[] = [[70, 1, "wezterm-mux-server.exe", 2], [71, 70, "pwsh.exe", 3], [72, 71, "hc.exe", 4]]
+    // The herdr of another computer, over ssh: no one sees it on this one's screen.
+    const remote: Process[] = [[80, 1, "sshd.exe", 2], [81, 80, "cmd.exe", 3], [82, 81, "herdr-core.exe", 4]]
+    const cases = [server, [...server, ...app], [...server, ...attached], [...server, ...remote]]
+    const said = Bun.spawnSync(
+      [
+        POWERSHELL,
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        `. '${join(engine, "owner.ps1")}'; foreach ($case in (ConvertFrom-Json $env:CASES)) {
+          $processes = @{ 1 = [pscustomobject]@{ ProcessId = 1; ParentProcessId = 0; Name = 'explorer.exe'; CreationDate = [datetime]::new(2026, 1, 1) } }
+          foreach ($one in $case) { $processes[[int]$one[0]] = [pscustomobject]@{ ProcessId = $one[0]; ParentProcessId = $one[1]; Name = $one[2]; CreationDate = [datetime]::new(2026, 1, $one[3]) } }
+          [string](Test-HerdrAttached $processes)
+        }`,
+      ],
+      { env: { ...process.env, CASES: JSON.stringify(cases) } },
+    )
+    expect(said.stdout.toString().split(/\r?\n/).filter(Boolean)).toEqual(["False", "False", "True", "False"])
+  }, 20000)
+
+  test.skipIf(process.platform !== "win32")("the popups no one saw yet come up on their terminal's screen, every one of them, each in its place", () => {
+    const said = Bun.spawnSync([
+      POWERSHELL,
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      `. '${join(engine, "owner.ps1")}'; Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+      $terminalWindow = [IntPtr]11; $popupArea = New-Object System.Drawing.Rectangle(0, 0, 1000, 800); $popupWatch.IsUnseen = $true
+      function Get-PopupArea { $script:popupArea = New-Object System.Drawing.Rectangle(2000, 0, 500, 400); $script:popupArea }
+      $forms = foreach ($at in 100, 400) { [pscustomobject]@{ Left = $at; Top = 100; Width = 200; Height = 100; Modal = $true; IsDisposed = $false; Location = $null } }
+      foreach ($form in $forms) { $popupWatch.Moved[$form] = New-Object System.Drawing.Point($form.Left, $form.Top) }
+      Show-Popups; foreach ($form in $forms) { "$($form.Location.X),$($form.Location.Y)" }`,
+    ])
+    expect(said.stdout.toString().split(/\r?\n/).filter(Boolean)).toEqual(["2038,43", "2150,43"])
+  }, 20000)
+
+  test.skipIf(process.platform !== "win32")("in an editor's window (VS Code) the terminal left for a file is no other terminal; in a terminal's own it is another tab", () => {
+    const said = Bun.spawnSync([
+      POWERSHELL,
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      `. '${join(engine, "owner.ps1")}'
+      function Test-TerminalShown { $true }; function Get-FrontWindow { [IntPtr]11 }; function Get-FrontRoot { [IntPtr]11 }; function Get-WindowProgram { 7 }
+      $terminalWindow = [IntPtr]11; $terminalId = 7; $terminalLost = $false
+      foreach ($isTerminal in $true, $false) { $terminalIsOne = $isTerminal; "$isTerminal [$(Get-PopupPlace 'here')] [$(Get-PopupPlace 'away')]" }`,
+    ])
+    expect(said.stdout.toString().split(/\r?\n/).filter(Boolean)).toEqual(["True [terminal] [terminal]", "False [terminal] []"])
+  }, 20000)
+
   test("a popup opened while the person is elsewhere takes nothing and starts out of sight, on both systems", async () => {
     for (const script of ["view_file.ps1", "view.ps1", "dialog.ps1"]) {
       const text = await Bun.file(join(engine, script)).text()
@@ -341,9 +403,10 @@ module('PyObjCTools', AppHelper=types.SimpleNamespace(callAfter=lambda work, *al
 module('webview'); module('webview.platforms')
 module('webview.platforms.cocoa', BrowserView=types.SimpleNamespace(instances={'u': types.SimpleNamespace(window=window)}))
 import popup
-popup.terminal_app = lambda: types.SimpleNamespace(processIdentifier=lambda: 111)
+herdr = types.SimpleNamespace(processIdentifier=lambda: 111, isTerminated=lambda: False)
+popup.terminal_app = lambda: herdr
 popup.screen_windows = lambda: []
-popup.popups_wanted = lambda *all: True
+popup.popups_wanted = lambda *all: popup.front_place() in ('own', 'terminal')
 popup.front_place = lambda *all: 'terminal'
 told = []
 popup.on_away.append(told.append)
@@ -360,6 +423,17 @@ if back == 'minimized':
     popup.front_place = lambda *all: 'gone'; time.sleep(0.5); print(window.visible, told, out)
     popup.front_place = lambda *all: ''; time.sleep(0.5); print(window.visible, told, out)
     popup.front_place = lambda *all: 'terminal'; time.sleep(0.5); print(window.visible, told, out)
+if back == 'other':
+    # Another terminal in front: its sound waits; under a browser it goes on, out of sight.
+    popup.front_place = lambda *all: 'other'; said('away'); time.sleep(0.5); print(window.visible, told)
+    popup.front_place = lambda *all: 'terminal'; said('here'); time.sleep(0.5); print(window.visible, told)
+    popup.front_place = lambda *all: ''; said('away'); time.sleep(0.5); print(window.visible, told)
+if back == 'closed':
+    # herdr's app closed with the popup up, and open again: another process of it.
+    os.environ['HC_TERMINAL_ID'] = 't1'; opened = []
+    popup.herdr_app = lambda: opened[0] if opened else None
+    herdr.isTerminated = lambda: True; time.sleep(0.5); print(window.visible, told, out)
+    opened.append(types.SimpleNamespace(processIdentifier=lambda: 222, isTerminated=lambda: False)); time.sleep(1.5); print(window.visible, told, out)
 `
   test("a macOS popup made while the person was elsewhere is seen as they are back, before its first look too", () => {
     const folder = mkdtempSync(join(tmpdir(), "speedy-veil-"))
@@ -372,6 +446,8 @@ if back == 'minimized':
       expect(run("after")).toEqual(["", "1 False [True]", "1 True [True, False]"])
       // Its terminal minimized, it is gone and its sound waits, whatever is in front meanwhile; back, it goes on.
       expect(run("minimized")).toEqual(["", "1 True [False]", "False [False, True] [False, True]", "False [False, True] [False, True]", "True [False, True, False] [False, True, False]"])
+      expect(run("other")).toEqual(["", "1 True [False]", "False [False, True]", "True [False, True, False]", "False [False, True, False]"])
+      expect(run("closed")).toEqual(["", "1 True [False]", "False [False, True] [False, True]", "True [False, True, False] [False, True, False]"])
     } finally {
       rmSync(folder, { recursive: true, force: true })
     }
@@ -405,6 +481,34 @@ print(popup.along(100, 0, 1000, 2000, 500), popup.along(-50, 0, 1000, 2000, 500)
       "True True ['gone']",
       "2050.0 2000 1005.0",
     ])
+  })
+
+  test("on macOS herdr attached in another terminal is that terminal's; attached where no window is found, the popup is as before", () => {
+    const ps = [
+      "    1     0 /sbin/launchd",
+      // The server and what it holds: no one is attached by them, nor by an `hc` run in one of its terminals.
+      "  100     1 /Users/me/.local/bin/herdr-core",
+      "  101   100 /Users/me/.local/share/herdr-core/active/Herdr Core.app/Contents/MacOS/herdr-core",
+      "  102   101 -zsh",
+      "  103   102 /Users/me/.local/bin/hc",
+    ]
+    const attached = ["  200     1 /Applications/Ghostty.app/Contents/MacOS/ghostty", "  201   200 -zsh", "  202   201 /Users/me/.local/bin/hc"]
+    // The herdr of another computer, over ssh: no one sees it on this one's screen.
+    const remote = ["  300     1 /usr/sbin/sshd", "  301   300 /usr/libexec/sshd-session", "  302   301 -zsh", "  303   302 /Users/me/.local/bin/herdr-core"]
+    const script = `
+import json, os, sys, types
+sys.path.insert(0, sys.argv[1]); import popup
+class Nowhere:
+    @staticmethod
+    def runningApplicationsWithBundleIdentifier_(name): return []
+sys.modules['AppKit'] = types.SimpleNamespace(NSRunningApplication=Nowhere)
+os.environ.update(HC_TERMINAL_ID='t6', SPEEDY_CAME='1')
+for lines, found in json.loads(sys.argv[2]):
+    popup.subprocess.run = lambda *all, **more: types.SimpleNamespace(stdout='\\n'.join(lines) + '\\n')
+    popup.terminal_app = lambda start=None: 'the app of %d' % start if found else None
+    print(popup.herdr_clients(), popup.herdr_app(), popup.is_lost(popup.herdr_app()))`
+    const said = Bun.spawnSync([python ?? "python", "-c", script, engine, JSON.stringify([[ps, true], [[...ps, ...attached], true], [[...ps, ...attached], false], [[...ps, ...remote], false]])])
+    expect([said.stderr.toString(), ...said.stdout.toString().split(/\r?\n/).filter(Boolean)]).toEqual(["", "[] None True", "[202] the app of 202 False", "[202] None False", "[] None True"])
   })
 
   test("a macOS popup's sound: it waits for a person who left as it opened, and goes on by itself; one that came late waits for their press", () => {
