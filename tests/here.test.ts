@@ -57,6 +57,24 @@ describe("whether the person is in this terminal", () => {
     expect(readdirSync(join(root, "over"))).toEqual([])
   })
 
+  test("a terminal that tells nothing of its window: its popups do, while they are up", () => {
+    const here = new Here(join(root, "unseen"))
+    const [first, second] = [{}, {}]
+    here.seen(first, true)
+    here.seen(second, true)
+    expect([here.isAway, readFileSync(here.file, "utf8")]).toEqual([true, "here"])
+    // One of them over, the other still says so; what any of them sees last holds for all.
+    here.seen(first)
+    expect(here.isAway).toBe(true)
+    here.seen(first, true)
+    here.seen(second, false)
+    expect(here.isAway).toBe(false)
+    here.seen(second, true)
+    here.seen(second)
+    expect(here.isAway).toBe(false)
+    here.end()
+  })
+
   test("two sessions have a file each, and the one that ends takes its own along", () => {
     const folder = join(root, "three")
     const [first, second] = [new Here(folder), new Here(folder)]

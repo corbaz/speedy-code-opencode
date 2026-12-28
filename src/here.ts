@@ -2,7 +2,8 @@
  * Whether the person is in this terminal. It is told to the session's popups by a file of its own that says
  * `here` or `away` (SPEEDY_HERE; engine/owner.ps1 tells the whole of it): they are seen, and sound, only here.
  * Beside it `<file>.front` has the process of the popup in front, written by that popup: the terminal loses the
- * focus to it too, and the person has not left. A terminal that never tells its focus leaves the person here.
+ * focus to it too, and the person has not left. A terminal that never tells its focus leaves the person here; one
+ * that tells it for its tabs but not for its window (herdr) does too, but for what the popups see of it (`seen`).
  */
 
 import { randomUUID } from "node:crypto"
@@ -41,6 +42,8 @@ export class Here {
   readonly file: string
   #said = ""
   #again: ReturnType<typeof setTimeout> | undefined
+  /** The popups up that see the person out of the terminal's window. */
+  readonly #outBy = new Set<object>()
 
   constructor(folder: string) {
     this.file = join(folder, `here-${randomUUID()}.txt`)
@@ -60,6 +63,13 @@ export class Here {
     this.#write()
   }
 
+  /** What a popup sees of the terminal's window: whether the person is out of it; nothing once the popup is over. */
+  seen(popup: object, isOut?: boolean): void {
+    if (isOut) this.#outBy.add(popup)
+    else if (isOut === false) this.#outBy.clear()
+    else this.#outBy.delete(popup)
+  }
+
   /** Puts what was said last in the file. One that something else has open is tried again in a moment, for a second. */
   #write(tries = 0): void {
     clearTimeout(this.#again)
@@ -74,8 +84,9 @@ export class Here {
     }
   }
 
-  /** Whether the person is out of this session: its terminal has no focus, and none of its popups is in front. */
+  /** Whether the person is out of this session: its terminal has no focus, and none of its popups is in front; or a popup sees them out of its window. */
   get isAway(): boolean {
+    if (this.#outBy.size > 0) return true
     if (this.#said !== "away") return false
     try {
       const front = readFileSync(`${this.file}.front`, "utf8").trim()

@@ -31,6 +31,8 @@ export interface Shell {
   readonly branch: () => string
   /** Whether the person is out of this session: in another terminal, or in another program. */
   readonly isAway: () => boolean
+  /** What a popup sees of the terminal's window: whether the person is out of it; nothing once it is over. */
+  readonly seen: (popup: object, isOut?: boolean) => void
   /** Keys to Pi, as typed. */
   readonly type: (keys: string) => void
   /** Puts a text into the prompt at its cursor, after `separator` when something is written before it. */

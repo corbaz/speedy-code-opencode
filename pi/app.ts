@@ -589,6 +589,7 @@ export function startApp(firstPi: PiApi, firstCtx: PiContext, deps: AppDeps = {}
     redraw,
     branch: () => branch,
     isAway: () => here.isAway,
+    seen: (popup, isOut) => here.seen(popup, isOut),
     type: press,
     insert: (text, separator) => prompt.paste(promptInsertion(prompt.text(), text, separator)),
     room: () => {

@@ -197,18 +197,25 @@ export function createViewerReader(onSaid: (said: ViewerSaid) => void): { push(c
   }
 }
 
-export type MediaSaid = "playing" | "paused" | "ended" | "back"
+export type MediaSaid = "playing" | "paused" | "ended" | "back" | "late"
 
 /**
  * What a popup said of its sound in a piece of its output: `playing`, `paused`, `ended`, or `back` as it goes on by
- * itself with the person back in this terminal, in order. A whole line each (`media playing`), so a line cut
+ * itself with the person back in this terminal, or `late` when it opened paused, as it saw by itself that the person
+ * was not there for the answer it reads; in order. A whole line each (`media playing`), so a line cut
  * between two pieces is missed, as a dot is.
  */
 export function mediaSaid(chunk: string): MediaSaid[] {
   return chunk
     .split(/\r?\n/)
-    .map((line) => /^media (playing|paused|ended|back)$/.exec(line.trim())?.[1])
+    .map((line) => /^media (playing|paused|ended|back|late)$/.exec(line.trim())?.[1])
     .filter((said): said is MediaSaid => said !== undefined)
+}
+
+/** Whether the person is out of the terminal's window, when a popup's line tells it (`terminal away`, `terminal here`). */
+export function placeSaid(line: string): boolean | undefined {
+  const said = /^terminal (away|here)$/.exec(line.trim())?.[1]
+  return said === undefined ? undefined : said === "away"
 }
 
 /**

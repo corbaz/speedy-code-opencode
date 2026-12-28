@@ -13,7 +13,7 @@ import { createViewers } from "../pi/viewer"
 /** A process as the popups hold one: what it says, and how it ends. */
 const process_ = () => Object.assign(new EventEmitter(), { stdout: Object.assign(new EventEmitter(), { setEncoding() {} }), kill: () => true, pid: 0 })
 
-async function sound(work: (at: { path: string; child: ReturnType<typeof process_>; states: string[]; said: string[]; viewers: ReturnType<typeof createViewers> }) => Promise<void>) {
+async function sound(work: (at: { path: string; child: ReturnType<typeof process_>; states: string[]; said: string[]; seen: unknown[]; viewers: ReturnType<typeof createViewers> }) => Promise<void>) {
   const folder = await mkdtemp(join(tmpdir(), "speedy-pi-viewer-"))
   const kept = { app: process.env.SPEEDY_APP, place: process.env.SPEEDY_PLACE, branch: process.env.SPEEDY_BRANCH }
   try {
@@ -21,6 +21,7 @@ async function sound(work: (at: { path: string; child: ReturnType<typeof process
     await writeFile(path, "")
     const states: string[] = []
     const said: string[] = []
+    const seen: unknown[] = []
     const child = process_()
     const shell = {
       engine: { platform: "win32", root: folder, python: "python" },
@@ -28,9 +29,10 @@ async function sound(work: (at: { path: string; child: ReturnType<typeof process
       cwd: () => folder,
       branch: () => "",
       say: (message: string) => said.push(message),
+      seen: (popup: object, isOut?: boolean) => seen.push([popup === child, isOut]),
     } as unknown as Shell
     const viewers = createViewers(shell, (state) => states.push(state), { start: () => child as never, controlRoot: folder })
-    await work({ path, child, states, said, viewers })
+    await work({ path, child, states, said, seen, viewers })
   } finally {
     for (const [name, value] of [["SPEEDY_APP", kept.app], ["SPEEDY_PLACE", kept.place], ["SPEEDY_BRANCH", kept.branch]] as const) {
       if (value === undefined) delete process.env[name]
@@ -99,6 +101,19 @@ describe("the popup a narration plays in", () => {
     })
   })
 
+  test("an answer that came late, by what its popup sees, waits paused; where the person is, is told while the popup is up", async () => {
+    await sound(async ({ path, child, states, seen, viewers }) => {
+      const coming = { isLate: false }
+      expect(await viewers.play(path, { coming })).toBe(true)
+      child.stdout.emit("data", "media late\nshown\nterminal away\n")
+      expect([states, coming.isLate, seen]).toEqual([["playing", "paused"], true, [[true, true]]])
+      child.stdout.emit("data", "terminal here\nmedia playing\n")
+      expect([states, seen]).toEqual([["playing", "paused", "playing"], [[true, true], [true, false]]])
+      child.emit("exit", 0)
+      expect(seen.at(-1)).toEqual([true, undefined])
+    })
+  })
+
   test("lines come whole, each once, whatever the pieces", () => {
     const got: string[] = []
     const lines = createLines((line) => got.push(line))
@@ -129,6 +144,7 @@ describe("a commit's popup (S8)", () => {
         cwd: () => folder,
         branch: () => "",
         say: () => {},
+        seen: () => {},
       } as unknown as Shell
       const fail = { next: false }
       const start = ((_command: string, _args: string[], options: { env: Record<string, string | undefined> }) => {

@@ -4,6 +4,7 @@ import { POWERSHELL } from "../src/powershell"
 import {
   createViewerReader,
   mediaSaid,
+  placeSaid,
   fileMention,
   fromBase64Utf8,
   isInDraft,
@@ -123,8 +124,14 @@ test("mediaSaid: what a popup says of its sound, among its dots and its other li
   expect(mediaSaid(".\r\n.\r\nmedia paused\r\n.\r\nmedia playing\r\ncopied aG9sYQ==\r\nmedia ended\r\n")).toEqual(["paused", "playing", "ended"])
   // It goes on by itself as the person is back in this terminal.
   expect(mediaSaid("media paused\r\nmedia back\r\n")).toEqual(["paused", "back"])
+  // It opened paused: it saw by itself that the person was not there for it.
+  expect(mediaSaid("media late\r\nshown\r\n")).toEqual(["late"])
   expect(mediaSaid(".\r\n.\r\n")).toEqual([])
   expect(mediaSaid("media playing now\r\n")).toEqual([])
+})
+
+test("placeSaid: whether the person is out of the terminal's window, as a popup sees it", () => {
+  expect(["terminal away", "terminal here\r", "terminal", "media late", "terminal away now"].map(placeSaid)).toEqual([true, false, undefined, undefined, undefined])
 })
 
 describe("isInDraft", () => {

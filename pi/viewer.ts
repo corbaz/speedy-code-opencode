@@ -14,7 +14,7 @@ import { SPEED } from "../src/narration"
 import { voiceFor } from "../src/settings"
 import type { ComingAnswer } from "../src/queue"
 import { run } from "../src/system"
-import { createViewerReader, mediaSaid, popupCheckCommand, popupKind, viewerCommand, type ViewerScript } from "../src/viewer"
+import { createViewerReader, mediaSaid, placeSaid, popupCheckCommand, popupKind, viewerCommand, type ViewerScript } from "../src/viewer"
 import { controlFile, removeControl, writeControl } from "./control"
 import { appName } from "./env"
 import { createLines } from "../src/lines"
@@ -39,8 +39,8 @@ export interface ViewOptions {
   readonly onInfo?: (shown: string) => void
   /** A commit's popup: its title, and what an arrow does (the child is the popup that asked, left waiting). */
   readonly commit?: { readonly title: string; readonly onStep: (by: 1 | -1, waiting: ChildProcess) => void }
-  /** It comes by itself, an answer read, not because the person pressed something. */
-  readonly isComing?: boolean
+  /** The answer it reads: it comes by itself, not because the person pressed something. */
+  readonly coming?: ComingAnswer
 }
 
 /** A narration kept, sounding in the viewer's popup: driven by a control file the popup obeys. */
@@ -168,7 +168,7 @@ export function createViewers(shell: Shell, onPopupState: (state: SpeechState) =
   }
 
   const view = (path: string, script: ViewerScript, failure: string, options: ViewOptions = {}): void => {
-    const { control = "", onShown, saveAs = "", onViewing, onClosed, replacing, among, onInfo, commit, isComing } = options
+    const { control = "", onShown, saveAs = "", onViewing, onClosed, replacing, among, onInfo, commit, coming } = options
     tellPlace()
     const amongHere = onViewing ? among?.(path) : undefined
     // The popup says `shown` once it is up; ended before that, it never was.
@@ -205,7 +205,7 @@ export function createViewers(shell: Shell, onPopupState: (state: SpeechState) =
           ...process.env,
           ...env,
           ...(control ? { SPEEDY_CONTROL: control } : {}),
-          ...(isComing ? { SPEEDY_CAME: "1" } : {}),
+          ...(coming ? { SPEEDY_CAME: "1" } : {}),
           ...(saveAs ? { SPEEDY_SHIFT: String(shift) } : {}),
           ...(onViewing ? { SPEEDY_SIBLINGS: "1" } : {}),
           ...(amongHere ? { SPEEDY_AMONG: Buffer.from(amongHere.join("\n"), "utf8").toString("base64") } : {}),
@@ -239,12 +239,15 @@ export function createViewers(shell: Shell, onPopupState: (state: SpeechState) =
       // Read by whole lines: one cut between two pieces of the output is still heard.
       const lines = createLines((line) => {
         if (line === "shown") tell(true)
+        const isOut = placeSaid(line)
+        if (isOut !== undefined) shell.seen(child, isOut)
         if (mine && open.sound === child) for (const said of mediaSaid(line)) setOpened(said === "ended" ? undefined : mine)
         // `media playing`, `media paused`, `media ended`: the popup's own button, or its sound's end; `media back`: it
-        // sounds again, the person back in this terminal. The control file is set to match, so the next pause or
-        // play asked from the bar is a change the popup sees.
+        // sounds again, the person back in this terminal; `media late`: it opened paused, the person not there for it.
+        // The control file is set to match, so the next pause or play asked from the bar is a change the popup sees.
         if (!control || popupControl !== control) return
         for (const said of mediaSaid(line)) {
+          if (said === "late" && coming) coming.isLate = true
           const state = said === "playing" || said === "back" ? "playing" : "paused"
           // A control file that cannot be written (its folder gone) changes nothing here: the bar says the state.
           writeControl(control, state === "playing" ? "play" : "pause").catch(() => undefined)
@@ -266,6 +269,7 @@ export function createViewers(shell: Shell, onPopupState: (state: SpeechState) =
       const over = (): void => {
         if (isOver) return
         isOver = true
+        shell.seen(child)
         tell(false)
         closed()
         if (open[kind] === child) open[kind] = undefined
@@ -310,7 +314,7 @@ export function createViewers(shell: Shell, onPopupState: (state: SpeechState) =
     await writeControl(control, coming?.isLate ? "pause" : "play")
     popupControl = control
     setPopup(coming?.isLate ? "paused" : "playing")
-    view(path, "view_file.ps1", "no pude abrir el audio", { ...options, control, isComing: coming !== undefined })
+    view(path, "view_file.ps1", "no pude abrir el audio", { ...options, control, coming })
     return true
   }
 

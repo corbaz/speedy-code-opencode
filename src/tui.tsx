@@ -36,7 +36,7 @@ import { watchModels } from "./models"
 import { openLink, readClipboard, run, writeClipboard } from "./system"
 import { FOCUS_TARGET, cliConfigPath, cyclesTo, focusOf, verbosityOf, type Focus, type Verbosity } from "./focus"
 import { shotCommand, shotName, shotSaid, shotTold } from "./shot"
-import { createViewerReader, isInDraft, mediaSaid, popupCheckCommand, popupKind, popupPaste, promptInsertion, viewerCommand, type ViewerScript } from "./viewer"
+import { createViewerReader, isInDraft, mediaSaid, placeSaid, popupCheckCommand, popupKind, popupPaste, promptInsertion, viewerCommand, type ViewerScript } from "./viewer"
 import { EMPTY_EXPLORER, createExplorer, infoRows, slashed, type ExplorerState } from "./explorer"
 import { explorerIO as explorerIO_of } from "./explorer-io"
 import { remoteAnswer, remoteCommand, withRemotes } from "./remote"
@@ -1812,7 +1812,7 @@ export default Plugin.define({
       onInfo?: (shown: string) => void,
       commitView?: { title: string; onStep: (by: 1 | -1, child: ReturnType<typeof spawn>) => void },
       // It comes by itself, an answer read, not because the person pressed something.
-      isComing = false,
+      coming?: ComingAnswer,
     ): void => {
       tellPlace()
       const amongHere = onViewing ? among?.(path) : undefined
@@ -1849,7 +1849,7 @@ export default Plugin.define({
       try {
         const child = spawn(argv[0] as string, argv.slice(1), {
           // With `control`, the popup's sound obeys that file's `pause` and `play`.
-          env: { ...process.env, ...env, ...(control ? { SPEEDY_CONTROL: control } : {}), ...(isComing ? { SPEEDY_CAME: "1" } : {}), ...(saveAs ? { SPEEDY_SHIFT: String(shift) } : {}), ...(onViewing ? { SPEEDY_SIBLINGS: "1" } : {}), ...(amongHere ? { SPEEDY_AMONG: Buffer.from(amongHere.join(String.fromCharCode(10)), "utf8").toString("base64") } : {}), ...(onInfo ? { SPEEDY_HAS_INFO: "1" } : {}) },
+          env: { ...process.env, ...env, ...(control ? { SPEEDY_CONTROL: control } : {}), ...(coming ? { SPEEDY_CAME: "1" } : {}), ...(saveAs ? { SPEEDY_SHIFT: String(shift) } : {}), ...(onViewing ? { SPEEDY_SIBLINGS: "1" } : {}), ...(amongHere ? { SPEEDY_AMONG: Buffer.from(amongHere.join(String.fromCharCode(10)), "utf8").toString("base64") } : {}), ...(onInfo ? { SPEEDY_HAS_INFO: "1" } : {}) },
           stdio: ["ignore", "pipe", "ignore"],
           windowsHide: true,
         })
@@ -1886,12 +1886,16 @@ export default Plugin.define({
         // Read by whole lines: one cut between two pieces of the output is still heard.
         const lines = createLines((line) => {
           if (line === "shown") tell(true)
+          const isOut = placeSaid(line)
+          if (isOut !== undefined) here.seen(child, isOut)
           if (mine && viewers.sound === child) for (const said of mediaSaid(line)) setOpenedSound(said === "ended" ? undefined : mine)
           // `media playing`, `media paused`, `media ended`: the popup's own button, or its sound's end; `media
-          // back`: it sounds again, the person back in this terminal. The control file is set to match, so the
-          // next pause or play asked from here is a change the popup sees.
+          // back`: it sounds again, the person back in this terminal; `media late`: it opened paused, the person not
+          // there for it. The control file is set to match, so the next pause or play asked from here is a change
+          // the popup sees.
           if (!control || popup.control !== control) return
           for (const said of mediaSaid(line)) {
+            if (said === "late" && coming) coming.isLate = true
             const state = said === "playing" || said === "back" ? "playing" : "paused"
             void writeControl(control, state === "playing" ? "play" : "pause")
             popup.set(state, said === "ended")
@@ -1909,12 +1913,14 @@ export default Plugin.define({
           if (!isHanded) onClosed?.()
         }
         child.on("error", () => {
+          here.seen(child)
           tell(false)
           closed()
           if (mine && openedSound === mine) setOpenedSound()
           toast(failure, "error")
         })
         child.on("exit", () => {
+          here.seen(child)
           tell(false)
           closed()
           if (viewers[kind] === child) viewers[kind] = undefined
@@ -2044,7 +2050,7 @@ export default Plugin.define({
         title: commitTitle(view.commit),
         onStep: (by: 1 | -1, child: ReturnType<typeof spawn>) => stepCommitPopup(view.commit, by, child),
       }
-      viewFile(path, "view_file.ps1", "no pude abrir el audio", control, (isShown) => void (isShown ? view?.relay?.up() : view?.relay?.never()), "", undefined, undefined, view?.waiting, undefined, undefined, own, coming !== undefined)
+      viewFile(path, "view_file.ps1", "no pude abrir el audio", control, (isShown) => void (isShown ? view?.relay?.up() : view?.relay?.never()), "", undefined, undefined, view?.waiting, undefined, undefined, own, coming)
       // Started: the viewer closes the popup that waited once this one is up, or if it never is.
       view?.relay?.opened()
       return true

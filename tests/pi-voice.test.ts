@@ -317,6 +317,7 @@ describe("the narrator of a session in Pi", () => {
       say: () => {},
       redraw: () => {},
       isAway: () => false,
+      seen: () => {},
       openMenu: () => {},
     } as unknown as Shell
     // The popups are Windows'; the engine that makes the audios is the stand-in above.
