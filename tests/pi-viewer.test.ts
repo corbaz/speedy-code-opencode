@@ -103,12 +103,12 @@ describe("the popup a narration plays in", () => {
 
   test("an answer that came late, by what its popup sees, waits paused; where the person is, is told while the popup is up", async () => {
     await sound(async ({ path, child, states, seen, viewers }) => {
-      const coming = { isLate: false }
-      expect(await viewers.play(path, { coming })).toBe(true)
+      let missed = 0
+      expect(await viewers.play(path, { coming: { isLate: false }, onMissed: () => void (missed += 1) })).toBe(true)
       child.stdout.emit("data", "media late\nshown\nterminal away\n")
-      expect([states, coming.isLate, seen]).toEqual([["playing", "paused"], true, [[true, true]]])
+      expect([states, missed, seen]).toEqual([["playing", "paused"], 1, [[true, true], [true, true]]])
       child.stdout.emit("data", "terminal here\nmedia playing\n")
-      expect([states, seen]).toEqual([["playing", "paused", "playing"], [[true, true], [true, false]]])
+      expect([states, seen]).toEqual([["playing", "paused", "playing"], [[true, true], [true, true], [true, false]]])
       child.emit("exit", 0)
       expect(seen.at(-1)).toEqual([true, undefined])
     })

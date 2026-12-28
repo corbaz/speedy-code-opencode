@@ -2,7 +2,8 @@
  * The answers that end while another audio is made or sounds. They wait, in order, and each is read once the one
  * before is over: what the person presses still takes the place of what sounds at once, and they go on after it.
  * One that comes while the person is out of this terminal (here.ts) is late: its popup is there when they come,
- * paused, and it and the ones after sound once they press play.
+ * paused, and it and the ones after sound once they press play. So are the ones waiting then: none takes the place of
+ * another before they come.
  */
 
 /** An answer to read: late when it ended, or its audio was ready, while the person was elsewhere. */
@@ -50,6 +51,13 @@ export class AnswerQueue<Answer extends ComingAnswer> {
     if (!this.#current?.isLate) return
     this.#current.isLate = false
     for (const answer of this.#waiting) answer.isLate = false
+  }
+
+  /** The person is not there as an answer comes up, its audio ready: it is late, and so are the ones that ended meanwhile. */
+  missed(answer: ComingAnswer): void {
+    answer.isLate = true
+    if (answer !== this.#current) return
+    for (const one of this.#waiting) one.isLate = true
   }
 
   /** The person plays something else: a late answer left its place to it, and what sounds is no press on that one. */

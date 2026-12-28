@@ -72,6 +72,9 @@ describe("whether the person is in this terminal", () => {
     here.seen(second, true)
     here.seen(second)
     expect(here.isAway).toBe(false)
+    // What was left of its words, read once it is over, holds no one out.
+    here.seen(second, true)
+    expect(here.isAway).toBe(false)
     here.end()
   })
 

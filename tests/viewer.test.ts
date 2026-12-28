@@ -131,7 +131,8 @@ test("mediaSaid: what a popup says of its sound, among its dots and its other li
 })
 
 test("placeSaid: whether the person is out of the terminal's window, as a popup sees it", () => {
-  expect(["terminal away", "terminal here\r", "terminal", "media late", "terminal away now"].map(placeSaid)).toEqual([true, false, undefined, undefined, undefined])
+  // `media late`, an answer that opened paused, says that they are out too: the first word of its popup.
+  expect(["terminal away", "terminal here\r", "terminal", "media late", "terminal away now"].map(placeSaid)).toEqual([true, false, undefined, true, undefined])
 })
 
 describe("isInDraft", () => {

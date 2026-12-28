@@ -212,10 +212,13 @@ export function mediaSaid(chunk: string): MediaSaid[] {
     .filter((said): said is MediaSaid => said !== undefined)
 }
 
-/** Whether the person is out of the terminal's window, when a popup's line tells it (`terminal away`, `terminal here`). */
+/**
+ * Whether the person is out of the terminal's window, when a popup's line tells it: `terminal away`, `terminal here`;
+ * `media late`, said as it opens, tells it first.
+ */
 export function placeSaid(line: string): boolean | undefined {
-  const said = /^terminal (away|here)$/.exec(line.trim())?.[1]
-  return said === undefined ? undefined : said === "away"
+  const said = /^(terminal away|terminal here|media late)$/.exec(line.trim())?.[1]
+  return said === undefined ? undefined : said !== "terminal here"
 }
 
 /**

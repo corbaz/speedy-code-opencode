@@ -497,7 +497,7 @@ export default Plugin.define({
 
     /** An answer about to sound is late too when its audio is ready with the person gone. It says whether it is. */
     const markLate = (coming?: ComingAnswer): boolean => {
-      if (coming && here.isAway) coming.isLate = true
+      if (coming && here.isAway) answers.missed(coming)
       return coming?.isLate === true
     }
 
@@ -1895,7 +1895,7 @@ export default Plugin.define({
           // the popup sees.
           if (!control || popup.control !== control) return
           for (const said of mediaSaid(line)) {
-            if (said === "late" && coming) coming.isLate = true
+            if (said === "late" && coming) answers.missed(coming)
             const state = said === "playing" || said === "back" ? "playing" : "paused"
             void writeControl(control, state === "playing" ? "play" : "pause")
             popup.set(state, said === "ended")

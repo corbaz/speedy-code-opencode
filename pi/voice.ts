@@ -149,7 +149,7 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
 
   /** An answer about to sound is late too when its audio is ready with the person gone. It says whether it is. */
   const markLate = (coming?: ComingAnswer): boolean => {
-    if (coming && shell.isAway()) coming.isLate = true
+    if (coming && shell.isAway()) answers.missed(coming)
     return coming?.isLate === true
   }
 
@@ -166,7 +166,7 @@ export function createVoice(shell: Shell, viewers: Viewers, popupState: { set(li
       onStep: (by: 1 | -1, waiting: ChildProcess) => stepCommitPopup(view.commit, by, waiting),
     }
     markLate(coming)
-    if (!(await viewers.play(path, { coming, commit: own, replacing: view?.waiting, onShown: (isShown) => void (isShown ? view?.relay?.up() : view?.relay?.never()) }))) return false
+    if (!(await viewers.play(path, { coming, onMissed: () => void (coming && answers.missed(coming)), commit: own, replacing: view?.waiting, onShown: (isShown) => void (isShown ? view?.relay?.up() : view?.relay?.never()) }))) return false
     // Started: the viewer closes the popup that waited once this one is up, or if it never is.
     view?.relay?.opened()
     source = from

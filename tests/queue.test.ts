@@ -118,6 +118,28 @@ describe("the answers that wait for the voice", () => {
     expect(at.read).toEqual(["uno en pausa", "tres", "cuatro", "dos en pausa"])
   })
 
+  test("the person gone as one comes up: the ones that ended meanwhile are late too, and none takes its place before they come", async () => {
+    const { at, queue } = voice()
+    const [first, second, third, fourth] = ["uno", "dos", "tres", "cuatro"].map((text) => said(text))
+    for (const answer of [first, second, third]) queue.add(answer as ReturnType<typeof said>)
+    await settle()
+    // Its popup says so: paused, unplayed.
+    queue.missed(first as ReturnType<typeof said>)
+    queue.next()
+    await settle()
+    expect([at.read, first?.isLate, second?.isLate, third?.isLate]).toEqual([["uno"], true, true, true])
+    // Back, one that ends goes first; an old popup's word changes nothing of what is read now.
+    queue.add(fourth as ReturnType<typeof said>)
+    await settle()
+    expect(at.read).toEqual(["uno", "cuatro"])
+    queue.add(said("cinco"))
+    queue.missed(first as ReturnType<typeof said>)
+    at.sounds = false
+    queue.next()
+    await settle()
+    expect(at.read).toEqual(["uno", "cuatro", "cinco"])
+  })
+
   test("where a reading lasts as long as its sound, a late one there, paused, holds the others no more", async () => {
     const read: string[] = []
     let [state, over] = ["idle", () => {}]

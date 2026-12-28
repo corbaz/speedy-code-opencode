@@ -44,6 +44,8 @@ export class Here {
   #again: ReturnType<typeof setTimeout> | undefined
   /** The popups up that see the person out of the terminal's window. */
   readonly #outBy = new Set<object>()
+  /** The popups over: what they said last can be read after their end. */
+  readonly #over = new WeakSet<object>()
 
   constructor(folder: string) {
     this.file = join(folder, `here-${randomUUID()}.txt`)
@@ -65,9 +67,12 @@ export class Here {
 
   /** What a popup sees of the terminal's window: whether the person is out of it; nothing once the popup is over. */
   seen(popup: object, isOut?: boolean): void {
-    if (isOut) this.#outBy.add(popup)
-    else if (isOut === false) this.#outBy.clear()
-    else this.#outBy.delete(popup)
+    if (isOut === undefined) {
+      this.#over.add(popup)
+      this.#outBy.delete(popup)
+    } else if (this.#over.has(popup)) return
+    else if (isOut) this.#outBy.add(popup)
+    else this.#outBy.clear()
   }
 
   /** Puts what was said last in the file. One that something else has open is tried again in a moment, for a second. */
